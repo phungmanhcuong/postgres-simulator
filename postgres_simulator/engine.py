@@ -20,7 +20,7 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions, modern, versions
+from . import errors, functions, modern, sqljson, versions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
@@ -554,6 +554,7 @@ class Database:
                 self.begin()                      # a refused statement still opens (and then fails) the transaction
                 versions.gate(text, self.version)
                 text = versions.literals(text, self.version)
+                text = sqljson.prepare(text, self.version)
                 text = modern.prepare(text, self.version)
                 text, self._series_zones = self._series_zone_args(text)
             self._nnd_index = False
@@ -1572,6 +1573,9 @@ class Database:
                 return call("pg_json_agg", typed(node.this), *ordering(node.this))
             if isinstance(node, exp.JSONBObjectAgg):
                 return call("pg_json_object_agg", node.this, typed(node.expression), *ordering(node.expression))
+            if isinstance(node, exp.Anonymous) and node.name.lower() == "pg_sj_serialize" and len(node.expressions) == 2:
+                kind = typer.of(node.expressions[1])[0]
+                return call("pg_sj_serialize", node.expressions[0], node.expressions[1], exp.Literal.string(str(kind)))
             if isinstance(node, exp.Anonymous) and node.name.lower() in JSON_FUNCTIONS:
                 name, args = node.name.lower(), list(node.expressions)
                 if name == "jsonb_set":

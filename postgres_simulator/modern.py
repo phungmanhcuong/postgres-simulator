@@ -41,14 +41,10 @@ def prepare(text: str, version: int) -> str:
         text = "".join(out) + text[pos:]
         words = outside(text)
 
-    edit(r"\bWITH\s+UNIQUE\s+KEYS\b", lambda m: "WITH UNIQUE")
-    edit(r"\bWITHOUT\s+UNIQUE(\s+KEYS)?\b", lambda m: "")
-    edit(r"\bJSON_ARRAY\s*\(([^()]*(?:\([^()]*\)[^()]*)*?)\s+NULL\s+ON\s+NULL\s*\)", lambda m: f"JSON_ARRAY_KEEP({m.group(1)})")
-    edit(r"\s+ABSENT\s+ON\s+NULL\s*\)", lambda m: " ABSENT ON NULL)" if "JSON_OBJECT" in words[:m.start()].upper()
-         .rsplit("JSON_ARRAY", 1)[-1] else ")")
-    edit(r"\bJSON_QUERY\s*\(([^()]*(?:\([^()]*\)[^()]*)*?)\s+WITH\s+(?:CONDITIONAL\s+|UNCONDITIONAL\s+)?(?:ARRAY\s+)?WRAPPER",
-         lambda m: f"JSON_QUERY_WRAP({m.group(1)}")
-    edit(r"\s+WITHOUT\s+(?:ARRAY\s+)?WRAPPER\b", lambda m: "")
+    edit(r"\bIS\s+(NOT\s+)?JSON(\s+(?:VALUE|ARRAY|OBJECT|SCALAR))?\s+WITH\s+UNIQUE\s+KEYS\b",
+         lambda m: m.group(0)[:-len("KEYS")].rstrip())
+    edit(r"\bIS\s+(NOT\s+)?JSON(\s+(?:VALUE|ARRAY|OBJECT|SCALAR))?\s+WITHOUT\s+UNIQUE(\s+KEYS)?\b",
+         lambda m: m.group(0)[:m.group(0).upper().index("WITHOUT")].rstrip())
     edit(r"\bto_timestamp\s*\((?=[^()]*(?:\([^()]*\)[^()]*)*,)", lambda m: "pg_to_timestamp_fmt(")
     if version >= 16:
         text = re.sub(r"'\+infinity'", "'infinity'", text)
@@ -172,6 +168,8 @@ def _convert(text, kind):
 
 
 def install(fn, version=17):
+    from . import sqljson
+    sqljson.install(fn, version)
     def absent(text):
         if text is None:
             return None
@@ -400,6 +398,9 @@ def rewrite(tree, version: int, probe):
     """Rewrite the 16/17 forms into the engine's own; `probe(sql)` runs a statement on a new database and returns
     (ok, error) for pg_input_is_valid."""
     def change(node):
+        done = _sqljson_node(node, version, probe)
+        if done is not None:
+            return done
         if isinstance(node, exp.JSONObject):
             args = []
             for kv in node.expressions:
@@ -733,3 +734,121 @@ def to_timestamp_fmt(value, fmt, version):
         raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{value}"') from None
     when -= datetime.timedelta(minutes=parts["offset"])
     return when.strftime("%Y-%m-%d %H:%M:%S") + (f".{when.microsecond:06d}".rstrip("0") if when.microsecond else "")
+
+
+_KIND_NAMES = {"json": "json", "jsonb": "jsonb", "text": "text", "bytea": "text"}
+
+
+def _returning(opts: dict, default: str):
+    from .sqljson import returning_kind
+    return returning_kind(opts, default)
+
+
+def _sqljson_node(node, version, probe):
+    """The pg_sj_* calls written by sqljson.prepare, the jsonpath operators and functions."""
+    import sqlglot
+
+    from . import sqljson
+    if isinstance(node, exp.JSONBPathExists):
+        return _call("pg_jp_exists", node.this, node.expression, exp.Literal.string("{}"), exp.Literal.number(1),
+                     kind="bool", pgname="?column?")
+    if isinstance(node, exp.MatchAgainst) and len(node.expressions) == 1:
+        return _call("pg_jp_match", node.expressions[0], node.this, exp.Literal.string("{}"), exp.Literal.number(1),
+                     kind="bool", pgname="?column?")
+    if isinstance(node, exp.Table) and isinstance(node.this, exp.Anonymous) and node.this.name.lower() == "pg_sj_table":
+        return _sj_table(node, version, probe)
+    if not isinstance(node, exp.Anonymous):
+        return None
+    name = node.name.lower()
+    args = list(node.expressions)
+    if name in ("jsonb_path_exists", "jsonb_path_match", "jsonb_path_query_array", "jsonb_path_query_first"):
+        how = {"jsonb_path_exists": "exists", "jsonb_path_match": "match", "jsonb_path_query_array": "array",
+               "jsonb_path_query_first": "first"}[name]
+        variables = args[2] if len(args) > 2 else exp.Literal.string("{}")
+        silent = args[3] if len(args) > 3 else exp.Literal.number(0)
+        if isinstance(silent, exp.Boolean):
+            silent = exp.Literal.number(int(silent.this))
+        kind = "bool" if how in ("exists", "match") else "jsonb"
+        return _call(f"pg_jp_{how}", args[0], args[1], variables, silent, kind=kind, pgname=name)
+    if name == "pg_sj_scalar":
+        return None if node.meta.get("pgname") else _call("pg_sj_scalar", *args, kind="json", pgname="json_scalar")
+    if not name.startswith("pg_sj_") or not args or not isinstance(args[0], exp.Literal):
+        return None
+    if node.meta.get("pgname"):
+        return None
+    opts = json.loads(args[0].name)
+    if name == "pg_sj_object":
+        out = _returning(opts, "json")
+        return _with_type(_call(name, *args, kind=_KIND_NAMES[out], pgname="json_object"), opts, out)
+    if name == "pg_sj_finish":
+        out = _returning(opts, "json")
+        label = {"array": "json_array", "objectagg": "json_objectagg", "arrayagg": "json_arrayagg"}[opts["kind"]]
+        return _with_type(_call(name, *args, kind=_KIND_NAMES[out], pgname=label), opts, out)
+    if name == "pg_sj_json":
+        return _call(name, *args, kind="json", pgname="json")
+    if name == "pg_sj_serialize":
+        out = _returning(opts, "text")
+        return _with_type(_call(name, *args, kind="text", pgname="json_serialize"), opts, out)
+    if name == "pg_sj_query":
+        kind = opts["kind"]
+        if kind == "exists":
+            return _call(name, *args, kind="bool", pgname="json_exists")
+        if kind == "query":
+            out = _returning(opts, "jsonb")
+            return _with_type(_call(name, *args, kind=_KIND_NAMES[out], pgname="json_query"), opts, out)
+        call = _call(name, *args, kind="text", pgname="json_value")
+        returning = opts.get("returning")
+        if returning and not returning.lower().startswith(("text", "varchar", "character varying")):
+            cast = exp.Cast(this=call, to=exp.DataType.build(returning, dialect="postgres"))
+            cast.meta["pgname"] = "json_value"
+            return cast
+        return call
+    del sqlglot, sqljson
+    return None
+
+
+def _with_type(call, opts, out):
+    """RETURNING varchar(n), bytea and the like: a cast to the exact type after the JSON text is made."""
+    returning = opts.get("returning")
+    if out == "bytea" or (returning and out == "text" and not returning.lower().startswith("text")):
+        cast = exp.Cast(this=call, to=exp.DataType.build(returning, dialect="postgres"))
+        cast.meta["pgname"] = call.meta.get("pgname")
+        return cast
+    return call
+
+
+def _sj_table(node, version, probe):
+    """JSON_TABLE over a constant document: its rows as a VALUES list with the column types."""
+    import sqlglot
+
+    from . import sqljson
+    call = node.this
+    spec = json.loads(call.expressions[0].name)
+    doc = _constant(call.expressions[1])
+    if doc is None:
+        raise errors.NotSimulated("JSON_TABLE over a column is not simulated")
+    values = []
+    for v in call.expressions[2:]:
+        inner = v.unnest()
+        if isinstance(inner, exp.Literal):
+            values.append(inner.name if inner.is_string else Decimal(inner.name))
+        else:
+            raise errors.NotSimulated("JSON_TABLE with a computed PASSING value is not simulated")
+    variables = dict(zip(spec.get("vars", []), values))
+    columns, rows = sqljson.table_rows(spec, doc, version, variables)
+    names = [c["name"] for c in columns]
+    kinds = ["BIGINT" if c.get("ordinality") else c.get("type", "TEXT") for c in columns]
+    data = []
+    for r in rows:
+        cells = []
+        for c, kind in zip(columns, kinds):
+            v = r.get(c["name"])
+            cells.append("NULL" if v is None else f"CAST({exp.Literal.string(str(v)).sql()} AS {kind})")
+        data.append("(" + ", ".join(cells) + ")")
+    alias = node.alias or "json_table"
+    collist = ", ".join(f'"{n}"' for n in names)
+    if data:
+        body = f"SELECT {', '.join('v.' + chr(34) + n + chr(34) for n in names)} FROM (VALUES {', '.join(data)}) AS v({collist})"
+    else:
+        body = "SELECT " + ", ".join(f'CAST(NULL AS {k}) AS "{n}"' for n, k in zip(names, kinds)) + " WHERE false"
+    return sqlglot.parse_one(f"SELECT * FROM ({body}) AS {alias}", read="postgres").args["from_"].this
