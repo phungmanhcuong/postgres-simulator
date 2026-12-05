@@ -46,6 +46,7 @@ class Column:
     def __init__(self, kind: str, scale: Optional[int] = None, length: Optional[int] = None, declared: str = "",
                  sqltype: str = ""):
         self.kind, self.scale, self.length, self.declared, self.sqltype = kind, scale, length, declared, sqltype
+        self.notnull, self.default = False, None
 
 
 def datatype(node: exp.DataType) -> Column:
@@ -236,6 +237,8 @@ class Typer:
             return DATE, None
         if isinstance(e, exp.Uuid):
             return UUID, None
+        if isinstance(e, exp.CurrentSchema) or type(e).__name__ in ("CurrentDatabase", "CurrentCatalog"):
+            return TEXT, None
         if isinstance(e, (exp.ArraySize, exp.Grouping)):
             return INT, None
         if isinstance(e, exp.AtTimeZone):
@@ -278,7 +281,7 @@ def colname(e) -> str:
     if isinstance(e, exp.Subquery) and isinstance(e.this, exp.Select) and len(e.this.selects) == 1:
         return colname(e.this.selects[0])
     names = {exp.Uuid: "gen_random_uuid", exp.ArrayAgg: "array_agg", exp.Array: "array", exp.ArraySize: "array_length",
-             exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.JSONArrayAgg: "json_agg",
+             exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.JSONArrayAgg: "json_agg", exp.CurrentSchema: "current_schema",
              exp.JSONBObjectAgg: "jsonb_object_agg", exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
              exp.Upper: "upper", exp.Lower: "lower", exp.Length: "length", exp.Round: "round", exp.Abs: "abs",
              exp.Greatest: "greatest", exp.Least: "least", exp.GroupConcat: "string_agg", exp.TimeToStr: "to_char",
@@ -400,6 +403,9 @@ class Database:
         f("lastval", 0, guard(lastval))
         f("pg_get_serial_sequence", 2, guard(serial_sequence))
         f("gen_random_uuid", 0, lambda: str(uuid.uuid4()))
+        f("current_schema", 0, lambda: "public")
+        f("current_database", 0, lambda: "postgres")
+        f("to_regclass", 1, lambda n: n if str(n).split(".")[-1] in self.schema or str(n).split(".")[-1] in self.views else None)
 
     def _seq(self, name) -> str:
         name = str(name).split(".")[-1].strip('"')
@@ -671,6 +677,11 @@ class Database:
                     meta["serial"] = item.name
                 for c in item.args.get("constraints") or []:
                     k = c.kind
+                    if isinstance(k, exp.DefaultColumnConstraint):
+                        col.default = str(k.this).lower() if isinstance(k.this, exp.Boolean) else k.this.sql(dialect="postgres")
+                    if isinstance(k, (exp.PrimaryKeyColumnConstraint, exp.GeneratedAsIdentityColumnConstraint)) or (
+                            isinstance(k, exp.NotNullColumnConstraint) and not k.args.get("allow_null")):
+                        col.notnull = True
                     if isinstance(k, exp.PrimaryKeyColumnConstraint):
                         meta["pk"] = [item.name]
                         text += " PRIMARY KEY NOT NULL"
@@ -695,6 +706,10 @@ class Database:
                         text += f' REFERENCES "{target}" ("{ref_cols[0]}")' + self._fk_actions(k)
                     else:
                         raise errors.NotSimulated(f"column constraint {c.sql(dialect='postgres')} is not simulated")
+                if serial:
+                    col.notnull = True
+                    if "identity" not in meta:
+                        col.default = f"nextval('{name}_{item.name}_seq'::regclass)"
                 if serial and "NOT NULL" not in text:
                     text += " NOT NULL"
                 q = f'"{item.name}"'
@@ -721,6 +736,9 @@ class Database:
         self._sqlite(f'CREATE TABLE "{name}" (' + ", ".join(parts + checks) + ")")
         meta["ddl"] = [(sorted(o if isinstance(o, set) else {i.name for i in o.find_all(exp.Identifier)} & set(cols)), text)
                        for o, text in zip(owners, parts)]
+        for key in meta["pk"]:
+            if key in cols:
+                cols[key].notnull = True
         self.schema[name], self.meta[name] = cols, meta
         self._round_triggers(name)
         return None, [], -1
@@ -875,8 +893,10 @@ class Database:
                 for c in action.args.get("constraints") or []:
                     if isinstance(c.kind, exp.DefaultColumnConstraint):
                         text += " DEFAULT (" + self._expr(c.kind.this, {}) + ")"
+                        col.default = str(c.kind.this).lower() if isinstance(c.kind.this, exp.Boolean) else c.kind.this.sql(dialect="postgres")
                     elif isinstance(c.kind, exp.NotNullColumnConstraint):
                         text += " NOT NULL"
+                        col.notnull = True
                     elif isinstance(c.kind, exp.CheckColumnConstraint):
                         text += f' CONSTRAINT "{table}_{action.name}_check" CHECK (' + self._expr(
                             c.kind.this, {table: {**self.schema[table], action.name: col}}) + ")"
@@ -1078,6 +1098,10 @@ class Database:
                     return call("pg_date_diff", node.this, node.expression)
             if isinstance(node, exp.Uuid):
                 return call("gen_random_uuid")
+            if isinstance(node, exp.CurrentSchema):
+                return exp.Literal.string("public")
+            if type(node).__name__ in ("CurrentDatabase", "CurrentCatalog"):
+                return exp.Literal.string("postgres")
             if isinstance(node, exp.ArrayAgg):
                 inner = node.this
                 ordered = isinstance(inner, exp.Order)
@@ -1441,8 +1465,57 @@ class Database:
             tree.set("with_", None)
         return made, again
 
+    def _catalog(self, which: str) -> str:
+        """information_schema.tables / columns / views as a table of the moment."""
+        name = f"pg_catalog:{which}"
+        hidden = ("pg_catalog:", "pg_old:")
+        tables = [t for t in self.schema if not t.startswith(hidden) and t in self.meta]
+        text, number = Column(TEXT), Column(INT)
+        if which == "tables":
+            layout = {"table_catalog": text, "table_schema": text, "table_name": text, "table_type": text}
+            rows = [("postgres", "public", t, "BASE TABLE") for t in tables] + [("postgres", "public", v, "VIEW") for v in self.views]
+        elif which == "views":
+            layout = {"table_catalog": text, "table_schema": text, "table_name": text, "view_definition": text}
+            rows = [("postgres", "public", v, q.sql(dialect="postgres")) for v, q in self.views.items()]
+        else:
+            layout = {"table_catalog": text, "table_schema": text, "table_name": text, "column_name": text,
+                      "ordinal_position": number, "column_default": text, "is_nullable": text, "data_type": text,
+                      "character_maximum_length": number, "numeric_precision": number, "numeric_scale": number,
+                      "udt_name": text}
+            named = {"INT": ("integer", "int4"), "INTEGER": ("integer", "int4"), "SERIAL": ("integer", "int4"),
+                     "BIGINT": ("bigint", "int8"), "BIGSERIAL": ("bigint", "int8"), "SMALLINT": ("smallint", "int2"),
+                     "SMALLSERIAL": ("smallint", "int2"), "VARCHAR": ("character varying", "varchar"), "DOUBLE": ("double precision", "float8"),
+                     "FLOAT": ("real", "float4"), "REAL": ("real", "float4"), "BOOLEAN": ("boolean", "bool"),
+                     "TIMESTAMP": ("timestamp without time zone", "timestamp"), "TIMESTAMPTZ": ("timestamp with time zone", "timestamptz"),
+                     "TIME": ("time without time zone", "time"), "DECIMAL": ("numeric", "numeric")}
+            sizes = {"integer": (32, 0), "bigint": (64, 0), "smallint": (16, 0), "double precision": (53, None), "real": (24, None)}
+            rows = []
+            for t in tables:
+                for at, (cname, col) in enumerate(self.schema[t].items(), 1):
+                    kind, udt = named.get(col.declared, (TYPENAME.get(col.kind, "text"), str(col.kind)))
+                    precision, scale = sizes.get(kind, (None, None))
+                    digits = [int(x) for x in re.findall(r"\d+", col.sqltype)]
+                    if kind == "numeric" and digits:
+                        precision, scale = digits[0], (digits[1] if len(digits) > 1 else 0)
+                    rows.append(("postgres", "public", t, cname, at, col.default, "NO" if col.notnull else "YES", kind,
+                                 col.length, precision, scale, udt))
+            for v, (names, kinds) in self.view_columns.items():
+                rows += [("postgres", "public", v, n, at, None, "YES", TYPENAME.get(k[0], "text"), None, None, None, str(k[0]))
+                         for at, (n, k) in enumerate(zip(names, kinds), 1)]
+        self.db.execute(f'DROP TABLE IF EXISTS "{name}"')
+        self.db.execute(f'CREATE TEMP TABLE "{name}" (' + ", ".join(f'"{c}"' for c in layout) + ")")
+        self.db.executemany(f'INSERT INTO "{name}" VALUES (' + ", ".join("?" for _ in layout) + ")", rows)
+        self.schema[name] = layout
+        return name
+
     def _normalize(self, tree):
         """Forms that the engine below does not have, written with forms it has."""
+        for t in list(tree.find_all(exp.Table)):
+            if t.db.lower() == "information_schema":
+                if t.name.lower() not in ("tables", "columns", "views"):
+                    raise errors.NotSimulated(f"information_schema.{t.name} is not simulated")
+                t.replace(exp.Table(this=exp.to_identifier(self._catalog(t.name.lower()), quoted=True),
+                                    alias=exp.TableAlias(this=exp.to_identifier(t.alias or t.name))))
         for _ in range(20):                                   # a view is the query it stands for
             hits = [t for t in tree.find_all(exp.Table) if t.name in self.views and t.name not in self.schema]
             if not hits:
