@@ -7,7 +7,7 @@ import json
 import re
 from decimal import Decimal
 
-from . import errors, jsonb
+from . import errors, jsonb, modern, versions
 
 HALF_UP = decimal.ROUND_HALF_UP
 
@@ -190,7 +190,7 @@ def number_to_char(v, fmt: str) -> str:
     return text.strip(" ") if fm else text
 
 
-def install(db, fail):
+def install(db, fail, version=17):
     """Register the functions on a SQLite connection. `fail(exc)` remembers a PostgreSQL error and raises."""
     def fn(name, n, f, deterministic=True):
         def wrapped(*args):
@@ -229,9 +229,12 @@ def install(db, fail):
             n = int(Decimal(str(v)).quantize(Decimal(1), rounding=decimal.ROUND_HALF_EVEN if isinstance(v, float) else HALF_UP))
         else:
             text = str(v).strip()
-            if not re.fullmatch(r"[+-]?\d+", text):
-                raise errors.InvalidTextRepresentation(f'invalid input syntax for type integer: "{v}"')
-            n = int(text)
+            if re.fullmatch(r"[+-]?\d+", text):
+                n = int(text)
+            else:
+                n = versions.text_to_int(text, version)          # 0x10, 0o17, 0b1, 1_000 from 16 on
+                if n is None:
+                    raise errors.InvalidTextRepresentation(f'invalid input syntax for type integer: "{v}"')
         if not -2 ** bits <= n < 2 ** bits:
             raise errors.NumericValueOutOfRange({15: "smallint", 31: "integer", 63: "bigint"}.get(bits, "integer") + " out of range")
         return n
@@ -258,6 +261,8 @@ def install(db, fail):
         if v is None:
             return None
         text = str(v).strip()
+        if text.lower() in ("infinity", "-infinity"):
+            return text.lower()
         m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})([ T].*)?", text)
         if not m:
             raise errors.InvalidDatetimeFormat(f'invalid input syntax for type date: "{v}"')
@@ -270,6 +275,8 @@ def install(db, fail):
         if v is None:
             return None
         text = str(v).strip()
+        if text.lower() in ("infinity", "-infinity"):
+            return text.lower()
         m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?"
                          r"\s*(Z|UTC|[+-]\d{1,2}(?::?\d{2})?)?", text)
         if not m:
@@ -304,6 +311,7 @@ def install(db, fail):
         return _text(dt.replace(tzinfo=tz).astimezone(datetime.timezone.utc).replace(tzinfo=None))
 
     fn("pg_at_time_zone", 3, at_time_zone)
+    modern.install(fn, version)
     fn("pg_to_timestamptz", 1, lambda v: to_timestamp(v, True))
     fn("pg_num15", 1, lambda v: float(format(v, ".15g")) if isinstance(v, float) else v)
 
@@ -346,6 +354,8 @@ def install(db, fail):
         m = re.fullmatch(r"\s*(\d+):(\d{2})(?::(\d{2}))?\s*", str(text))
         if m:
             delta += datetime.timedelta(hours=int(m.group(1)), minutes=int(m.group(2)), seconds=int(m.group(3) or 0))
+        if re.search(r"(?i)\bago\b", str(text)):          # 'ago' turns the whole interval around
+            months, delta = -months, -delta
         return months, delta
 
     def add_interval(v, text, sign=1):

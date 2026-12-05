@@ -20,7 +20,7 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions
+from . import errors, functions, modern, versions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
@@ -100,6 +100,8 @@ class Typer:
             return None, None
         if "pgtype" in e.meta:
             return e.meta["pgtype"]
+        if "pgarray" in e.meta:
+            return self.of(e.meta["pgarray"])
         if isinstance(e, exp.JSONExtract):
             k = self.of(e.this)[0]
             return (k if k in (JSON, JSONB) else JSONB), None
@@ -269,6 +271,8 @@ def colname(e) -> str:
     """The name PostgreSQL gives a result column."""
     if isinstance(e, exp.Alias):
         return e.alias
+    if "pgname" in e.meta:
+        return e.meta["pgname"]
     if isinstance(e, exp.Column):
         return e.name
     if isinstance(e, (exp.Cast, exp.TryCast)):
@@ -278,7 +282,7 @@ def colname(e) -> str:
         return {"INT": "int4", "INTEGER": "int4", "BIGINT": "int8", "DECIMAL": "numeric", "DOUBLE": "float8",
                 "FLOAT": "float4", "BOOLEAN": "bool", "VARCHAR": "varchar", "TEXT": "text", "DATE": "date",
                 "TIMESTAMP": "timestamp", "TIMESTAMPTZ": "timestamptz", "JSON": "json", "JSONB": "jsonb", "UUID": "uuid",
-                "TIME": "time", "SMALLINT": "int2"}.get(str(e.to.this.name).upper(), "?column?")
+                "TIME": "time", "SMALLINT": "int2", "INTERVAL": "interval"}.get(str(e.to.this.name).upper(), "?column?")
     if isinstance(e, exp.Paren):
         return colname(e.this)
     if isinstance(e, (exp.Filter, exp.Window)):
@@ -299,7 +303,7 @@ def colname(e) -> str:
              exp.RowNumber: "row_number", exp.Trim: "btrim", exp.Ceil: "ceil", exp.Floor: "floor", exp.Replace: "replace",
              exp.StrPosition: "position", exp.Left: "left", exp.Right: "right", exp.Initcap: "initcap", exp.Pow: "?column?",
              exp.LogicalAnd: "bool_and", exp.LogicalOr: "bool_or", exp.CurrentDate: "current_date", exp.Boolean: "bool",
-             exp.SplitPart: "split_part", exp.Repeat: "repeat", exp.Pad: "lpad"}
+             exp.SplitPart: "split_part", exp.Repeat: "repeat", exp.Pad: "lpad", exp.AnyValue: "any_value"}
     for cls, name in names.items():
         if isinstance(e, cls):
             if cls is exp.Pad:
@@ -361,7 +365,7 @@ class Database:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.execute("PRAGMA case_sensitive_like = ON")
         self.pending: Optional[errors.Error] = None
-        functions.install(self.db, self._fail)
+        functions.install(self.db, self._fail, self.version)
         self.schema: dict = {}          # table -> {column: Column}
         self.meta: dict = {}            # table -> {"pk": [...], "unique": {...}, "fks": [...]}
         self.saved = None
@@ -519,6 +523,17 @@ class Database:
             if re.fullmatch(r"(?is)(ABORT|ROLLBACK)(\s+(WORK|TRANSACTION))?", head):
                 self.rollback()
                 return None, [], -1
+            shown = re.fullmatch(r"(?is)SHOW\s+(\w+)", head)
+            if shown:
+                if self.state == "failed":
+                    raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
+                                                        "transaction block")
+                self.begin()
+                return [shown.group(1).lower()], [(versions.show(shown.group(1), self.version),)], 1
+            if self.state != "failed":
+                versions.gate(text, self.version)
+                text = versions.literals(text, self.version)
+                text = modern.prepare(text, self.version)
             found = re.search(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", text)
             self._overriding = found.group(1).upper() if found else False
             text = re.sub(r"(?i)\bto_char\s*\(", "pg_to_char_raw(", text)     # the format stays PostgreSQL's own
@@ -536,6 +551,14 @@ class Database:
             if len(trees) != 1:
                 raise errors.SyntaxError("cannot run several statements in one call" if trees else "syntax error at end of input")
             tree = trees[0]
+            for sub in list(tree.find_all(exp.Subquery, exp.Values)):    # a subquery in FROM needs a name before 16
+                if isinstance(sub.parent, (exp.From, exp.Join)) and not sub.alias:
+                    if self.version < 16:
+                        raise errors.SyntaxError(("VALUES" if isinstance(sub, exp.Values) else "subquery") +
+                                                 " in FROM must have an alias")
+                    sub.set("alias", exp.TableAlias(this=exp.to_identifier("unnamed_subquery")))
+            versions.gate_tree(tree, self.version)
+            tree = modern.rewrite(tree, self.version, self._probe)
             for ident in tree.find_all(exp.Identifier):       # PostgreSQL folds a name without quotes to lower case
                 if not ident.args.get("quoted") and ident.name != ident.name.lower():
                     ident.set("this", ident.name.lower())
@@ -556,6 +579,14 @@ class Database:
             if self.state == "open" and not getattr(e, "client", False):   # a driver-side error leaves the server alone
                 self.state = "failed"
             raise
+
+    def _probe(self, sql: str) -> tuple:
+        """(ok, error) of a statement on a new, empty database of the same version: pg_input_is_valid."""
+        try:
+            Database(str(self.version)).execute(sql)
+            return True, None
+        except errors.Error as e:
+            return False, e
 
     @staticmethod
     def _syntax(text: str, e: Exception) -> str:
@@ -2387,6 +2418,12 @@ def convert(v, kind, scale):
         return d.quantize(Decimal(1)) if d == d.to_integral_value() and isinstance(v, int) else d
     if kind == FLOAT:
         return float(v)
+    if kind in (DATE, TS, TSTZ) and str(v) in ("infinity", "-infinity"):   # psycopg has no infinite dates
+        name = "date" if kind == DATE else "timestamp"
+        e = errors.DataError(f"{name} too large (after year 10K): '{v}'" if v == "infinity" else
+                             f"{name} too small (before year 1): '{v}'")
+        e.client = True
+        raise e
     if kind == DATE:
         return datetime.date.fromisoformat(str(v)[:10])
     if kind in (TS, TSTZ):
@@ -2395,5 +2432,7 @@ def convert(v, kind, scale):
             datetime.date.fromisoformat(text), datetime.time())
         return dt.replace(tzinfo=datetime.timezone.utc) if kind == TSTZ else dt
     if kind == INTERVAL:
+        if isinstance(v, str):            # an interval literal that reached the output as its text
+            return datetime.timedelta(seconds=modern.interval_seconds(v))
         return datetime.timedelta(seconds=float(v))
     return v
