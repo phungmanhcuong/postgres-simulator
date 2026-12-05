@@ -109,7 +109,7 @@ class Typer:
             if NUM in (ka, kb):
                 sa, sb = sa or 0, sb or 0
                 if isinstance(e, exp.Div):
-                    return NUM, max(16, sa, sb)
+                    return NUM, -max(1, sa, sb)        # negative: the scale depends on the size of the quotient
                 return NUM, (sa + sb if isinstance(e, exp.Mul) else max(sa, sb))
             if ka == INT and kb == INT:
                 return INT, None
@@ -124,10 +124,13 @@ class Typer:
             return INT, None
         if isinstance(e, exp.Sum):
             k, s = self.of(e.this)
+            col = self.column(e.this) if isinstance(e.this, exp.Column) else None
+            if k == INT and col is not None and col.declared in ("BIGINT", "BIGSERIAL"):
+                return NUM, 0                      # sum(bigint) is numeric
             return (INT, None) if k == INT else (k, s)
         if isinstance(e, exp.Avg):
             k, s = self.of(e.this)
-            return (FLOAT, None) if k == FLOAT else (NUM, max(16, s or 0))
+            return (FLOAT, None) if k == FLOAT else (NUM, -max(1, s or 0))
         if isinstance(e, (exp.Min, exp.Max, exp.Abs, exp.Greatest, exp.Least, exp.Nullif, exp.AnyValue, exp.First, exp.Lag,
                           exp.Lead)):
             options = [self.of(x) for x in [e.this] + list(e.expressions)]
@@ -155,7 +158,8 @@ class Typer:
             k, _ = self.of(e.this)
             return (FLOAT, None) if k == FLOAT else (NUM, 0)
         if isinstance(e, exp.Extract):
-            return NUM, (6 if e.name.lower() in ("second", "epoch") else 0)
+            source, _ = self.of(e.expression)
+            return NUM, (6 if e.name.lower() in ("second", "epoch") and source != DATE else 0)
         if isinstance(e, (exp.TimestampTrunc, exp.DateTrunc)):
             k, _ = self.of(e.this)
             return (TSTZ if k in (DATE, TSTZ) else TS), None
@@ -267,6 +271,7 @@ class Database:
         self.schema: dict = {}          # table -> {column: Column}
         self.meta: dict = {}            # table -> {"pk": [...], "unique": {...}, "fks": [...]}
         self.saved = None
+        self.sequences: dict = {}       # table -> last value of its SERIAL sequence (never rolled back)
         self.state = "idle"             # idle | open | failed
         self.autocommit = False
 
@@ -348,7 +353,7 @@ class Database:
                     raise errors.FeatureNotSupported("cannot truncate a table referenced in a foreign key constraint")
                 self._sqlite(f'DELETE FROM "{name}"')
             return None, [], -1
-        if isinstance(tree, (exp.Select, exp.Union, exp.Insert, exp.Update, exp.Delete, exp.With, exp.Subquery, exp.Values)):
+        if isinstance(tree, (exp.Select, exp.SetOperation, exp.Insert, exp.Update, exp.Delete, exp.With, exp.Subquery, exp.Values)):
             return self._dml(tree)
         raise errors.NotSimulated(f"statement {type(tree).__name__} is not simulated")
 
@@ -381,7 +386,7 @@ class Database:
             if tree.args.get("exists"):
                 return None, [], -1
             raise errors.DuplicateTable(f'relation "{name}" already exists')
-        cols, parts, meta = {}, [], {"pk": [], "unique": {}, "fks": []}
+        cols, parts, checks, meta = {}, [], [], {"pk": [], "unique": {}, "fks": []}
         for item in tree.this.expressions:
             if isinstance(item, exp.ColumnDef):
                 col = datatype(item.kind)
@@ -390,11 +395,13 @@ class Database:
                 if col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 serial = col.declared in ("SERIAL", "BIGSERIAL", "SMALLSERIAL")
+                if serial:
+                    meta["serial"] = item.name
                 for c in item.args.get("constraints") or []:
                     k = c.kind
                     if isinstance(k, exp.PrimaryKeyColumnConstraint):
                         meta["pk"] = [item.name]
-                        text += " PRIMARY KEY" + (" AUTOINCREMENT" if serial else "") if col.kind == INT else " PRIMARY KEY NOT NULL"
+                        text += " PRIMARY KEY NOT NULL"
                     elif isinstance(k, exp.NotNullColumnConstraint):
                         text += " NOT NULL" if not k.args.get("allow_null") else ""
                     elif isinstance(k, exp.UniqueColumnConstraint):
@@ -412,10 +419,19 @@ class Database:
                         text += f' REFERENCES "{target}" ("{ref_cols[0]}")' + self._fk_actions(k)
                     else:
                         raise errors.NotSimulated(f"column constraint {c.sql(dialect='postgres')} is not simulated")
-                if serial and "PRIMARY KEY" not in text:
-                    raise errors.NotSimulated("a SERIAL column that is not the primary key is not simulated")
+                if serial and "NOT NULL" not in text:
+                    text += " NOT NULL"
+                q = f'"{item.name}"'
                 if col.length is not None:
-                    parts.append(f'CONSTRAINT "varchar:{col.length}:{item.name}" CHECK (length("{item.name}") <= {col.length})')
+                    checks.append(f'CONSTRAINT "varchar:{col.length}:{item.name}" CHECK (length(rtrim({q}, \' \')) <= {col.length})')
+                bits = {"SMALLINT": 15, "SMALLSERIAL": 15, "INT": 31, "INTEGER": 31, "SERIAL": 31, "BIGINT": 63, "BIGSERIAL": 63}.get(col.declared)
+                if bits:
+                    label = {15: "smallint", 31: "integer", 63: "bigint"}[bits]
+                    checks.append(f'CONSTRAINT "range:{label}:{item.name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR ({q} >= -{2 ** bits} AND {q} < {2 ** bits}))')
+                if col.kind == NUM and item.kind.expressions:
+                    digits = [int(x.name) for x in item.kind.expressions if x.name.isdigit()]
+                    limit = 10 ** (digits[0] - (digits[1] if len(digits) > 1 else 0))
+                    checks.append(f'CONSTRAINT "range:numeric:{item.name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR abs({q}) < {limit})')
                 parts.insert(len(cols) - 1, text)
             elif isinstance(item, exp.PrimaryKey):
                 meta["pk"] = [c.name for c in item.expressions]
@@ -435,7 +451,7 @@ class Database:
         for pk in meta["pk"]:
             if pk in cols and len(meta["pk"]) > 1:
                 pass
-        self._sqlite(f'CREATE TABLE "{name}" (' + ", ".join(parts) + ")")
+        self._sqlite(f'CREATE TABLE "{name}" (' + ", ".join(parts + checks) + ")")
         self.schema[name], self.meta[name] = cols, meta
         return None, [], -1
 
@@ -562,8 +578,36 @@ class Database:
                 return call("pg_div", node.this, node.expression, exp.Literal.string(kind))
             if isinstance(node, exp.Mod):
                 return call("pg_mod", node.this, node.expression)
+            if isinstance(node, (exp.Add, exp.Sub, exp.Mul)):
+                for side, other in ((node.this, node.expression), (node.expression, node.this)):
+                    if isinstance(side, exp.Column) and typer.of(side)[0] == TEXT and typer.of(other)[0] in (INT, NUM, FLOAT):
+                        symbol = {exp.Add: "+", exp.Sub: "-", exp.Mul: "*"}[type(node)]
+                        kinds = [("text" if typer.of(x)[0] == TEXT else "integer" if typer.of(x)[0] == INT else "numeric")
+                                 for x in (node.this, node.expression)]
+                        raise errors.UndefinedFunction(f"operator does not exist: {kinds[0]} {symbol} {kinds[1]}")
+            if isinstance(node, exp.EQ) and isinstance(node.expression, exp.Any):
+                inner = node.expression.this
+                while isinstance(inner, exp.Paren):
+                    inner = inner.this
+                if isinstance(inner, exp.Array):
+                    return exp.In(this=node.this, expressions=list(inner.expressions))
+            if isinstance(node, (exp.EQ, exp.NEQ, exp.LT, exp.LTE, exp.GT, exp.GTE)) and not isinstance(node.parent, (exp.Update, exp.OnConflict)):
+                (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
+                for key, mine, theirs, other in (("this", ka, kb, node.expression), ("expression", kb, ka, node.this)):
+                    side = node.args[key]
+                    if isinstance(side, exp.Column) and mine == TEXT and theirs in (INT, NUM, FLOAT) and not isinstance(other, exp.Literal):
+                        raise errors.UndefinedFunction("operator does not exist: text = integer")
+                    if isinstance(side, exp.Column) and mine == TEXT and isinstance(other, exp.Literal) and not other.is_string:
+                        raise errors.UndefinedFunction("operator does not exist: text = integer")
+                    if isinstance(side, exp.Literal) and side.is_string and theirs in (INT, NUM, FLOAT):
+                        node.set(key, call("pg_to_int" if theirs == INT else "pg_to_numeric", side))
+                    elif mine == DATE and theirs in (TS, TSTZ):
+                        node.set(key, call("pg_to_timestamp", side))
+                return node
             if isinstance(node, (exp.Add, exp.Sub)):
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
+                if ka in (TS, TSTZ) and kb in (TS, TSTZ, DATE) and isinstance(node, exp.Sub):
+                    return call("pg_ts_diff", node.this, node.expression)
                 if isinstance(node.expression, exp.Interval):
                     unit = node.expression.args.get("unit")
                     spec = node.expression.this.name + (" " + unit.name if unit else "")
@@ -578,7 +622,8 @@ class Database:
                 col = datatype(node.to)
                 source, _ = typer.of(node.this)
                 if col.kind == INT:
-                    return call({"BIGINT": "pg_to_bigint", "SMALLINT": "pg_to_smallint"}.get(col.declared, "pg_to_int"), node.this)
+                    name = {"BIGINT": "pg_to_bigint", "SMALLINT": "pg_to_smallint"}.get(col.declared, "pg_to_int")
+                    return call(name + ("_n" if source == NUM and name == "pg_to_int" else ""), node.this)
                 if col.kind == NUM:
                     inner = call("pg_to_numeric", node.this)
                     return call("pg_round", inner, exp.Literal.number(col.scale)) if node.to.expressions else inner
@@ -591,7 +636,10 @@ class Database:
                 if col.kind in (TS, TSTZ):
                     return call("pg_to_timestamp", node.this)
                 if col.kind == TEXT:
-                    return call("pg_to_text", node.this, text_of(source))
+                    as_text = call("pg_to_text", node.this, text_of(source))
+                    if col.length is not None:              # a cast to varchar(n) cuts the value off without an error
+                        return exp.Substring(this=as_text, start=exp.Literal.number(1), length=exp.Literal.number(col.length))
+                    return as_text
             if isinstance(node, exp.Extract):
                 return call("pg_extract", exp.Literal.string(node.name), node.expression)
             if isinstance(node, (exp.TimestampTrunc, exp.DateTrunc)):
@@ -602,6 +650,10 @@ class Database:
             if isinstance(node, exp.Round):
                 k, _ = typer.of(node.this)
                 args = [node.this] + ([node.args["decimals"]] if node.args.get("decimals") is not None else [])
+                if k == FLOAT:
+                    if len(args) > 1:
+                        raise errors.UndefinedFunction("function round(double precision, integer) does not exist")
+                    return call("pg_round_even", node.this)
                 return call("pg_round", *args)
             if isinstance(node, exp.Ceil):
                 return call("pg_ceil", node.this)
@@ -611,8 +663,21 @@ class Database:
                 return call("pg_greatest", node.this, *node.expressions)
             if isinstance(node, exp.Least):
                 return call("pg_least", node.this, *node.expressions)
+            if isinstance(node, exp.ConcatWs):
+                return call("pg_concat_ws", *node.expressions)
             if isinstance(node, exp.Concat):
                 return call("pg_concat", *node.expressions)
+            if isinstance(node, exp.Substring) and node.args.get("start") is not None and "pgtype" not in node.meta.get("made", ""):
+                return call("pg_substring", node.this, node.args["start"],
+                            node.args.get("length") if node.args.get("length") is not None else exp.Null())
+            if isinstance(node, (exp.Like, exp.ILike)) and not isinstance(node.parent, exp.Escape):
+                return exp.Escape(this=node, expression=exp.Literal.string("\\"))     # PostgreSQL's default escape
+            if isinstance(node, exp.Escape) and isinstance(node.expression, exp.Literal) and node.expression.name == "":
+                return node.this
+            if isinstance(node, exp.Limit) and isinstance(node.expression, exp.Null):
+                return exp.Limit(expression=exp.Literal.number(-1))
+            if isinstance(node, exp.Offset) and isinstance(node.expression, exp.Neg):
+                raise errors.Error("OFFSET must not be negative", "2201X")
             if isinstance(node, exp.GroupConcat):
                 inner, sep = node.this, node.args.get("separator") or exp.Literal.string(",")
                 ordered = isinstance(inner, exp.Order)
@@ -696,6 +761,9 @@ class Database:
             label = m.group(1)
             if label.startswith("varchar:"):
                 return errors.StringDataRightTruncation(f"value too long for type character varying({label.split(':')[1]})")
+            if label.startswith("range:"):
+                kind = label.split(":")[1]
+                return errors.NumericValueOutOfRange("numeric field overflow" if kind == "numeric" else f"{kind} out of range")
             return errors.CheckViolation(f'new row for relation violates check constraint "{label}"')
         if "FOREIGN KEY constraint failed" in msg:
             return errors.ForeignKeyViolation("insert or update on table violates foreign key constraint")
@@ -714,6 +782,10 @@ class Database:
             return errors.SyntaxError("syntax error " + msg.split(":")[0])
         if "datatype mismatch" in msg:
             return errors.DatatypeMismatch(msg)
+        if "misuse of aggregate" in msg:
+            return errors.GroupingError("aggregate functions are not allowed in WHERE")
+        if "Cannot add a NOT NULL column" in msg:
+            return errors.NotNullViolation("column of relation contains null values")
         if "user-defined function raised exception" in msg:
             return errors.DataError(msg, "22000")
         return errors.InternalError(msg, "XX000")
@@ -726,15 +798,19 @@ class Database:
         sources = self._sources(tree)
         outputs = None
         target = tree.this if isinstance(tree, exp.With) else tree
-        if isinstance(target, (exp.Select, exp.Union, exp.Subquery)):
+        if isinstance(target, (exp.Select, exp.SetOperation, exp.Subquery)):
             select = target
-            while isinstance(select, (exp.Union, exp.Subquery)):
+            while isinstance(select, (exp.SetOperation, exp.Subquery)):
                 select = select.this
+            for one in tree.find_all(exp.Select):
+                self._check_grouping(one)
             ctes = {}
             for cte in tree.find_all(exp.CTE):
                 inner = cte.this
-                while isinstance(inner, (exp.Union, exp.Subquery)):
+                while isinstance(inner, (exp.SetOperation, exp.Subquery)):
                     inner = inner.this
+                if isinstance(inner, (exp.Insert, exp.Update, exp.Delete)):
+                    raise errors.NotSimulated("a data-modifying statement in WITH is not simulated")
                 if isinstance(inner, exp.Select):
                     typer = Typer(self.schema, {**sources, **ctes})
                     cols = {}
@@ -760,6 +836,7 @@ class Database:
                 for c in target.this.expressions:
                     if c.name not in self.schema[table]:
                         raise errors.UndefinedColumn(f'column "{c.name}" of relation "{table}" does not exist')
+            self._next_serial(target, table)
             returning = target.args.get("returning")
             if returning is not None:
                 outputs = self._outputs(returning.expressions, {table: table, **sources})
@@ -776,6 +853,59 @@ class Database:
         if isinstance(target, exp.Select) and not isinstance(tree, (exp.Insert, exp.Update, exp.Delete)):
             return names, rows, len(rows)
         return names, rows, len(rows)
+
+    def _check_grouping(self, select: exp.Select):
+        """PostgreSQL refuses a column that is neither grouped nor inside an aggregate (unless the primary key of its
+        table is grouped) and an aggregate in WHERE; SQLite would pick a value."""
+        where = select.args.get("where")
+        if where is not None and any(a.find_ancestor(exp.Select) is select for a in where.find_all(exp.AggFunc)):
+            raise errors.GroupingError("aggregate functions are not allowed in WHERE")
+        group = select.args.get("group")
+        aggregated = any(a.find_ancestor(exp.Select) is select and not a.find_ancestor(exp.Window)
+                         for s in select.selects for a in s.find_all(exp.AggFunc))
+        if group is None and not aggregated:
+            return
+        keys = {g.name for g in (group.expressions if group is not None else []) if isinstance(g, exp.Column)}
+        positions = {int(g.name) for g in (group.expressions if group is not None else [])
+                     if isinstance(g, exp.Literal) and not g.is_string}
+        texts = {g.sql() for g in (group.expressions if group is not None else [])}
+        sources = self._sources(select)
+        grouped_pk = any(self.meta.get(t, {}).get("pk") and set(self.meta[t]["pk"]) <= keys for t in sources.values()
+                         if isinstance(t, str))
+        aliases = {s.alias for s in select.selects if isinstance(s, exp.Alias)}
+        for i, s in enumerate(select.selects, 1):
+            if i in positions or s.unalias().sql() in texts or (isinstance(s, exp.Alias) and s.alias in keys):
+                continue
+            for col in s.find_all(exp.Column):
+                if col.find_ancestor(exp.AggFunc, exp.Subquery, exp.Filter) is not None or col.name in keys or grouped_pk:
+                    continue
+                if any(col.find_ancestor(type(g)) is not None and col.find_ancestor(type(g)).sql() == g.sql()
+                       for g in (group.expressions if group is not None else []) if not isinstance(g, (exp.Column, exp.Literal))):
+                    continue
+                table = next((t for t in sources.values() if isinstance(t, str) and col.name in self.schema.get(t, {})), None)
+                if table is None:
+                    continue
+                raise errors.GroupingError(f'column "{table}.{col.name}" must appear in the GROUP BY clause or be used in '
+                                           "an aggregate function")
+        having = select.args.get("having")
+        if having is not None:
+            for col in having.find_all(exp.Column):
+                if col.name in aliases and not any(col.name in self.schema.get(t, {}) for t in sources.values() if isinstance(t, str)):
+                    raise errors.UndefinedColumn(f'column "{col.name}" does not exist')
+
+    def _next_serial(self, insert, table: str):
+        """A SERIAL column takes the next value of its sequence for every row that does not give one; the sequence
+        moves also when the insert fails afterwards, and explicit values do not move it."""
+        serial = self.meta[table].get("serial")
+        if not isinstance(insert, exp.Insert) or not serial or not isinstance(insert.this, exp.Schema):
+            return
+        values = insert.args.get("expression")
+        if serial in [c.name for c in insert.this.expressions] or not isinstance(values, exp.Values):
+            return
+        insert.this.append("expressions", exp.to_identifier(serial))
+        for row in values.expressions:
+            self.sequences[table] = self.sequences.get(table, 0) + 1
+            row.append("expressions", exp.Literal.number(self.sequences[table]))
 
     def _outputs(self, selects: list, sources: dict) -> tuple:
         typer = Typer(self.schema, sources)
@@ -802,9 +932,25 @@ def convert(v, kind, scale):
     if kind == BOOL:
         return bool(v)
     if kind == INT:
-        return int(v)
+        return int(Decimal(repr(v)).quantize(Decimal(1), rounding=decimal.ROUND_HALF_UP)) if isinstance(v, float) else int(v)
     if kind == NUM:
         d = Decimal(str(v)) if not isinstance(v, float) else Decimal(repr(v))
+        if scale is not None and scale < 0:
+            # a quotient or an average: PostgreSQL keeps at least 16 significant digits, so the scale grows as the
+            # value gets smaller; the float SQLite computed is turned back into the exact fraction first
+            if isinstance(v, float):
+                from fractions import Fraction
+                frac = Fraction(v).limit_denominator(10 ** 7)
+                if abs(float(frac) - v) <= 1e-12 * max(1.0, abs(v)):
+                    with decimal.localcontext() as ctx:
+                        ctx.prec = 60
+                        d = Decimal(frac.numerator) / Decimal(frac.denominator)
+            size = abs(d)
+            digits = 16 if size >= 1 else 20 if size >= Decimal("0.0001") or size == 0 else 24
+            if size >= 10000:
+                digits = 12 if size < 10 ** 8 else 8
+            scale = max(digits, -scale) if size != 0 or True else -scale
+            return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
         if scale is not None:
             return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
         return d.quantize(Decimal(1)) if d == d.to_integral_value() and isinstance(v, int) else d

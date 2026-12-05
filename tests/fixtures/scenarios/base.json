@@ -1,0 +1,671 @@
+[
+ {
+  "name": "select_basics",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, email, name, age, active, balance FROM users ORDER BY id"
+   },
+   {
+    "sql": "SELECT count(*), sum(age), avg(age), min(balance), max(balance) FROM users"
+   },
+   {
+    "sql": "SELECT name FROM users WHERE age > 26 ORDER BY name"
+   },
+   {
+    "sql": "SELECT email FROM users WHERE name IS NULL"
+   },
+   {
+    "sql": "SELECT email FROM users ORDER BY age DESC NULLS LAST, id"
+   },
+   {
+    "sql": "SELECT email FROM users ORDER BY age"
+   },
+   {
+    "sql": "SELECT email FROM users ORDER BY id LIMIT 2 OFFSET 1"
+   },
+   {
+    "sql": "SELECT DISTINCT active FROM users"
+   },
+   {
+    "sql": "SELECT created FROM users WHERE id = 1"
+   }
+  ]
+ },
+ {
+  "name": "parameters",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT email FROM users WHERE age > %s ORDER BY id",
+    "params": [
+     26
+    ]
+   },
+   {
+    "sql": "SELECT email FROM users WHERE name = %s",
+    "params": [
+     "Bob"
+    ]
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age) VALUES (%s, %s, %s)",
+    "params": [
+     "e@x.io",
+     "Eve",
+     22
+    ]
+   },
+   {
+    "sql": "SELECT name, age FROM users WHERE email = %s",
+    "params": [
+     "e@x.io"
+    ]
+   },
+   {
+    "sql": "SELECT %s::int + 1 AS n, %s || 'x' AS s",
+    "params": [
+     41,
+     "a"
+    ]
+   },
+   {
+    "sql": "SELECT email FROM users WHERE id = ANY(%s) ORDER BY id",
+    "params": [
+     [
+      1,
+      3
+     ]
+    ]
+   },
+   {
+    "sql": "SELECT email FROM users WHERE name = %s",
+    "params": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "name": "returning_and_serial",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO users (email) VALUES ('n1@x.io') RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO users (email, name) VALUES ('n2@x.io', 'N') RETURNING id, name, active, balance"
+   },
+   {
+    "sql": "UPDATE users SET age = age + 1 WHERE age IS NOT NULL RETURNING id, age"
+   },
+   {
+    "sql": "DELETE FROM users WHERE email LIKE 'n%' RETURNING email"
+   },
+   {
+    "sql": "INSERT INTO users (email) VALUES ('n3@x.io') RETURNING id"
+   },
+   {
+    "sql": "UPDATE users SET name = 'Z' WHERE id = 999"
+   },
+   {
+    "sql": "DELETE FROM users WHERE id = 999"
+   }
+  ]
+ },
+ {
+  "name": "constraints",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "sql": "CREATE TABLE orders (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), total NUMERIC(10,2) NOT NULL, placed DATE NOT NULL, note TEXT)"
+   },
+   {
+    "sql": "INSERT INTO orders (user_id, total, placed, note) VALUES (1, 20.00, '2024-03-01', 'first'), (1, 5.25, '2024-03-05', NULL), (2, 100, '2024-04-01', 'big'), (3, 7.5, '2024-04-02', 'x')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO users (email) VALUES ('a@x.io')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO users (name) VALUES ('no mail')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO users (email, age) VALUES ('neg@x.io', -1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO users (email, name) VALUES ('long@x.io', repeat('x', 51))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO orders (user_id, total, placed) VALUES (99, 1, '2024-01-01')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM users WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO users (id, email) VALUES (2, 'dup@x.io')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM users"
+   }
+  ]
+ },
+ {
+  "name": "transactions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO users (email) VALUES ('t1@x.io')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM users"
+   },
+   {
+    "sql": "INSERT INTO users (email) VALUES ('t2@x.io')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT count(*) FROM users"
+   },
+   {
+    "sql": "INSERT INTO users (email) VALUES ('a@x.io')"
+   },
+   {
+    "sql": "SELECT 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 1"
+   },
+   {
+    "sql": "SELECT nope FROM users"
+   },
+   {
+    "sql": "SELECT 2"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT 3"
+   }
+  ]
+ },
+ {
+  "name": "upsert",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO users (email, name) VALUES ('a@x.io', 'Again') ON CONFLICT (email) DO NOTHING"
+   },
+   {
+    "sql": "SELECT name FROM users WHERE email = 'a@x.io'"
+   },
+   {
+    "sql": "INSERT INTO users (email, name) VALUES ('a@x.io', 'Again') ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name RETURNING id, name"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age) VALUES ('a@x.io', 'X', 1), ('new@x.io', 'New', 2) ON CONFLICT (email) DO UPDATE SET age = users.age + EXCLUDED.age"
+   },
+   {
+    "sql": "SELECT email, name, age FROM users WHERE email IN ('a@x.io', 'new@x.io') ORDER BY email"
+   }
+  ]
+ },
+ {
+  "name": "joins_and_groups",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "sql": "CREATE TABLE orders (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), total NUMERIC(10,2) NOT NULL, placed DATE NOT NULL, note TEXT)"
+   },
+   {
+    "sql": "INSERT INTO orders (user_id, total, placed, note) VALUES (1, 20.00, '2024-03-01', 'first'), (1, 5.25, '2024-03-05', NULL), (2, 100, '2024-04-01', 'big'), (3, 7.5, '2024-04-02', 'x')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT u.name, o.total FROM users u JOIN orders o ON o.user_id = u.id ORDER BY o.id"
+   },
+   {
+    "sql": "SELECT u.email, count(o.id) AS n, coalesce(sum(o.total), 0) AS total FROM users u LEFT JOIN orders o ON o.user_id = u.id GROUP BY u.email ORDER BY u.email"
+   },
+   {
+    "sql": "SELECT user_id, sum(total) FROM orders GROUP BY user_id HAVING sum(total) > 10 ORDER BY user_id"
+   },
+   {
+    "sql": "SELECT email FROM users WHERE id IN (SELECT user_id FROM orders WHERE total > 50)"
+   },
+   {
+    "sql": "SELECT email FROM users u WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)"
+   },
+   {
+    "sql": "WITH big AS (SELECT user_id, sum(total) AS t FROM orders GROUP BY user_id) SELECT u.name, big.t FROM big JOIN users u ON u.id = big.user_id ORDER BY big.t DESC"
+   },
+   {
+    "sql": "SELECT name, total, row_number() OVER (PARTITION BY user_id ORDER BY total DESC) AS rn FROM orders JOIN users ON users.id = orders.user_id ORDER BY orders.id"
+   },
+   {
+    "sql": "SELECT 1 AS n UNION SELECT 1 UNION ALL SELECT 2 ORDER BY n"
+   }
+  ]
+ },
+ {
+  "name": "types_and_casts",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT 1 + 1 AS i, 7 / 2 AS intdiv, 7 / 2.0 AS dec, 7 % 3 AS m, 2 ^ 10 AS p, 1.5::float AS f"
+   },
+   {
+    "sql": "SELECT '42'::int AS i, 42::text AS t, 'true'::boolean AS b, '2024-02-29'::date AS d, '1.50'::numeric AS n"
+   },
+   {
+    "sql": "SELECT 'abc'::int"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 1 / 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT true AND NULL AS a, false AND NULL AS b, NULL = NULL AS c, NULL IS NULL AS d, 1 IS DISTINCT FROM NULL AS e"
+   },
+   {
+    "sql": "SELECT round(2.5) AS a, round(3.5) AS b, round(1.005, 2) AS c, trunc(-1.7) AS d, ceil(1.2) AS e, floor(-1.2) AS f, abs(-3) AS g"
+   },
+   {
+    "sql": "SELECT balance * 2 AS dbl, balance / 3 AS third FROM users WHERE id = 1"
+   },
+   {
+    "sql": "SELECT CAST(age AS numeric) / 2 FROM users WHERE id = 1"
+   },
+   {
+    "sql": "SELECT 0.1 + 0.2 AS exact, 0.1::float8 + 0.2::float8 AS approx"
+   }
+  ]
+ },
+ {
+  "name": "strings",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT upper('aBc') AS u, lower('aBc') AS l, length('héllo') AS n, 'a' || 'b' || NULL AS c, concat('a', NULL, 'b') AS d, substring('hello' FROM 2 FOR 3) AS s"
+   },
+   {
+    "sql": "SELECT trim('  x  ') AS t, replace('aaa', 'a', 'b') AS r, position('l' IN 'hello') AS p, left('hello', 2) AS l, right('hello', 2) AS r2, lpad('7', 3, '0') AS z"
+   },
+   {
+    "sql": "SELECT email FROM users WHERE email LIKE 'A%' ORDER BY id"
+   },
+   {
+    "sql": "SELECT email FROM users WHERE email ILIKE 'A%' ORDER BY id"
+   },
+   {
+    "sql": "SELECT name FROM users WHERE name ~ '^[AB]' ORDER BY id"
+   },
+   {
+    "sql": "SELECT string_agg(name, ',' ORDER BY name) FROM users"
+   },
+   {
+    "sql": "SELECT split_part('a,b,c', ',', 2) AS p, initcap('hello world') AS i, reverse('abc') AS r"
+   },
+   {
+    "sql": "SELECT 'a' < 'B' AS cmp, 'abc' = 'abc ' AS pad, coalesce(NULL, 'x') AS c, nullif('a', 'a') AS n"
+   }
+  ]
+ },
+ {
+  "name": "dates",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "sql": "CREATE TABLE orders (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), total NUMERIC(10,2) NOT NULL, placed DATE NOT NULL, note TEXT)"
+   },
+   {
+    "sql": "INSERT INTO orders (user_id, total, placed, note) VALUES (1, 20.00, '2024-03-01', 'first'), (1, 5.25, '2024-03-05', NULL), (2, 100, '2024-04-01', 'big'), (3, 7.5, '2024-04-02', 'x')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT placed, placed + 1 AS next, extract(year FROM placed) AS y, extract(dow FROM placed) AS dow FROM orders ORDER BY id LIMIT 2"
+   },
+   {
+    "sql": "SELECT date_trunc('month', placed) AS m, count(*) FROM orders GROUP BY 1 ORDER BY 1"
+   },
+   {
+    "sql": "SELECT to_char(placed, 'YYYY-MM-DD') FROM orders WHERE id = 1"
+   },
+   {
+    "sql": "SELECT placed - DATE '2024-01-01' AS days FROM orders WHERE id = 1"
+   },
+   {
+    "sql": "SELECT (placed + INTERVAL '1 month')::date FROM orders WHERE id = 1"
+   },
+   {
+    "sql": "SELECT created FROM users WHERE created < '2024-06-01' ORDER BY id LIMIT 1"
+   },
+   {
+    "sql": "SELECT '2024-02-30'::date"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT age(DATE '2024-03-01', DATE '2024-01-15')"
+   }
+  ]
+ },
+ {
+  "name": "ddl_and_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "sql": "CREATE TABLE orders (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), total NUMERIC(10,2) NOT NULL, placed DATE NOT NULL, note TEXT)"
+   },
+   {
+    "sql": "INSERT INTO orders (user_id, total, placed, note) VALUES (1, 20.00, '2024-03-01', 'first'), (1, 5.25, '2024-03-05', NULL), (2, 100, '2024-04-01', 'big'), (3, 7.5, '2024-04-02', 'x')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE TABLE users (id int)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT * FROM missing"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT nope FROM users"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELEC 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO users (email, nope) VALUES ('q@x.io', 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE users ADD COLUMN nick TEXT DEFAULT 'none'"
+   },
+   {
+    "sql": "SELECT nick FROM users WHERE id = 1"
+   },
+   {
+    "sql": "ALTER TABLE users DROP COLUMN nick"
+   },
+   {
+    "sql": "SELECT nick FROM users"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX idx_age ON users (age)"
+   },
+   {
+    "sql": "CREATE TABLE IF NOT EXISTS users (id int)"
+   },
+   {
+    "sql": "DROP TABLE missing"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DROP TABLE IF EXISTS missing"
+   },
+   {
+    "sql": "TRUNCATE users"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t2 (a int, b text DEFAULT 'd', PRIMARY KEY (a))"
+   },
+   {
+    "sql": "INSERT INTO t2 (a) VALUES (1), (2)"
+   },
+   {
+    "sql": "SELECT * FROM t2 ORDER BY a"
+   },
+   {
+    "sql": "DROP TABLE t2"
+   },
+   {
+    "sql": "SELECT * FROM t2"
+   }
+  ]
+ },
+ {
+  "name": "case_and_null_logic",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name VARCHAR(50), age INTEGER CHECK (age >= 0), active BOOLEAN DEFAULT TRUE, balance NUMERIC(10,2) DEFAULT 0, created TIMESTAMP DEFAULT '2024-01-01 00:00:00')"
+   },
+   {
+    "sql": "INSERT INTO users (email, name, age, balance) VALUES ('a@x.io', 'Ann', 31, 10.50), ('b@x.io', 'Bob', 25, 0), ('c@x.io', 'Cy', NULL, 99.99), ('d@x.io', NULL, 40, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT name, CASE WHEN age IS NULL THEN 'unknown' WHEN age >= 30 THEN 'senior' ELSE 'junior' END AS band FROM users ORDER BY id"
+   },
+   {
+    "sql": "SELECT count(*) AS all_rows, count(age) AS with_age, count(DISTINCT active) AS d FROM users"
+   },
+   {
+    "sql": "SELECT email FROM users WHERE age NOT IN (25, NULL)"
+   },
+   {
+    "sql": "SELECT email FROM users WHERE age IN (25, NULL)"
+   },
+   {
+    "sql": "SELECT email FROM users WHERE age BETWEEN 25 AND 31 ORDER BY id"
+   },
+   {
+    "sql": "SELECT sum(age) FILTER (WHERE age > 30) AS s, bool_and(active) AS b FROM users"
+   },
+   {
+    "sql": "SELECT greatest(1, NULL, 3) AS g, least(2, NULL, 1) AS l"
+   },
+   {
+    "sql": "SELECT avg(age) FROM users WHERE id > 100"
+   },
+   {
+    "sql": "SELECT email, age FROM users ORDER BY age NULLS FIRST, email LIMIT 2"
+   }
+  ]
+ },
+ {
+  "name": "ddl_is_transactional",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (a int PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT * FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t (a int PRIMARY KEY)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1)"
+   },
+   {
+    "sql": "SELECT * FROM t"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT * FROM t"
+   },
+   {
+    "sql": "DROP TABLE t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM t"
+   }
+  ]
+ }
+]

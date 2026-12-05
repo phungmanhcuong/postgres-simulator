@@ -115,8 +115,9 @@ def install(db, fail):
             raise errors.InvalidDatetimeFormat(f'invalid input syntax for type timestamp: "{v}"')
         try:
             y, mo, d, h, mi, s, frac = m.groups()
-            dt = datetime.datetime(int(y), int(mo), int(d), int(h or 0), int(mi or 0), int(s or 0),
-                                   int(round(float(frac or 0) * 1e6)))
+            next_day = int(h or 0) == 24 and not int(mi or 0) and not int(s or 0)       # 24:00:00 is the next midnight
+            dt = datetime.datetime(int(y), int(mo), int(d), 0 if next_day else int(h or 0), int(mi or 0), int(s or 0),
+                                   int(round(float(frac or 0) * 1e6))) + datetime.timedelta(days=1 if next_day else 0)
         except ValueError:
             raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"') from None
         return _text(dt)
@@ -176,7 +177,10 @@ def install(db, fail):
     def extract(part, v):
         if v is None:
             return None
-        dt, p = _stamp(v), str(part).lower()
+        p = str(part).lower()
+        if isinstance(v, (int, float)):         # an interval, kept as seconds
+            return float(v) if p == "epoch" else None
+        dt = _stamp(v)
         if p == "year":
             return dt.year
         if p == "month":
@@ -299,6 +303,37 @@ def install(db, fail):
 
     fn("pg_div", 3, div)
     fn("pg_mod", 2, mod)
+    def to_int_numeric(v):
+        if isinstance(v, float):
+            n = int(Decimal(repr(v)).quantize(Decimal(1), rounding=HALF_UP))      # numeric to integer: half away from zero
+            if abs(n) >= 2 ** 31:
+                raise errors.NumericValueOutOfRange("integer out of range")
+            return n
+        return to_int(v)
+
+    def round_even(v):
+        return None if v is None else float(Decimal(repr(float(v))).quantize(Decimal(1), rounding=decimal.ROUND_HALF_EVEN))
+
+    def substring(s, start, length):
+        if s is None or start is None:
+            return None
+        s, start = str(s), int(start)
+        end = len(s) if length is None else start + int(length) - 1
+        if length is not None and int(length) < 0:
+            raise errors.DataError("negative substring length not allowed", "22011")
+        return s[max(start, 1) - 1:max(end, 0)]
+
+    def concat_ws(sep, *a):
+        return None if sep is None else str(sep).join(to_text(x, "") for x in a if x is not None)
+
+    def ts_diff(a, b):
+        return None if a is None or b is None else (_stamp(a) - _stamp(b)).total_seconds()
+
+    fn("pg_to_int_n", 1, to_int_numeric)
+    fn("pg_round_even", 1, round_even)
+    fn("pg_substring", 3, substring)
+    fn("pg_concat_ws", -1, concat_ws)
+    fn("pg_ts_diff", 2, ts_diff)
     fn("pg_to_int", 1, to_int)
     fn("pg_to_bigint", 1, lambda v: to_int(v, 63))
     fn("pg_to_smallint", 1, lambda v: to_int(v, 15))

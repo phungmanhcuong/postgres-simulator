@@ -1,0 +1,1507 @@
+[
+ {
+  "name": "integer_and_decimal_division",
+  "service": "postgres",
+  "expect": "Integer division truncates toward zero with dividend-signed modulo, numeric division produces high-scale exact decimals, and division by zero raises 22012 rather than returning NULL.",
+  "steps": [
+   {
+    "sql": "SELECT 7 / 2 AS pos_div, -7 / 2 AS neg_div, 7 / -2 AS div_neg, -7 / -2 AS both_neg, -7 % 2 AS neg_mod, 7 % -2 AS mod_neg, -7 % -2 AS both_mod"
+   },
+   {
+    "sql": "SELECT 1 / 2 AS int_half, 1.0 / 2 AS dec_half, 1 / 3::numeric AS dec_third, 10.0 / 4 AS dec_scale"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT 1 / 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 1.0 / 0.0"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "rounding_numeric_vs_double",
+  "service": "postgres",
+  "expect": "ROUND(numeric) rounds half away from zero while ROUND(double precision) rounds half to even, negative scales work on numeric, and two-argument ROUND(double precision, integer) fails with 42883.",
+  "steps": [
+   {
+    "sql": "SELECT ROUND(2.5::numeric) AS n_pos, ROUND(-2.5::numeric) AS n_neg, ROUND(1.5::numeric) AS n_odd, ROUND(2.5::double precision) AS d_even, ROUND(3.5::double precision) AS d_odd, ROUND(-2.5::double precision) AS d_neg"
+   },
+   {
+    "sql": "SELECT ROUND(12.345::numeric, 2) AS r2, ROUND(125::numeric, -1) AS r_neg1, TRUNC(-2.9::numeric) AS tr, FLOOR(-2.1::numeric) AS fl, CEIL(-2.9::numeric) AS cl"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT ROUND(3.14159::double precision, 2)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_scale_arithmetic_and_aggregates",
+  "service": "postgres",
+  "expect": "Arithmetic preserves exact numeric scales (+ max, * sum, / at least 16 significant digits), SUM(integer) returns BIGINT, SUM(bigint) returns NUMERIC, and AVG(integer) returns high-scale NUMERIC.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nums (id INTEGER PRIMARY KEY, s SMALLINT, i INTEGER, b BIGINT, n1 NUMERIC(6,2), n2 NUMERIC(6,3))"
+   },
+   {
+    "sql": "INSERT INTO nums (id, s, i, b, n1, n2) VALUES (1, 10, 1, 10000000000, 1.50, 2.000), (2, 20, 2, 20000000000, 2.25, 0.500), (3, 30, 4, 30000000000, 3.00, 4.000)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, n1 + n2 AS add_res, n1 - n2 AS sub_res, n1 * n2 AS mul_res, n1 / n2 AS div_res FROM nums ORDER BY id"
+   },
+   {
+    "sql": "SELECT SUM(s) AS sum_s, SUM(i) AS sum_i, SUM(b) AS sum_b, SUM(n1) AS sum_n1, AVG(i) AS avg_i, AVG(n1) AS avg_n1 FROM nums"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "null_comparison_concat_and_three_valued_booleans",
+  "service": "postgres",
+  "expect": "Operator || yields NULL on any NULL while CONCAT skips NULLs, IS DISTINCT FROM returns true booleans, and three-valued logic yields real BOOLEAN values rather than 0/1 integers.",
+  "steps": [
+   {
+    "sql": "SELECT 'a' || NULL AS pipe_null, CONCAT('a', NULL, 'b') AS concat_skip, CONCAT(NULL, NULL) AS concat_empty, CONCAT_WS(',', 'a', NULL, 'b') AS ws_skip"
+   },
+   {
+    "sql": "SELECT (NULL = NULL) AS eq_null, (1 <> NULL) AS neq_null, (NULL IS NOT DISTINCT FROM NULL) AS indf, (1 IS DISTINCT FROM NULL) AS idf, (1 IS DISTINCT FROM 1) AS idf_same"
+   },
+   {
+    "sql": "SELECT (TRUE OR NULL) AS t_or_n, (FALSE OR NULL) AS f_or_n, (FALSE AND NULL) AS f_and_n, (TRUE AND NULL) AS t_and_n, (NOT NULL) AS not_n"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "implicit_string_number_coercion_rules",
+  "service": "postgres",
+  "expect": "Untyped string literals coerce to numbers and numeric-to-int assignment rounds, text || integer works, but typed text columns refuse arithmetic and integer comparisons with 42883.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, num INTEGER, txt TEXT)"
+   },
+   {
+    "sql": "INSERT INTO items (id, num, txt) VALUES (1, 10, '10'), (2, 12.7, '20')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT '10' + 5 AS lit_add, id, num FROM items WHERE num = '10' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, num, txt || 5 AS txt_cat FROM items ORDER BY id"
+   },
+   {
+    "sql": "SELECT txt + 5 FROM items"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM items WHERE txt = 10"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM items WHERE num = 'abc'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "cast_conversions_and_failures",
+  "service": "postgres",
+  "expect": "CAST to integer rounds numeric half away from zero and double half to even, explicit CAST to VARCHAR(n) truncates, boolean accepts yes/0/t/off, and invalid/overflowing casts or inserts fail with 22P02 or 22003.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE lims (s SMALLINT, n NUMERIC(5,2))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT CAST(' 42 ' AS INTEGER) AS sp_int, CAST(2.5::numeric AS INTEGER) AS n_pos, CAST(-2.5::numeric AS INTEGER) AS n_neg, CAST(2.5::double precision AS INTEGER) AS d_even, CAST(3.5::double precision AS INTEGER) AS d_odd, CAST('yes' AS BOOLEAN) AS b_yes, CAST('0' AS BOOLEAN) AS b_zero, CAST('off' AS BOOLEAN) AS b_off, CAST('abcdef' AS VARCHAR(3)) AS trunc_v"
+   },
+   {
+    "sql": "INSERT INTO lims (s, n) VALUES (32767, 12.345), (-32768, -12.345)"
+   },
+   {
+    "sql": "SELECT s, n FROM lims ORDER BY s"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT CAST('1.9' AS INTEGER)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('' AS INTEGER)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('2' AS BOOLEAN)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO lims (s, n) VALUES (32768, 1.00)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO lims (s, n) VALUES (1, 1000.00)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "string_case_trailing_spaces_and_varchar_limit",
+  "service": "postgres",
+  "expect": "String equality is case- and trailing-space-sensitive, VARCHAR(5) counts characters (not UTF-8 bytes) and silently truncates excess trailing spaces while rejecting non-space overflow with 22001.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE strs (id INTEGER PRIMARY KEY, v VARCHAR(5))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT ('abc' = 'ABC') AS case_eq, ('abc' = 'abc ') AS space_eq, ('abc' < 'abc ') AS space_lt"
+   },
+   {
+    "sql": "INSERT INTO strs (id, v) VALUES (1, 'abcde   '), (2, 'ééééé'), (3, 'ab   ')"
+   },
+   {
+    "sql": "SELECT id, v, LENGTH(v) AS ch_len, OCTET_LENGTH(v) AS byte_len FROM strs ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO strs (id, v) VALUES (4, 'abcdeX')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO strs (id, v) VALUES (5, 'abcde  X')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "like_ilike_and_escape_rules",
+  "service": "postgres",
+  "expect": "LIKE is case-sensitive with backslash as default escape, ILIKE is case-insensitive, ESCAPE replaces or disables backslash escaping, and % matches embedded newlines.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE pats (id INTEGER PRIMARY KEY, s TEXT)"
+   },
+   {
+    "sql": "INSERT INTO pats (id, s) VALUES (%s, %s), (%s, %s), (%s, %s), (%s, %s), (%s, %s), (%s, %s), (%s, %s)",
+    "params": [
+     1,
+     "Hello",
+     2,
+     "hello",
+     3,
+     "a%b",
+     4,
+     "a_b",
+     5,
+     "axb",
+     6,
+     "a\\b",
+     7,
+     "a\nb"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM pats WHERE s LIKE %s ORDER BY id",
+    "params": [
+     "h%"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM pats WHERE s ILIKE %s ORDER BY id",
+    "params": [
+     "h%"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM pats WHERE s LIKE %s ORDER BY id",
+    "params": [
+     "a\\%b"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM pats WHERE s LIKE %s ORDER BY id",
+    "params": [
+     "a\\_b"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM pats WHERE s LIKE %s ESCAPE %s ORDER BY id",
+    "params": [
+     "a\\b",
+     "!"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM pats WHERE s LIKE %s ESCAPE %s ORDER BY id",
+    "params": [
+     "a\\b",
+     ""
+    ]
+   },
+   {
+    "sql": "SELECT id FROM pats WHERE s LIKE %s ORDER BY id",
+    "params": [
+     "a%b"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "substring_position_padding_and_left_right",
+  "service": "postgres",
+  "expect": "SUBSTRING uses 1-based positions where start <= 0 shrinks the effective length, POSITION of empty string is 1, LPAD truncates from the right, and negative LEFT/RIGHT counts drop characters from the opposite end.",
+  "steps": [
+   {
+    "sql": "SELECT SUBSTRING('abcdef' FROM 2 FOR 3) AS s1, SUBSTRING('abcdef', 0, 3) AS s_zero, SUBSTRING('abcdef', -1, 3) AS s_neg, SUBSTRING('abcdef', 10, 3) AS s_past, SUBSTRING('abcdef', 3) AS s_rest"
+   },
+   {
+    "sql": "SELECT POSITION('bc' IN 'abc') AS p_hit, POSITION('x' IN 'abc') AS p_miss, POSITION('' IN 'abc') AS p_empty"
+   },
+   {
+    "sql": "SELECT LPAD('abcd', 2, '0') AS lp_trunc, LPAD('a', 4, 'xy') AS lp_fill, RPAD('a', 5, 'xy') AS rp_fill, LEFT('abcd', -1) AS l_neg, RIGHT('abcd', -1) AS r_neg, LEFT('abcd', -10) AS l_all"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "utf8_non_ascii_string_lengths_and_slicing",
+  "service": "postgres",
+  "expect": "LENGTH, CHAR_LENGTH, SUBSTRING, POSITION, LEFT, RIGHT, and REVERSE operate on UTF-8 Unicode code points rather than bytes, while OCTET_LENGTH returns UTF-8 byte length.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE u8 (id INTEGER PRIMARY KEY, s TEXT)"
+   },
+   {
+    "sql": "INSERT INTO u8 (id, s) VALUES (%s, %s), (%s, %s), (%s, %s), (%s, %s)",
+    "params": [
+     1,
+     "café",
+     2,
+     "日本語",
+     3,
+     "a😀b中c",
+     4,
+     ""
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, LENGTH(s) AS len, CHAR_LENGTH(s) AS clen, OCTET_LENGTH(s) AS olen, SUBSTRING(s, 2, 2) AS sub, LEFT(s, 2) AS lft, RIGHT(s, 1) AS rgt, REVERSE(s) AS rev, POSITION(%s IN s) AS pos FROM u8 ORDER BY id",
+    "params": [
+     "中"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "trim_replace_and_split_part_edge_cases",
+  "service": "postgres",
+  "expect": "TRIM strips any character in the given set (not a literal prefix/suffix), REPLACE with an empty target returns the original string, SPLIT_PART supports negative indices from the right, and index 0 raises 22023.",
+  "steps": [
+   {
+    "sql": "SELECT TRIM(BOTH 'xy' FROM 'xyxabxy') AS t_both, LTRIM('xxabxx', 'x') AS lt, RTRIM('xxabxx', 'x') AS rt, REPLACE('aaa', '', 'b') AS rep_empty, REPLACE('abc', 'b', NULL) AS rep_null"
+   },
+   {
+    "sql": "SELECT SPLIT_PART('a,b,c', ',', 1) AS sp1, SPLIT_PART('a,b,c', ',', 5) AS sp5, SPLIT_PART('a,b,c', ',', -1) AS sp_m1, SPLIT_PART('a,b,c', ',', -5) AS sp_m5"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT SPLIT_PART('a,b,c', ',', 0)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "date_arithmetic_month_ends_and_leap_years",
+  "service": "postgres",
+  "expect": "DATE + integer returns DATE, DATE - DATE returns integer days respecting 4/100/400 leap-year rules, and DATE + INTERVAL returns TIMESTAMP with month-end clamping.",
+  "steps": [
+   {
+    "sql": "SELECT DATE '2024-02-28' + 1 AS leap_day, DATE '2023-02-28' + 1 AS non_leap, DATE '2024-03-01' - DATE '2024-02-28' AS d2024, DATE '2023-03-01' - DATE '2023-02-28' AS d2023, DATE '2000-03-01' - DATE '2000-02-28' AS d2000, DATE '1900-03-01' - DATE '1900-02-28' AS d1900"
+   },
+   {
+    "sql": "SELECT DATE '2024-01-31' + INTERVAL '1 month' AS clamp_leap, DATE '2023-01-31' + INTERVAL '1 month' AS clamp_nonleap, DATE '2024-03-31' - INTERVAL '1 month' AS sub_month, DATE '2024-01-31' + INTERVAL '1 month' + INTERVAL '1 month' AS two_steps"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "invalid_dates_and_timestamp_24_hour_edge",
+  "service": "postgres",
+  "expect": "PostgreSQL accepts 24:00:00 as next-day 00:00:00, while non-leap Feb 29 (including century 1900), Apr 31, month 13, 24:00:01 raise 22008 and malformed text raises 22007.",
+  "steps": [
+   {
+    "sql": "SELECT TIMESTAMP '2024-02-29 24:00:00' AS midnight_roll, (TIMESTAMP '2024-02-29 24:00:00' = TIMESTAMP '2024-03-01 00:00:00') AS eq_next"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT CAST('2023-02-29' AS DATE)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('1900-02-29' AS DATE)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('2024-04-31' AS DATE)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('2024-13-01' AS DATE)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('2024-02-29 24:00:01' AS TIMESTAMP)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('2024-05-xx' AS DATE)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "extract_numeric_type_and_date_trunc",
+  "service": "postgres",
+  "expect": "PostgreSQL 16 EXTRACT returns NUMERIC (not float/int) with Sunday=0 for DOW and Monday=1 for ISODOW, and DATE_TRUNC('week', ...) aligns to ISO Monday even across year boundaries.",
+  "steps": [
+   {
+    "sql": "SELECT EXTRACT(YEAR FROM TIMESTAMP '2024-12-31 15:30:45.25') AS yr, EXTRACT(MONTH FROM TIMESTAMP '2024-12-31 15:30:45.25') AS mo, EXTRACT(DAY FROM TIMESTAMP '2024-12-31 15:30:45.25') AS dy, EXTRACT(DOW FROM DATE '2024-03-03') AS sun_dow, EXTRACT(ISODOW FROM DATE '2024-03-03') AS sun_isodow, EXTRACT(DOY FROM DATE '2024-12-31') AS leap_doy, EXTRACT(QUARTER FROM DATE '2024-10-01') AS qtr"
+   },
+   {
+    "sql": "SELECT EXTRACT(EPOCH FROM TIMESTAMP '1970-01-01 00:01:05.5') AS ep_ts, EXTRACT(EPOCH FROM DATE '1970-01-02') AS ep_dt, DATE_TRUNC('quarter', TIMESTAMP '2024-11-15 10:20:30') AS tr_q, DATE_TRUNC('week', TIMESTAMP '2025-01-01 12:00:00') AS tr_wk"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "timestamp_date_comparison_and_subsecond_precision",
+  "service": "postgres",
+  "expect": "Comparing TIMESTAMP to DATE promotes DATE to midnight, microsecond precision is preserved on storage, and EXTRACT(EPOCH FROM ts - d) returns exact fractional NUMERIC seconds.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ev (id INTEGER PRIMARY KEY, d DATE, ts TIMESTAMP)"
+   },
+   {
+    "sql": "INSERT INTO ev (id, d, ts) VALUES (1, DATE '2024-05-01', TIMESTAMP '2024-05-01 00:00:00'), (2, DATE '2024-05-01', TIMESTAMP '2024-05-01 00:00:00.000001'), (3, DATE '2024-05-01', TIMESTAMP '2024-05-01 12:34:56.123456')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, ts, (ts = d) AS eq_d, (ts > d) AS gt_d, EXTRACT(EPOCH FROM ts - CAST(d AS TIMESTAMP)) AS sec_diff FROM ev ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "aggregates_on_empty_table_and_all_nulls",
+  "service": "postgres",
+  "expect": "Ungrouped aggregates on an empty table return 1 row with COUNT=0 and SUM/AVG/MIN/MAX/BOOL_AND/BOOL_OR/STRING_AGG=NULL, whereas GROUP BY on an empty table returns 0 rows, and COUNT(DISTINCT) ignores NULLs.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ag (id INTEGER PRIMARY KEY, grp TEXT, v INTEGER, b BOOLEAN, s TEXT)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT COUNT(*) AS cnt_all, COUNT(v) AS cnt_v, SUM(v) AS sum_v, AVG(v) AS avg_v, MIN(v) AS min_v, MAX(v) AS max_v, BOOL_AND(b) AS ba, BOOL_OR(b) AS bo, STRING_AGG(s, ',') AS sa FROM ag"
+   },
+   {
+    "sql": "SELECT grp, COUNT(*) FROM ag GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "INSERT INTO ag (id, grp, v, b, s) VALUES (1, 'only_null', NULL, NULL, NULL), (2, 'only_null', NULL, NULL, NULL), (3, 'mixed', 10, TRUE, 'a'), (4, 'mixed', 10, FALSE, NULL), (5, 'mixed', NULL, TRUE, 'b')"
+   },
+   {
+    "sql": "SELECT grp, COUNT(*) AS cnt_all, COUNT(v) AS cnt_v, COUNT(DISTINCT v) AS cnt_dv, SUM(v) AS sum_v, BOOL_AND(b) AS ba, BOOL_OR(b) AS bo, STRING_AGG(s, ',' ORDER BY id) AS sa FROM ag GROUP BY grp ORDER BY grp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "in_and_not_in_with_nulls",
+  "service": "postgres",
+  "expect": "NOT IN against a set containing any NULL evaluates to UNKNOWN and filters out every row, whereas NOT IN against an empty set evaluates to TRUE even when the left-hand side is NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE b (ref INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE empty_b (ref INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO a (id) VALUES (1), (2), (NULL)"
+   },
+   {
+    "sql": "INSERT INTO b (ref) VALUES (1), (NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT (1 IN (1, NULL)) AS hit, (2 IN (1, NULL)) AS miss_in, (2 NOT IN (1, NULL)) AS miss_not_in, (NULL IN (1, 2)) AS null_in, (NULL NOT IN (1, 2)) AS null_not_in"
+   },
+   {
+    "sql": "SELECT id FROM a WHERE id IN (SELECT ref FROM b) ORDER BY id NULLS LAST"
+   },
+   {
+    "sql": "SELECT id FROM a WHERE id NOT IN (SELECT ref FROM b) ORDER BY id NULLS LAST"
+   },
+   {
+    "sql": "SELECT id FROM a WHERE id NOT IN (SELECT ref FROM empty_b) ORDER BY id NULLS LAST"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "order_by_default_null_placement",
+  "service": "postgres",
+  "expect": "Testing default NULL order: PostgreSQL sorts NULLS LAST for ASC and NULLS FIRST for DESC (opposite of SQLite/MySQL), overridable with explicit NULLS FIRST / NULLS LAST.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ord (id INTEGER PRIMARY KEY, val INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO ord (id, val) VALUES (1, 20), (2, NULL), (3, 10), (4, NULL), (5, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, val FROM ord ORDER BY val ASC, id ASC"
+   },
+   {
+    "sql": "SELECT id, val FROM ord ORDER BY val DESC, id ASC"
+   },
+   {
+    "sql": "SELECT id, val FROM ord ORDER BY val ASC NULLS FIRST, id ASC"
+   },
+   {
+    "sql": "SELECT id, val FROM ord ORDER BY val DESC NULLS LAST, id ASC"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unique_constraints_and_distinct_with_nulls",
+  "service": "postgres",
+  "expect": "UNIQUE (single and composite) treats NULLs as distinct and allows duplicate (1, NULL) and (NULL, NULL) rows, whereas DISTINCT and GROUP BY treat NULLs as equal and collapse them.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE uq (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, UNIQUE (a, b))"
+   },
+   {
+    "sql": "INSERT INTO uq (id, a, b) VALUES (1, 1, NULL), (2, 1, NULL), (3, NULL, NULL), (4, NULL, NULL), (5, 1, 2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO uq (id, a, b) VALUES (6, 1, 2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT DISTINCT a, b FROM uq ORDER BY a NULLS LAST, b NULLS LAST"
+   },
+   {
+    "sql": "SELECT a, b, COUNT(*) AS cnt FROM uq GROUP BY a, b ORDER BY a NULLS LAST, b NULLS LAST"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "case_coalesce_nullif_and_short_circuit",
+  "service": "postgres",
+  "expect": "Simple CASE NULL WHEN NULL never matches because it uses =, CASE and COALESCE short-circuit unevaluated branches (avoiding 1/0), and NULLIF handles NULL operands without raising errors.",
+  "steps": [
+   {
+    "sql": "SELECT (CASE NULL WHEN NULL THEN 'match' ELSE 'no' END) AS simple_null, (CASE WHEN NULL IS NULL THEN 'is_null' END) AS searched_null, (CASE WHEN FALSE THEN 'x' END) AS no_else, COALESCE(1, 1 / 0) AS coal_sc, (CASE WHEN FALSE THEN 1 / 0 ELSE 99 END) AS case_sc"
+   },
+   {
+    "sql": "SELECT COALESCE(NULL, NULL, 'fallback') AS coal_fb, NULLIF(10, 10) AS nf_eq, NULLIF(10, 20) AS nf_neq, NULLIF(10, NULL) AS nf_rnull, NULLIF(NULL, NULL) AS nf_both"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT COALESCE(NULL, 1 / 0)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "group_by_strictness_and_pk_functional_dependency",
+  "service": "postgres",
+  "expect": "PostgreSQL rejects ungrouped columns with 42803 except when grouped by the table's PRIMARY KEY (not merely UNIQUE NOT NULL), and allows bare SELECT aliases in GROUP BY but not expressions using aliases.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE grp_t (id INTEGER PRIMARY KEY, code INTEGER UNIQUE NOT NULL, label TEXT, amt INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO grp_t (id, code, label, amt) VALUES (1, 101, 'a', 10), (2, 102, 'b', 20), (3, 103, 'c', 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, label, SUM(amt) AS total FROM grp_t GROUP BY id ORDER BY id"
+   },
+   {
+    "sql": "SELECT amt + 10 AS bucket, COUNT(*) AS cnt FROM grp_t GROUP BY bucket ORDER BY bucket"
+   },
+   {
+    "sql": "SELECT label, COUNT(*) FROM grp_t GROUP BY amt"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT code, label, SUM(amt) FROM grp_t GROUP BY code"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT amt + 10 AS bucket, COUNT(*) FROM grp_t GROUP BY bucket + 1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "having_without_group_by_aliases_and_filter",
+  "service": "postgres",
+  "expect": "HAVING works without GROUP BY (returning 0 rows when false), aggregate FILTER clauses yield 0 for COUNT and NULL for SUM on empty subsets, HAVING cannot reference SELECT aliases (42703), and WHERE cannot use aggregates (42803).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv (id INTEGER PRIMARY KEY, grp TEXT, v INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO hv (id, grp, v) VALUES (1, 'a', 5), (2, 'a', 8), (3, 'b', 15), (4, 'b', 25), (5, 'b', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT COUNT(*) AS cnt, SUM(v) AS tot FROM hv HAVING SUM(v) > 10"
+   },
+   {
+    "sql": "SELECT COUNT(*) AS cnt FROM hv HAVING SUM(v) > 9999"
+   },
+   {
+    "sql": "SELECT grp, COUNT(*) FILTER (WHERE v > 10) AS hi_cnt, SUM(v) FILTER (WHERE v > 10) AS hi_sum FROM hv GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT grp, SUM(v) AS total FROM hv GROUP BY grp HAVING total > 10"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT grp FROM hv WHERE COUNT(*) > 1 GROUP BY grp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "window_functions_ties_and_default_range_frame",
+  "service": "postgres",
+  "expect": "Default window frame with ORDER BY is RANGE UNBOUNDED PRECEDING TO CURRENT ROW (summing all tied peers together and limiting LAST_VALUE to the current row) rather than ROWS or the entire partition.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE win (id INTEGER PRIMARY KEY, grp INTEGER, amt INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO win (id, grp, amt) VALUES (1, 10, 1), (2, 10, 2), (3, 20, 3), (4, 20, 4), (5, 30, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, ROW_NUMBER() OVER (ORDER BY grp, id) AS rn, RANK() OVER (ORDER BY grp) AS rnk, DENSE_RANK() OVER (ORDER BY grp) AS drnk, SUM(amt) OVER (ORDER BY grp) AS range_sum, SUM(amt) OVER (ORDER BY grp, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rows_sum, LAST_VALUE(amt) OVER (ORDER BY grp, id) AS lv_def, LAST_VALUE(amt) OVER (ORDER BY grp, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS lv_full, LAG(amt, 1, -1) OVER (ORDER BY id) AS prev_a, LEAD(amt, 1, -1) OVER (ORDER BY id) AS next_a FROM win ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "set_operations_all_nulls_and_precedence",
+  "service": "postgres",
+  "expect": "INTERSECT ALL and EXCEPT ALL preserve bag multiplicities including NULLs, set operations treat NULLs as equal, and INTERSECT binds tighter than UNION (unlike SQLite's left-to-right evaluation).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sa (v INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE sb (v INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO sa (v) VALUES (1), (1), (1), (2), (NULL), (NULL)"
+   },
+   {
+    "sql": "INSERT INTO sb (v) VALUES (1), (1), (3), (NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT v FROM sa UNION SELECT v FROM sb ORDER BY v NULLS LAST"
+   },
+   {
+    "sql": "SELECT v FROM sa INTERSECT SELECT v FROM sb ORDER BY v NULLS LAST"
+   },
+   {
+    "sql": "SELECT v FROM sa INTERSECT ALL SELECT v FROM sb ORDER BY v NULLS LAST"
+   },
+   {
+    "sql": "SELECT v FROM sa EXCEPT SELECT v FROM sb ORDER BY v NULLS LAST"
+   },
+   {
+    "sql": "SELECT v FROM sa EXCEPT ALL SELECT v FROM sb ORDER BY v NULLS LAST"
+   },
+   {
+    "sql": "SELECT 1 AS x UNION SELECT 2 INTERSECT SELECT 2 ORDER BY x"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "correlated_subqueries_exists_and_scalar_cardinality",
+  "service": "postgres",
+  "expect": "A scalar subquery returning 0 rows yields NULL while >1 row raises 21000, EXISTS(SELECT NULL) is TRUE whenever any row matches, and LEFT JOIN LATERAL correlates against the outer row.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (id INTEGER PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE c (id INTEGER PRIMARY KEY, pid INTEGER, v INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO p (id, name) VALUES (1, 'a'), (2, 'b'), (3, 'c')"
+   },
+   {
+    "sql": "INSERT INTO c (id, pid, v) VALUES (1, 1, 10), (2, 1, 20), (3, 2, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT p.id, (SELECT MAX(c.v) FROM c WHERE c.pid = p.id) AS max_v, EXISTS (SELECT NULL FROM c WHERE c.pid = p.id) AS has_c, NOT EXISTS (SELECT 1 FROM c WHERE c.pid = p.id) AS no_c FROM p ORDER BY p.id"
+   },
+   {
+    "sql": "SELECT p.id, l.id AS first_cid, l.v FROM p LEFT JOIN LATERAL (SELECT c.id, c.v FROM c WHERE c.pid = p.id ORDER BY c.id LIMIT 1) l ON TRUE ORDER BY p.id"
+   },
+   {
+    "sql": "SELECT p.id, (SELECT c.v FROM c WHERE c.pid = p.id) FROM p ORDER BY p.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "limit_offset_edge_values",
+  "service": "postgres",
+  "expect": "LIMIT NULL and LIMIT ALL return all rows, OFFSET NULL acts as 0, OFFSET past row count returns 0 rows, and negative LIMIT/OFFSET raise 2201W and 2201X rather than meaning unlimited.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE lim (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO lim (id) VALUES (1), (2), (3), (4), (5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM lim ORDER BY id LIMIT 0"
+   },
+   {
+    "sql": "SELECT id FROM lim ORDER BY id LIMIT NULL"
+   },
+   {
+    "sql": "SELECT id FROM lim ORDER BY id LIMIT ALL OFFSET NULL"
+   },
+   {
+    "sql": "SELECT id FROM lim ORDER BY id OFFSET 10"
+   },
+   {
+    "sql": "SELECT id FROM lim ORDER BY id LIMIT 2 OFFSET 3"
+   },
+   {
+    "sql": "SELECT id FROM lim ORDER BY id LIMIT -1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM lim ORDER BY id OFFSET -1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "constraint_violation_error_codes_and_check_null",
+  "service": "postgres",
+  "expect": "CHECK(qty > 0) permits NULL via three-valued logic, while NOT NULL (23502), UNIQUE (23505), CHECK (23514), and FOREIGN KEY insert/delete (23503) each emit their exact PostgreSQL SQLSTATE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE par (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE ch (id INTEGER PRIMARY KEY, pid INTEGER REFERENCES par(id), code TEXT UNIQUE, req TEXT NOT NULL, qty INTEGER CHECK (qty > 0))"
+   },
+   {
+    "sql": "INSERT INTO par (id) VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO ch (id, pid, code, req, qty) VALUES (1, 1, 'u1', 'ok', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO ch (id, pid, code, req, qty) VALUES (2, 1, 'u2', NULL, 5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO ch (id, pid, code, req, qty) VALUES (2, 1, 'u1', 'ok', 5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO ch (id, pid, code, req, qty) VALUES (2, 1, 'u2', 'ok', 0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO ch (id, pid, code, req, qty) VALUES (2, 99, 'u2', 'ok', 5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM par WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, qty FROM ch ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "multi_row_atomicity_and_unique_swap_update",
+  "service": "postgres",
+  "expect": "A failed row in a multi-row INSERT leaves no rows behind, and swapping two values in a default non-deferrable UNIQUE column via a single UPDATE fails row-by-row with 23505.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sw (id INTEGER PRIMARY KEY, code INTEGER UNIQUE NOT NULL, qty INTEGER CHECK (qty > 0))"
+   },
+   {
+    "sql": "INSERT INTO sw (id, code, qty) VALUES (1, 10, 5), (2, 20, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO sw (id, code, qty) VALUES (3, 30, 5), (4, 40, -1), (5, 50, 5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, code, qty FROM sw ORDER BY id"
+   },
+   {
+    "sql": "UPDATE sw SET code = CASE WHEN id = 1 THEN 20 ELSE 10 END"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, code, qty FROM sw ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "constraint_checking_order_on_insert",
+  "service": "postgres",
+  "expect": "When one INSERT violates multiple rules, PostgreSQL checks in strict order: type/length (22001) -> NOT NULL (23502) -> CHECK (23514) -> PRIMARY KEY/UNIQUE (23505) -> FOREIGN KEY (23503).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE c (id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p(id), code VARCHAR(3) NOT NULL, qty INTEGER CHECK (qty > 0))"
+   },
+   {
+    "sql": "INSERT INTO p (id) VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO c (id, pid, code, qty) VALUES (1, 1, 'ok', 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO c (id, pid, code, qty) VALUES (1, 99, 'toolong', -5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO c (id, pid, code, qty) VALUES (1, 99, NULL, -5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO c (id, pid, code, qty) VALUES (1, 99, 'abc', -5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO c (id, pid, code, qty) VALUES (1, 99, 'abc', 5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO c (id, pid, code, qty) VALUES (2, 99, 'abc', 5)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "foreign_key_cascade_set_null_and_composite_null",
+  "service": "postgres",
+  "expect": "ON UPDATE CASCADE, ON DELETE CASCADE, and ON DELETE SET NULL propagate across composite FKs, and default MATCH SIMPLE allows (999, NULL) without a matching parent while rejecting (999, 1) with 23503.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (a INTEGER, b INTEGER, PRIMARY KEY (a, b))"
+   },
+   {
+    "sql": "CREATE TABLE c_cas (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, FOREIGN KEY (a, b) REFERENCES p(a, b) ON DELETE CASCADE ON UPDATE CASCADE)"
+   },
+   {
+    "sql": "CREATE TABLE c_null (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, FOREIGN KEY (a, b) REFERENCES p(a, b) ON DELETE SET NULL ON UPDATE CASCADE)"
+   },
+   {
+    "sql": "INSERT INTO p (a, b) VALUES (1, 1), (2, 2)"
+   },
+   {
+    "sql": "INSERT INTO c_cas (id, a, b) VALUES (1, 1, 1), (2, 2, 2), (3, 999, NULL)"
+   },
+   {
+    "sql": "INSERT INTO c_null (id, a, b) VALUES (1, 1, 1), (2, 2, 2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE p SET b = 10 WHERE a = 1"
+   },
+   {
+    "sql": "DELETE FROM p WHERE a = 2"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, a, b FROM c_cas ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, a, b FROM c_null ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO c_cas (id, a, b) VALUES (4, 999, 1)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "transactional_ddl_and_truncate_rollback",
+  "service": "postgres",
+  "expect": "CREATE TABLE, ALTER TABLE, TRUNCATE, and DROP TABLE are fully transactional in PostgreSQL and completely undone by ROLLBACK, unlike engines with implicit DDL commits.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t1 (id INTEGER PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "INSERT INTO t1 (id, v) VALUES (1, 'keep1'), (2, 'keep2')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE TABLE t2 (x INTEGER)"
+   },
+   {
+    "sql": "ALTER TABLE t1 ADD COLUMN extra INTEGER DEFAULT 99"
+   },
+   {
+    "sql": "TRUNCATE TABLE t1"
+   },
+   {
+    "sql": "DROP TABLE t1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM t1 ORDER BY id"
+   },
+   {
+    "sql": "SELECT extra FROM t1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x FROM t2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "aborted_transaction_refusal_until_rollback",
+  "service": "postgres",
+  "expect": "Once any statement fails in a transaction, PostgreSQL refuses all subsequent valid queries and DML with 25P02 until ROLLBACK, which also discards prior uncommitted writes.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tx (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO tx (id) VALUES (1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO tx (id) VALUES (2)"
+   },
+   {
+    "sql": "SELECT 1 / 0"
+   },
+   {
+    "sql": "SELECT 1"
+   },
+   {
+    "sql": "INSERT INTO tx (id) VALUES (3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM tx ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "commit_after_error_rolls_back_silently",
+  "service": "postgres",
+  "expect": "Issuing COMMIT on an aborted transaction in PostgreSQL succeeds without raising an error, silently rolling back prior uncommitted DML and restoring a clean transaction state.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tx2 (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO tx2 (id) VALUES (1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO tx2 (id) VALUES (2)"
+   },
+   {
+    "sql": "INSERT INTO tx2 (id) VALUES (1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM tx2 ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO tx2 (id) VALUES (3)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM tx2 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "serial_gaps_after_delete_failed_insert_and_rollback",
+  "service": "postgres",
+  "expect": "SERIAL sequences never reuse deleted IDs and do not roll back on failed inserts or ROLLBACK, leaving gaps (1, 3, 6) where SQLite-backed emulators reuse keys.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE seq_t (id SERIAL PRIMARY KEY, v TEXT CHECK (v <> 'bad'))"
+   },
+   {
+    "sql": "INSERT INTO seq_t (v) VALUES ('a'), ('b')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DELETE FROM seq_t WHERE id = 2"
+   },
+   {
+    "sql": "INSERT INTO seq_t (v) VALUES ('c')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO seq_t (v) VALUES ('bad')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO seq_t (v) VALUES ('d')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO seq_t (v) VALUES ('e')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM seq_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "serial_explicit_id_collision_and_truncate_identity",
+  "service": "postgres",
+  "expect": "Explicitly inserting id=1 does not advance SERIAL so the next default INSERT fails with 23505 (while advancing the sequence to 2), and TRUNCATE preserves the sequence unless RESTART IDENTITY is specified.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE seq2 (id SERIAL PRIMARY KEY, v TEXT)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO seq2 (id, v) VALUES (1, 'explicit')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO seq2 (v) VALUES ('collides')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO seq2 (v) VALUES ('gets_two')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "TRUNCATE TABLE seq2"
+   },
+   {
+    "sql": "INSERT INTO seq2 (v) VALUES ('gets_three')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM seq2 ORDER BY id"
+   },
+   {
+    "sql": "TRUNCATE TABLE seq2 RESTART IDENTITY"
+   },
+   {
+    "sql": "INSERT INTO seq2 (v) VALUES ('gets_one')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM seq2 ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "dml_rowcounts_including_noop_updates_and_zero_matches",
+  "service": "postgres",
+  "expect": "PostgreSQL reports matched rows (not changed rows) for no-op UPDATEs, 0 for zero-match INSERT/UPDATE/DELETE, and -1 for TRUNCATE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE rc (id INTEGER PRIMARY KEY, v INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE empty_src (id INTEGER, v INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO rc (id, v) VALUES (1, 10), (2, 20), (3, 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO rc (id, v) SELECT id, v FROM empty_src"
+   },
+   {
+    "sql": "UPDATE rc SET v = v"
+   },
+   {
+    "sql": "UPDATE rc SET v = 10 WHERE id = 1"
+   },
+   {
+    "sql": "UPDATE rc SET v = 99 WHERE id = 999"
+   },
+   {
+    "sql": "DELETE FROM rc WHERE id = 999"
+   },
+   {
+    "sql": "DELETE FROM rc WHERE id <= 2"
+   },
+   {
+    "sql": "TRUNCATE TABLE rc"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT COUNT(*) AS remaining FROM rc"
+   }
+  ]
+ },
+ {
+  "name": "returning_on_dml_and_writable_cte",
+  "service": "postgres",
+  "expect": "RETURNING supports expressions on INSERT/UPDATE/DELETE, returns 0 rows on zero-match UPDATE, and writable CTEs can atomically DELETE from one table and INSERT into another with RETURNING.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE src (id SERIAL PRIMARY KEY, v INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE dst (id INTEGER PRIMARY KEY, doubled INTEGER)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO src (v) VALUES (10), (20), (30) RETURNING id, v, v * 2 AS d"
+   },
+   {
+    "sql": "UPDATE src SET v = v + 5 WHERE id = 2 RETURNING id, v"
+   },
+   {
+    "sql": "UPDATE src SET v = 0 WHERE id = 999 RETURNING id, v"
+   },
+   {
+    "sql": "WITH moved AS (DELETE FROM src WHERE v >= 25 RETURNING id, v) INSERT INTO dst (id, doubled) SELECT id, v * 2 FROM moved ORDER BY id RETURNING id, doubled"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM src ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, doubled FROM dst ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "upsert_on_conflict_do_nothing_and_do_update",
+  "service": "postgres",
+  "expect": "Skipped rows in ON CONFLICT DO NOTHING or filtered DO UPDATE WHERE are excluded from both rowcount and RETURNING, and two rows conflicting on the same key in one DO UPDATE statement raise 21000.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE kv (k TEXT PRIMARY KEY, v INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 10), ('b', 100)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 99), ('c', 30) ON CONFLICT (k) DO NOTHING RETURNING k, v"
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 5), ('b', 5) ON CONFLICT (k) DO UPDATE SET v = kv.v + EXCLUDED.v WHERE kv.v < 50 RETURNING k, v"
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('b', 5) ON CONFLICT (k) DO UPDATE SET v = kv.v + EXCLUDED.v WHERE kv.v < 50 RETURNING k, v"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 1), ('a', 2) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT k, v FROM kv ORDER BY k"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "alter_table_add_and_drop_column_effects",
+  "service": "postgres",
+  "expect": "ADD COLUMN fills existing rows with NULL or DEFAULT, ADD COLUMN NOT NULL without DEFAULT fails with 23502 on non-empty tables but succeeds on empty ones, and DROP COLUMN removes the column from SELECT * and raises 42703 if referenced.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE alt (id INTEGER PRIMARY KEY, a TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE empty_alt (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE INDEX idx_alt_a ON alt (a)"
+   },
+   {
+    "sql": "INSERT INTO alt (id, a) VALUES (1, 'x'), (2, 'y')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE alt ADD COLUMN b INTEGER"
+   },
+   {
+    "sql": "ALTER TABLE alt ADD COLUMN c VARCHAR(10) NOT NULL DEFAULT 'init'"
+   },
+   {
+    "sql": "SELECT * FROM alt ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE alt ADD COLUMN d INTEGER NOT NULL"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE empty_alt ADD COLUMN d INTEGER NOT NULL"
+   },
+   {
+    "sql": "ALTER TABLE alt DROP COLUMN b"
+   },
+   {
+    "sql": "SELECT * FROM alt ORDER BY id"
+   },
+   {
+    "sql": "SELECT b FROM alt"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "analysis_errors_unknown_ambiguous_arity_and_types",
+  "service": "postgres",
+  "expect": "PostgreSQL emits distinct SQLSTATEs for unknown table (42P01), unknown column (42703), wrong function arity (42883), ambiguous JOIN column (42702), non-boolean WHERE (42804), and mismatched UNION types (42804).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INTEGER PRIMARY KEY, x INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INTEGER PRIMARY KEY, x TEXT)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT * FROM no_such_table"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT no_such_col FROM a"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT LOWER('a', 'b')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM a JOIN b ON a.id = b.id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM a WHERE 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x FROM a UNION SELECT x FROM b"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]
