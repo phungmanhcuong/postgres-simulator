@@ -390,11 +390,13 @@ class Database:
             key = self._seq(name)
             if key not in self.called:
                 raise errors.Error(f'currval of sequence "{name}" is not yet defined in this session', "55000")
-            return self.sequences[key]
+            return self.__dict__.setdefault("current", {}).get(key, self.sequences[key])
 
         def setval(name, value, called=1):
             key = self._seq(name)
             self.sequences[key] = value if called else value - self.seqdefs.get(key, 1)
+            if called and key in self.called:       # setval(.., true) moves currval; setval(.., false) does not
+                self.__dict__.setdefault("current", {})[key] = value
             return value
 
         def lastval():
@@ -432,6 +434,7 @@ class Database:
         self.sequences[key] = self.sequences.get(key, 0) + self.seqdefs.get(key, 1)
         self.called.add(key)
         self.lastval, self.lastkey = self.sequences[key], key
+        self.__dict__.setdefault("current", {})[key] = self.sequences[key]
         return self.sequences[key]
 
     def _snapshot(self):
@@ -546,8 +549,8 @@ class Database:
                 return None, [], -1
             self.begin()
             return self._run(tree)
-        except errors.Error:
-            if self.state == "open":
+        except errors.Error as e:
+            if self.state == "open" and not getattr(e, "client", False):   # a driver-side error leaves the server alone
                 self.state = "failed"
             raise
 
@@ -569,9 +572,13 @@ class Database:
                 name = t.name
                 self._need(name)
                 users = [other for other, m in self.meta.items() if other != name and name in m.get("fks", [])]
-                if users and (tree.args.get("cascade") or str(tree.args.get("option") or "").upper() == "CASCADE"):
+                cascade = tree.args.get("cascade") or str(tree.args.get("option") or "").upper() == "CASCADE"
+                if users and cascade:
                     for other in users:
                         self._sqlite(f'DELETE FROM "{other}"')
+                        if str(tree.args.get("identity") or "").upper() == "RESTART" and self.meta[other].get("serial"):
+                            self.restarted.setdefault(other, self.sequences.get(other, 0))
+                            self.sequences[other] = 0           # the cascaded tables restart too
                 elif users:
                     raise errors.FeatureNotSupported("cannot truncate a table referenced in a foreign key constraint")
                 self._sqlite(f'DELETE FROM "{name}"')
@@ -683,6 +690,10 @@ class Database:
                 col = datatype(item.kind)
                 cols[item.name] = col
                 text = f'"{item.name}" {"REAL" if col.kind == NUM and col.scale is not None else AFFINITY[col.kind]}'
+                cons = item.args.get("constraints") or []
+                if text.endswith(" INTEGER") and any(isinstance(c.kind, exp.DefaultColumnConstraint) for c in cons) and \
+                        any(isinstance(c.kind, exp.PrimaryKeyColumnConstraint) for c in cons):
+                    text = text[:-len("INTEGER")] + "INT"     # not a rowid alias: SQLite would ignore the DEFAULT
                 if col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 serial = col.declared in ("SERIAL", "BIGSERIAL", "SMALLSERIAL")
@@ -1440,6 +1451,14 @@ class Database:
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
         if tree.find(exp.Lateral) is not None:
             raise errors.NotSimulated("LATERAL is not simulated")
+        for j in tree.find_all(exp.Join):        # PostgreSQL runs a FULL JOIN only on equality conditions
+            on = j.args.get("on")
+            parts = [on.unnest()] if on is not None else []
+            while any(isinstance(c, exp.And) for c in parts):
+                parts = [x.unnest() for c in parts for x in ((c.left, c.right) if isinstance(c, exp.And) else (c,))]
+            if str(j.side or "").upper() == "FULL" and on is not None and not any(isinstance(c, exp.EQ) for c in parts):
+                raise errors.FeatureNotSupported("FULL JOIN is only supported with merge-joinable or hash-joinable join "
+                                                 "conditions")
         temporary, again = self._writable_ctes(tree)
         try:
             result = self._dml_main(tree)
@@ -2147,7 +2166,14 @@ def convert(v, kind, scale):
     if v is not None and kind == UUID:
         return uuid.UUID(str(v))
     if v is not None and kind == TIME:
-        return datetime.time.fromisoformat(str(v))
+        try:
+            return datetime.time.fromisoformat(str(v))
+        except ValueError:
+            if str(v).startswith("24:00:00"):     # valid in PostgreSQL; psycopg cannot read it back (recorded)
+                e = errors.DataError(f"can't parse time '{v}': hour must be in 0..23")
+                e.client = True
+                raise e from None
+            raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"') from None
     if v is not None and kind in (JSON, JSONB):
         return json.loads(v)
     """A SQLite value as the Python value a PostgreSQL driver returns for the column's type."""

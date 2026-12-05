@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Found by the 0.2.0 held-out file, each from its recording of PostgreSQL 16: a primary key with a `DEFAULT` (such as
+  `nextval` of a shared sequence) uses that default; `currval` is the session's last `nextval` and is not moved by
+  `setval(.., false)`; `TRUNCATE .. RESTART IDENTITY CASCADE` restarts the cascaded tables' identities; a `FULL JOIN`
+  without an equality condition is refused as PostgreSQL refuses it; `TIME` values out of range are refused, and
+  `24:00:00` fails in the driver as with psycopg, without aborting the transaction.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
