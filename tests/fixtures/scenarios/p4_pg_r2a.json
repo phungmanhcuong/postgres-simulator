@@ -1,0 +1,960 @@
+[
+ {
+  "name": "jsonpath_16_hex_oct_bin_underscore_literals",
+  "service": "postgres",
+  "expect": "PG 15 rejects 0x1F, 0o17, 0b101, and 1_000 in jsonpath with 42601; PG 16 and 17 accept all four in jsonb_path_query_array, @?, and @@",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"vals\": [5, 15, 31, 1000]}'::jsonb, '$.vals[*] ? (@ == 0x1F || @ == 0o17 || @ == 0b101 || @ == 1_000)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{\"n\": 31}'::jsonb @? '$.n ? (@ == 0x1F)' AS at_q, '{\"n\": 31}'::jsonb @@ '$.n == 0x1F' AS at_at"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[1, 2, 3]'::jsonb, '0x1F + 0o17 + 0b101 + 1_000')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_16_underscore_floats_exponents",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42601 on underscored decimal, float, scientific, and non-decimal jsonpath literals; PG 16 and 17 parse and compute them identically",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"x\": 1000.25}'::jsonb, '$.x ? (@ == 1_000.2_5)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"e\": 100000000000}'::jsonb, '$.e ? (@ == 1_0e1_0)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{}'::jsonb, '0x1_F + 0o1_7 + 0b1_010 + 1_000.5_0')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{\"v\": -1000}'::jsonb @@ '$.v == -1_000'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_at_qmark_vs_atat_3way",
+  "service": "postgres",
+  "expect": "3-way split: baseline @? vs @@ trap (returning false item makes @? true) passes on 15/16/17, 0x10 fails only on 15 (42601), and .boolean() passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT '{\"a\": false}'::jsonb @? '$.a == true' AS q_false_pred, '{\"a\": false}'::jsonb @@ '$.a == true' AS m_false_pred, '{\"a\": 1}'::jsonb @@ '$.a' AS m_nonbool, '{\"a\": [1, 2]}'::jsonb @@ '$.a[*] > 0' AS m_any_true"
+   },
+   {
+    "sql": "SELECT '{\"a\": 1}'::jsonb @? 'strict $.missing' AS q_strict_miss, '{\"a\": 1}'::jsonb @@ 'strict $.missing == 1' AS m_strict_miss"
+   },
+   {
+    "sql": "SELECT '{\"n\": 16}'::jsonb @? '$.n ? (@ == 0x10)' AS q_hex, '{\"n\": 16}'::jsonb @@ '$.n == 0x10' AS m_hex"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{\"f\": \"true\"}'::jsonb @@ '$.f.boolean() == true' AS m_bool17, '{\"f\": 0}'::jsonb @? '$.f.boolean()' AS q_bool17"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_funcs_vars_and_silent_3way",
+  "service": "postgres",
+  "expect": "3-way split: vars and silent=false/true errors work on 15/16/17, 1_000 in path fails on 15 (42601), and .integer() on string var passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_exists(%s::jsonb, '$.a[*] ? (@ >= $min && @ <= $max)', %s::jsonb) AS ex, jsonb_path_match(%s::jsonb, '$.a[*] > $min', %s::jsonb) AS ma, jsonb_path_query_first(%s::jsonb, '$.a[*] ? (@ >= $min)', %s::jsonb) AS fi",
+    "params": [
+     "{\"a\": [1, 5, 10]}",
+     "{\"min\": 4, \"max\": 8}",
+     "{\"a\": [1, 5, 10]}",
+     "{\"min\": 4}",
+     "{\"a\": [1, 5, 10]}",
+     "{\"min\": 4}"
+    ]
+   },
+   {
+    "sql": "SELECT jsonb_path_match('{\"a\": 1}'::jsonb, '$.a', '{}'::jsonb, false)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_match('{\"a\": 1}'::jsonb, '$.a', '{}'::jsonb, true) AS silent_match, jsonb_path_exists('{\"a\": 1}'::jsonb, 'strict $.b', '{}'::jsonb, true) AS silent_exists"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"a\": [500, 1000, 1500]}'::jsonb, '$.a[*] ? (@ >= $base && @ <= 1_500)', '{\"base\": 1000}'::jsonb)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_first('{\"a\": [5, 15, 25]}'::jsonb, '$.a[*] ? (@ > $cut.integer())', '{\"cut\": \"10\"}'::jsonb)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_lax_strict_missing_and_types_3way",
+  "service": "postgres",
+  "expect": "3-way split: lax auto-unwraps arrays and ignores missing/wrong types while strict errors on 15/16/17; 0x02 fails on 15; .number() passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"a\": 1}, {\"a\": 2}, {\"b\": 3}]'::jsonb, 'lax $.a') AS lax_unwrap, jsonb_path_query_array('42'::jsonb, 'lax $.a') AS lax_scalar_key"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"a\": 1}]'::jsonb, 'strict $.a')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"b\": 1}'::jsonb, 'strict $.a')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"a\": 1}, {\"a\": 2}]'::jsonb, 'lax $.a ? (@ == 0x02)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"a\": \"10\"}, {\"a\": \"20\"}]'::jsonb, 'lax $.a.number()')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_lax_strict_subscripts_wildcard_3way",
+  "service": "postgres",
+  "expect": "3-way split: lax auto-wraps scalars for [*] and ignores out-of-range/negative subscripts while strict errors on 15/16/17; 0x0/0b10 subscripts fail on 15; .string() passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[10, 20]'::jsonb, 'lax $[5]') AS oob_lax, jsonb_path_query_array('[10, 20]'::jsonb, 'lax $[-1]') AS neg_lax, jsonb_path_query_array('99'::jsonb, 'lax $[*]') AS wrap_scalar, jsonb_path_query_array('99'::jsonb, 'lax $.*') AS obj_wild_scalar"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[10, 20]'::jsonb, 'strict $[5]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('99'::jsonb, 'strict $[*]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('99'::jsonb, 'strict $.*')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[10, 20, 30]'::jsonb, 'strict $[0x0, 0b10]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('99'::jsonb, 'lax $[*].string()')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_filters_boolean_exists_unknown_3way",
+  "service": "postgres",
+  "expect": "3-way split: 3-valued logic (&&, ||, !, exists(), is unknown) works on 15/16/17, 0x0A threshold fails on 15 (42601), and .boolean() filter passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"v\": 10}, {\"v\": \"bad\"}, {\"w\": 1}]'::jsonb, '$[*] ? ((@.v > 5) is unknown)') AS unk_items, jsonb_path_query_array('[{\"v\": 10}, {\"v\": \"bad\"}]'::jsonb, '$[*] ? (!(@.v > 5))') AS not_gt"
+   },
+   {
+    "sql": "SELECT jsonb_path_match('{\"v\": \"bad\"}'::jsonb, '($.v > 5) && false') AS unk_and_false, jsonb_path_match('{\"v\": \"bad\"}'::jsonb, '($.v > 5) || true') AS unk_or_true, jsonb_path_match('{\"v\": \"bad\"}'::jsonb, '($.v > 5) && true') AS unk_and_true"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"a\": [1]}, {\"a\": []}, {}]'::jsonb, '$[*] ? (exists(@.a[*]))') AS has_elem, jsonb_path_match('{}'::jsonb, 'exists(strict $.missing) is unknown') AS strict_exists_unk"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"v\": 5}, {\"v\": 10}, {\"v\": 15}]'::jsonb, '$[*] ? (exists(@.v) && @.v >= 0x0A)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"ok\": \"yes\"}, {\"ok\": \"no\"}, {\"ok\": 1}]'::jsonb, '$[*] ? (@.ok.boolean() == true)')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_like_regex_flags_starts_with_3way",
+  "service": "postgres",
+  "expect": "3-way split: like_regex flags i/m/s/q and starts with work on 15/16/17, 1_000 length/value guard fails on 15 (42601), and .string() before starts with passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"Alpha\", \"alpha\", \"a.b\", \"axb\", \"foo\\nbar\"]'::jsonb, '$[*] ? (@ like_regex \"^alpha$\" flag \"i\")') AS flag_i, jsonb_path_query_array('[\"a.b\", \"axb\"]'::jsonb, '$[*] ? (@ like_regex \"a.b\" flag \"q\")') AS flag_q"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"foo\\nbar\", \"foobar\"]'::jsonb, '$[*] ? (@ like_regex \"^bar$\" flag \"m\")') AS flag_m, jsonb_path_query_array('[\"foo\\nbar\", \"foobar\"]'::jsonb, '$[*] ? (@ like_regex \"foo.bar\" flag \"s\")') AS flag_s"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array(%s::jsonb, '$[*] ? (@ starts with $pfx)', %s::jsonb)",
+    "params": [
+     "[\"pre_1\", \"pre_2\", \"other\", 123]",
+     "{\"pfx\": \"pre_\"}"
+    ]
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[{\"k\": \"item_1\", \"n\": 1000}, {\"k\": \"item_2\", \"n\": 500}]'::jsonb, '$[*] ? (@.k starts with \"item_\" && @.n == 1_000)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[1001, 2002, 1050]'::jsonb, '$[*] ? (@.string() starts with \"10\")')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_arithmetic_unary_minus_3way",
+  "service": "postgres",
+  "expect": "3-way split: arithmetic (+ - * / %) and unary minus work on 15/16/17 (with div-by-zero silent vs error), hex/oct/bin/underscore math fails on 15, and .decimal(6,2) passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[1, -2, 3]'::jsonb, 'lax -$') AS lax_unary, jsonb_path_query_array('{\"a\": 17, \"b\": 5}'::jsonb, '$.a % $.b') AS mod_val, jsonb_path_query_array('{\"a\": 10, \"b\": 0}'::jsonb, '$.a / $.b', '{}'::jsonb, true) AS div0_silent, jsonb_path_match('{\"a\": 10, \"b\": 0}'::jsonb, '($.a / $.b > 0) is unknown') AS div0_unk"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[1, 2]'::jsonb, 'strict -$')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"a\": 10, \"b\": 0}'::jsonb, '$.a / $.b')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"x\": 7}'::jsonb, '(0x10 + 0o10 - 0b10) * $.x + 1_000 % 0x10')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"a\": 10, \"b\": 3}'::jsonb, '($.a / $.b).decimal(6, 2)')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_last_ranges_recursive_levels_3way",
+  "service": "postgres",
+  "expect": "3-way split: last, ranges, and .**{1 to 2} work on 15/16/17; hex range 0 to 0x2 and binary level .**{0b1 to 0b10} fail on 15 (42601); .integer() passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[10, 20, 30, 40, 50]'::jsonb, '$[last - 1 to last]') AS tail_two, jsonb_path_query_array('{\"a\": {\"b\": {\"c\": 1}}}'::jsonb, '$.**{1 to 2}') AS lvl_1_2"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[10, 20, 30, 40, 50]'::jsonb, '$[0 to 0x2]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"a\": [1, {\"b\": 2}]}'::jsonb, '$.**{0b1 to 0b10}')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"a\": [\"10\", {\"b\": \"20\"}]}'::jsonb, '$.**{1 to 3} ? (@.type() == \"string\").integer()')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_pre17_methods_type_size_math_3way",
+  "service": "postgres",
+  "expect": "3-way split: .type(), .size() (lax=1 on scalar vs strict error), .double(), .ceiling(), .floor(), .abs() work on 15/16/17; 1_000 fails on 15; .integer() passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[1, \"a\", true, null, [], {}]'::jsonb, '$[*].type()') AS types, jsonb_path_query_array('42'::jsonb, 'lax $.size()') AS lax_size, jsonb_path_query_array('[-2.3, 2.3]'::jsonb, '$.abs().ceiling()') AS abs_ceil, jsonb_path_query_array('[-2.3, \"3.5\"]'::jsonb, '$.double().floor()') AS dbl_floor"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('42'::jsonb, 'strict $.size()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[-1000.4, 999.6]'::jsonb, '$[*].abs().ceiling() ? (@ == 1_001 || @ == 1_000)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[-2.3, 2.3]'::jsonb, '$[*].abs().floor().integer()')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_keyvalue_and_datetime_3way",
+  "service": "postgres",
+  "expect": "3-way split: .keyvalue() and .datetime() templates work on 15/16/17; 0x14 keyvalue filter fails on 15 (42601); .date().string() passes only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"b\": 20, \"a\": 10}'::jsonb, '$.keyvalue()') AS kv, jsonb_path_query_array('[\"2024/03/01\", \"2024/03/15\", \"2024/04/01\"]'::jsonb, '$[*] ? (@.datetime(\"YYYY/MM/DD\") >= \"2024/03/10\".datetime(\"YYYY/MM/DD\"))') AS dt_filt"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"b\": 20, \"a\": 10}'::jsonb, '$.keyvalue() ? (@.value == 0x14).key')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"2024-03-01\", \"2024-04-15\"]'::jsonb, '$[*].date().string()')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_cross_type_comparisons_3way",
+  "service": "postgres",
+  "expect": "3-way split: null==null is true and mismatched types yield unknown on 15/16/17; 0x01 comparison fails on 15; PG 17 .number()/.string()/.boolean() align types for equality",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_match('null'::jsonb, '$ == null') AS null_eq_null, jsonb_path_match('null'::jsonb, '$ == 1') AS null_eq_1, jsonb_path_match('null'::jsonb, '$ != 1') AS null_ne_1, jsonb_path_match('null'::jsonb, '($ < 1) is unknown') AS null_lt_unk"
+   },
+   {
+    "sql": "SELECT jsonb_path_match('\"1\"'::jsonb, '($ == 1) is unknown') AS str_num_unk, jsonb_path_match('true'::jsonb, '($ == 1) is unknown') AS bool_num_unk, jsonb_path_match('\"a\"'::jsonb, '$ < \"b\"') AS str_lt, jsonb_path_match('false'::jsonb, '$ < true') AS bool_lt"
+   },
+   {
+    "sql": "SELECT jsonb_path_match('1'::jsonb, '$ == 0x01') AS hex_eq_1, jsonb_path_match('\"1\"'::jsonb, '($ == 0x01) is unknown') AS str_hex_unk"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_match('\"1\"'::jsonb, '$.number() == 1') AS num_eq, jsonb_path_match('1'::jsonb, '$.string() == \"1\"') AS str_eq, jsonb_path_match('1'::jsonb, '$.boolean() == true') AS bool_eq"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_integer_and_bigint",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail all steps with 42601; PG 17 evaluates .integer() and .bigint() on strings and decimals, and raises 22003 on int4 overflow for 2147483648.integer()",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"42\", \"-7\", 12.6, 12.4]'::jsonb, '$[*].integer()') AS ints, jsonb_path_query_array('[\"9223372036854775807\", 2147483648, -100]'::jsonb, '$[*].bigint()') AS bigs"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[2147483648]'::jsonb, '$[*].integer()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[2147483648, 42]'::jsonb, '$[*].integer()', '{}'::jsonb, true)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_decimal_precision_scale",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 evaluates .decimal(), .decimal(p), and .decimal(p,s) with rounding, raises 22003 on overflow when silent=false, and drops overflow when silent=true",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"12.345\", 9.996]'::jsonb, '$[*].decimal(5, 2)') AS d52, jsonb_path_query_array('[\"12.6\", 4.4]'::jsonb, '$[*].decimal(4)') AS d4, jsonb_path_query_array('[\"0.00125\"]'::jsonb, '$[*].decimal()') AS d_any"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[1234.56]'::jsonb, '$[*].decimal(5, 2)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[1234.56, 12.345]'::jsonb, '$[*].decimal(5, 2)', '{}'::jsonb, true)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_number_method",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 converts numeric and scientific strings with .number(), unwraps arrays in lax mode, and errors on non-numeric strings unless silent=true",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"42\", \"-3.14\", \"1e3\", 7]'::jsonb, 'lax $.number()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"abc\"]'::jsonb, '$[*].number()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"abc\", \"99.5\"]'::jsonb, '$[*].number()', '{}'::jsonb, true)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_boolean_method",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 converts booleans, zero/non-zero numbers, and PG boolean strings via .boolean(), and errors on invalid strings unless silent or inside a filter",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[true, false, 0, 1, -5, 0.0, \"true\", \"f\", \"yes\", \"no\", \"1\", \"0\"]'::jsonb, '$[*].boolean()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"maybe\"]'::jsonb, '$[*].boolean()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"maybe\", \"true\", 0]'::jsonb, '$[*].boolean()', '{}'::jsonb, true) AS silent_b, jsonb_path_query_array('[\"maybe\", \"true\", \"false\"]'::jsonb, '$[*] ? ((@.boolean() == true) is unknown)') AS unk_b"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_string_method",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 converts numbers, booleans, strings, and dates via .string(), while rejecting null or objects unless silent=true",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[42, -3.5, true, false, \"hi\"]'::jsonb, '$[*].string()') AS scalars, jsonb_path_query_array('[\"2024-05-01\"]'::jsonb, '$[*].date().string()') AS dt_str"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[null]'::jsonb, 'strict $[*].string()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[null, {\"a\": 1}, 7]'::jsonb, '$[*].string()', '{}'::jsonb, true)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_date_method",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 parses dates with .date(), extracts dates from .timestamp().date(), compares dates in filters, and errors on invalid dates unless silent=true",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"2024-01-15\", \"2024-06-20\", \"2024-12-01\"]'::jsonb, '$[*] ? (@.date() >= \"2024-06-01\".date())') AS filtered, jsonb_path_query_array('[\"2024-03-15T18:30:00\"]'::jsonb, '$[*].timestamp().date()') AS from_ts"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"2024-02-30\"]'::jsonb, '$[*].date()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"2024-02-30\", \"2024-02-29\"]'::jsonb, '$[*].date()', '{}'::jsonb, true)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_time_and_time_tz",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 evaluates .time(), .time(p), .time_tz(), .time_tz(p), and chained .timestamp().time(p) with fractional rounding",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"12:34:56.789\"]'::jsonb, '$[*].time(1)') AS t1, jsonb_path_query_array('[\"12:34:56.789+02:00\"]'::jsonb, '$[*].time_tz(0)') AS tz0, jsonb_path_query_array('[\"2024-03-15T09:05:06.126\"]'::jsonb, '$[*].timestamp().time(2)') AS from_ts"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"08:30:00\", \"14:15:00\", \"21:00:00\"]'::jsonb, '$[*] ? (@.time() > \"12:00:00\".time())') AS afternoon, jsonb_path_match('\"12:00:00+02:00\"'::jsonb, '$.time_tz() == \"10:00:00+00:00\".time_tz()') AS tz_eq"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_timestamp_and_timestamp_tz",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 evaluates .timestamp(p) and .timestamp_tz(p) (UTC session), compares them in filters, and converts .timestamp().string()",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"2024-03-15 12:34:56.789\"]'::jsonb, '$[*].timestamp(2)') AS ts2, jsonb_path_query_array('[\"2024-03-15T12:34:56.789+02:00\"]'::jsonb, '$[*].timestamp_tz(1)') AS tstz1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_match('\"2024-03-15T12:00:00+02:00\"'::jsonb, '$.timestamp_tz() == \"2024-03-15T10:00:00+00:00\".timestamp_tz()') AS same_instant, jsonb_path_query_array('[\"2024-03-15 08:00:00\"]'::jsonb, '$[*].timestamp().string()') AS ts_str"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_methods_lax_vs_strict_silent",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail all steps with 42601; PG 17 unwraps arrays before .integer()/.decimal() in lax mode, errors in strict mode, and suppresses errors in @?/@@",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"10\", \"20\"]'::jsonb, 'lax $.integer()') AS lax_int, jsonb_path_query_array('[\"1.25\", \"2.55\"]'::jsonb, 'lax $.decimal(4, 1)') AS lax_dec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"10\", \"20\"]'::jsonb, 'strict $.integer()')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[\"bad\"]'::jsonb @? 'strict $[0].integer()' AS q_suppressed, '[\"bad\"]'::jsonb @@ 'strict $[0].boolean() == true' AS m_suppressed"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_16_literals_with_17_methods_3way",
+  "service": "postgres",
+  "expect": "3-way split: step 1 succeeds on 15/16/17, step 2 (0x1F, 0o17, 0b101, 1_000) fails only on 15 (42601), step 3 adds PG 17 .decimal/.bigint/.string and succeeds only on 17",
+  "steps": [
+   {
+    "sql": "SELECT jsonb_path_query_array('[5, 15, 31, 1000]'::jsonb, '$[*] ? (@ >= 15)')"
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[5, 15, 31, 1000]'::jsonb, '$[*] ? (@ == 0x1F || @ == 0o17 || @ == 1_000)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('[\"31\", \"15\", \"1000\"]'::jsonb, '$[*].bigint() ? (@ == 0x1F || @ == 1_000).string()') AS big_str, jsonb_path_query_array('{\"v\": 1000}'::jsonb, '($.v / 0b11).decimal(6, 2)') AS div_dec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_table_queries_16_and_17_3way",
+  "service": "postgres",
+  "expect": "3-way split over table jsonb rows: standard jsonpath works on 15/16/17, PG 16 hex/underscore path fails on 15 (42601), and PG 17 .number()/.boolean() query passes only on 17",
+  "steps": [
+   {
+    "sql": "CREATE TABLE jp_docs (id int PRIMARY KEY, doc jsonb NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO jp_docs (id, doc) VALUES (1, '{\"code\": 31, \"amt\": \"1000.50\", \"active\": \"yes\"}'::jsonb), (2, '{\"code\": 15, \"amt\": \"250.25\", \"active\": \"no\"}'::jsonb), (3, '{\"code\": 31, \"amt\": \"2000.00\", \"active\": 1}'::jsonb)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, jsonb_path_query_first(doc, '$.code') AS c FROM jp_docs WHERE doc @? '$.code ? (@ >= $min)' ORDER BY id",
+    "params": []
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, jsonb_path_query_first(doc, '$.code') AS c FROM jp_docs WHERE jsonb_path_exists(doc, '$.code ? (@ >= $min)', %s::jsonb) ORDER BY id",
+    "params": [
+     "{\"min\": 20}"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM jp_docs WHERE doc @@ '$.code == 0x1F' ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, jsonb_path_query_first(doc, '$.amt.number()') AS amt FROM jp_docs WHERE doc @@ '$.active.boolean() == true && $.amt.number() >= 1_000' ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_basic_explicit_and_implicit_path",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601 on JSON_TABLE; PG 17 extracts typed rows using both explicit PATH and implicit column-name PATH",
+  "steps": [
+   {
+    "sql": "SELECT id, name, score, active, joined FROM JSON_TABLE('[{\"id\": 2, \"name\": \"Bob\", \"meta\": {\"score\": 88.5}, \"active\": false, \"joined\": \"2024-02-10\"}, {\"id\": 1, \"name\": \"Ada\", \"meta\": {\"score\": 95.25}, \"active\": true, \"joined\": \"2024-01-05\"}]'::jsonb, '$[*]' COLUMNS (id int, name text, score numeric(5,2) PATH '$.meta.score', active boolean, joined date)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_for_ordinality_root_and_nested",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601 on JSON_TABLE; PG 17 generates 1-based bigint FOR ORDINALITY counters that restart per parent inside NESTED PATH",
+  "steps": [
+   {
+    "sql": "SELECT grp_ord, grp, item_ord, item FROM JSON_TABLE('[{\"grp\": \"A\", \"items\": [\"x\", \"y\"]}, {\"grp\": \"B\", \"items\": [\"z\"]}]'::jsonb, '$[*]' COLUMNS (grp_ord FOR ORDINALITY, grp text PATH '$.grp', NESTED PATH '$.items[*]' COLUMNS (item_ord FOR ORDINALITY, item text PATH '$'))) AS jt ORDER BY grp_ord, item_ord"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_passing_variables",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601 on JSON_TABLE; PG 17 binds PASSING variables (including query params) across row path filters, column arithmetic, and EXISTS columns",
+  "steps": [
+   {
+    "sql": "SELECT ord, item, adjusted, is_vip FROM JSON_TABLE('[{\"item\": \"pen\", \"price\": 5, \"tags\": [\"office\"]}, {\"item\": \"desk\", \"price\": 200, \"tags\": [\"vip\", \"bulk\"]}, {\"item\": \"lamp\", \"price\": 45, \"tags\": [\"vip\"]}]'::jsonb, '$[*] ? (@.price >= $min_p)' PASSING %s::int AS min_p, %s::int AS bonus, %s::text AS vip_tag COLUMNS (ord FOR ORDINALITY, item text PATH '$.item', adjusted int PATH '$.price + $bonus', is_vip boolean EXISTS PATH '$.tags[*] ? (@ == $vip_tag)')) AS jt ORDER BY ord",
+    "params": [
+     20,
+     5,
+     "vip"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_exists_columns_and_on_error",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail all steps with 42601; PG 17 evaluates EXISTS columns as boolean or int with FALSE/TRUE/UNKNOWN ON ERROR, and raises 2203A on ERROR ON ERROR",
+  "steps": [
+   {
+    "sql": "SELECT id, has_b, has_i, err_false, err_true, err_unk FROM JSON_TABLE('[{\"id\": 1, \"a\": 10}, {\"id\": 2}]'::jsonb, '$[*]' COLUMNS (id int, has_b boolean EXISTS PATH '$.a', has_i int EXISTS PATH '$.a', err_false boolean EXISTS PATH 'strict $.a' FALSE ON ERROR, err_true boolean EXISTS PATH 'strict $.a' TRUE ON ERROR, err_unk boolean EXISTS PATH 'strict $.a' UNKNOWN ON ERROR)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, err_raise FROM JSON_TABLE('[{\"id\": 1, \"a\": 10}, {\"id\": 2}]'::jsonb, '$[*]' COLUMNS (id int, err_raise boolean EXISTS PATH 'strict $.a' ERROR ON ERROR)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_format_json_regular_vs_formatted",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 returns NULL for a regular jsonb column when path yields an object/array, whereas FORMAT JSON columns return the structured JSON",
+  "steps": [
+   {
+    "sql": "SELECT id, reg_jb, fmt_jb, fmt_txt FROM JSON_TABLE('[{\"id\": 1, \"v\": 42}, {\"id\": 2, \"v\": {\"k\": 1}}, {\"id\": 3, \"v\": [1, 2]}]'::jsonb, '$[*]' COLUMNS (id int, reg_jb jsonb PATH '$.v', fmt_jb jsonb FORMAT JSON PATH '$.v', fmt_txt text FORMAT JSON PATH '$.v')) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_with_wrappers_conditional_unconditional",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 contrasts WITHOUT WRAPPER, WITH UNCONDITIONAL WRAPPER, and WITH CONDITIONAL WRAPPER across scalar, object, array, and multi-item results",
+  "steps": [
+   {
+    "sql": "SELECT id, no_wrap, uncond_wrap, cond_wrap FROM JSON_TABLE('[{\"id\": 1, \"v\": [10]}, {\"id\": 2, \"v\": [{\"a\": 1}]}, {\"id\": 3, \"v\": [[1, 2]]}, {\"id\": 4, \"v\": [10, 20]}]'::jsonb, '$[*]' COLUMNS (id int, no_wrap jsonb FORMAT JSON PATH '$.v[*]' WITHOUT WRAPPER NULL ON ERROR, uncond_wrap jsonb FORMAT JSON PATH '$.v[*]' WITH UNCONDITIONAL WRAPPER, cond_wrap jsonb FORMAT JSON PATH '$.v[*]' WITH CONDITIONAL WRAPPER)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_omit_quotes_vs_keep_quotes",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 KEEP QUOTES preserves JSON quotes on text FORMAT JSON scalar strings while OMIT QUOTES strips them without altering numbers or objects",
+  "steps": [
+   {
+    "sql": "SELECT id, kept, omitted FROM JSON_TABLE('[{\"id\": 1, \"v\": \"hello\"}, {\"id\": 2, \"v\": 42}, {\"id\": 3, \"v\": true}, {\"id\": 4, \"v\": {\"k\": \"x\"}}]'::jsonb, '$[*]' COLUMNS (id int, kept text FORMAT JSON PATH '$.v' KEEP QUOTES, omitted text FORMAT JSON PATH '$.v' OMIT QUOTES)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_empty_defaults_and_error",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail all steps with 42601; PG 17 applies NULL, DEFAULT, EMPTY ARRAY, and EMPTY OBJECT ON EMPTY, and raises 22035 on ERROR ON EMPTY",
+  "steps": [
+   {
+    "sql": "SELECT id, n_def, d_val, arr_val, obj_val FROM JSON_TABLE('[{\"id\": 1, \"n\": 7, \"a\": [1], \"o\": {\"k\": 1}}, {\"id\": 2}]'::jsonb, '$[*]' COLUMNS (id int, n_def int PATH '$.n', d_val int PATH '$.n' DEFAULT -1 ON EMPTY, arr_val jsonb FORMAT JSON PATH '$.a' EMPTY ARRAY ON EMPTY, obj_val jsonb FORMAT JSON PATH '$.o' EMPTY OBJECT ON EMPTY)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, req_n FROM JSON_TABLE('[{\"id\": 1, \"n\": 7}, {\"id\": 2}]'::jsonb, '$[*]' COLUMNS (id int, req_n int PATH '$.n' ERROR ON EMPTY)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_error_defaults_and_error",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail all steps with 42601; PG 17 handles coercion and multi-item errors via NULL, DEFAULT, EMPTY ARRAY/OBJECT ON ERROR, and raises 22P02 or 22034 on ERROR ON ERROR",
+  "steps": [
+   {
+    "sql": "SELECT id, n_null, n_def, multi_arr, multi_obj FROM JSON_TABLE('[{\"id\": 1, \"n\": \"12\", \"m\": [5]}, {\"id\": 2, \"n\": \"bad\", \"m\": [5, 6]}]'::jsonb, '$[*]' COLUMNS (id int, n_null int PATH '$.n', n_def int PATH '$.n' DEFAULT -99 ON ERROR, multi_arr jsonb FORMAT JSON PATH '$.m[*]' WITHOUT WRAPPER EMPTY ARRAY ON ERROR, multi_obj jsonb FORMAT JSON PATH '$.m[*]' WITHOUT WRAPPER EMPTY OBJECT ON ERROR)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, n_err FROM JSON_TABLE('[{\"id\": 1, \"n\": \"bad\"}]'::jsonb, '$[*]' COLUMNS (id int, n_err int PATH '$.n' ERROR ON ERROR)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, m_err FROM JSON_TABLE('[{\"id\": 1, \"m\": [1, 2]}]'::jsonb, '$[*]' COLUMNS (id int, m_err int PATH '$.m[*]' ERROR ON ERROR)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_empty_vs_on_error_vs_json_null",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 fires ON EMPTY only on lax missing keys, fires ON ERROR on strict missing keys and bad casts, and fires neither on JSON null",
+  "steps": [
+   {
+    "sql": "SELECT id, lax_col, strict_col FROM JSON_TABLE('[{\"id\": 1, \"v\": 5}, {\"id\": 2, \"v\": null}, {\"id\": 3}, {\"id\": 4, \"v\": \"oops\"}]'::jsonb, '$[*]' COLUMNS (id int, lax_col int PATH 'lax $.v' DEFAULT 100 ON EMPTY DEFAULT 200 ON ERROR, strict_col int PATH 'strict $.v' DEFAULT 100 ON EMPTY DEFAULT 200 ON ERROR)) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_path_two_levels",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 flattens two levels of NESTED PATH with per-level FOR ORDINALITY and outer-join NULL padding for empty nested arrays",
+  "steps": [
+   {
+    "sql": "SELECT org_ord, org, dept_ord, dept, emp_ord, emp FROM JSON_TABLE('[{\"org\": \"O1\", \"depts\": [{\"name\": \"Eng\", \"emps\": [\"Ada\", \"Lin\"]}, {\"name\": \"Ops\", \"emps\": []}]}, {\"org\": \"O2\", \"depts\": []}]'::jsonb, '$[*]' COLUMNS (org_ord FOR ORDINALITY, org text PATH '$.org', NESTED PATH '$.depts[*]' COLUMNS (dept_ord FOR ORDINALITY, dept text PATH '$.name', NESTED PATH '$.emps[*]' COLUMNS (emp_ord FOR ORDINALITY, emp text PATH '$')))) AS jt ORDER BY org_ord, dept_ord NULLS LAST, emp_ord NULLS LAST"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_sibling_nested_paths",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 UNIONs sibling NESTED PATHs per parent row without adding a NULL row for one empty sibling, and NULL-pads only when both siblings are empty",
+  "steps": [
+   {
+    "sql": "SELECT u_ord, uname, p_ord, phone, e_ord, email FROM JSON_TABLE('[{\"name\": \"Ada\", \"phones\": [\"111\", \"222\"], \"emails\": [\"a@x\"]}, {\"name\": \"Bob\", \"phones\": [\"333\"], \"emails\": []}, {\"name\": \"Cal\", \"phones\": [], \"emails\": [\"c@x\"]}, {\"name\": \"Dan\", \"phones\": [], \"emails\": []}]'::jsonb, '$[*]' COLUMNS (u_ord FOR ORDINALITY, uname text PATH '$.name', NESTED PATH '$.phones[*]' COLUMNS (p_ord FOR ORDINALITY, phone text PATH '$'), NESTED PATH '$.emails[*]' COLUMNS (e_ord FOR ORDINALITY, email text PATH '$'))) AS jt ORDER BY u_ord, p_ord NULLS LAST, e_ord NULLS LAST"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_table_level_empty_vs_error_on_error",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail all steps with 42601; PG 17 returns 0 rows for EMPTY ON ERROR, raises 2203A for table ERROR ON ERROR on row path, and does NOT propagate table ERROR ON ERROR to columns",
+  "steps": [
+   {
+    "sql": "SELECT x FROM JSON_TABLE('{\"a\": 1}'::jsonb, 'strict $.missing[*]' COLUMNS (x int PATH '$') EMPTY ON ERROR) AS jt ORDER BY x"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x FROM JSON_TABLE('{\"a\": 1}'::jsonb, 'strict $.missing[*]' COLUMNS (x int PATH '$') ERROR ON ERROR) AS jt ORDER BY x"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x FROM JSON_TABLE('{\"a\": \"bad\"}'::jsonb, '$' COLUMNS (x int PATH '$.a') ERROR ON ERROR) AS jt"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x FROM JSON_TABLE('{\"a\": \"bad\"}'::jsonb, '$' COLUMNS (x int PATH '$.a' ERROR ON ERROR)) AS jt"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_with_pg16_literals_and_pg17_methods",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601; PG 17 evaluates JSON_TABLE paths combining PG 16 hex/underscore literals with PG 17 .decimal(p,s), .boolean(), .date(), and .string() methods",
+  "steps": [
+   {
+    "sql": "SELECT ord, code_s, net, is_ok, d FROM JSON_TABLE('[{\"code\": 31, \"amt\": \"1000.555\", \"ok\": \"yes\", \"dt\": \"2024-07-04\"}, {\"code\": 15, \"amt\": \"500.1\", \"ok\": 0, \"dt\": \"2024-07-05\"}]'::jsonb, '$[*] ? (@.code == 0x1F || @.amt.number() <= 1_000)' COLUMNS (ord FOR ORDINALITY, code_s text PATH '$.code.string()', net numeric(8,2) PATH '$.amt.decimal(8, 2)', is_ok boolean PATH '$.ok.boolean()', d date PATH '$.dt.date()')) AS jt ORDER BY ord"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_joined_to_table_inner_and_left",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601 on JSON_TABLE; PG 17 joins a constant-document JSON_TABLE to a real table via INNER JOIN and LEFT JOIN with aggregation",
+  "steps": [
+   {
+    "sql": "CREATE TABLE jt_products (sku text PRIMARY KEY, category text NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO jt_products (sku, category) VALUES ('P1', 'books'), ('P2', 'books'), ('P3', 'toys')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT p.sku, p.category, jt.qty FROM jt_products p INNER JOIN JSON_TABLE('[{\"sku\": \"P1\", \"qty\": 3}, {\"sku\": \"P2\", \"qty\": 5}, {\"sku\": \"P9\", \"qty\": 1}]'::jsonb, '$[*]' COLUMNS (sku text, qty int)) AS jt ON p.sku = jt.sku ORDER BY p.sku"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT p.category, COALESCE(SUM(jt.qty), 0) AS total_qty FROM jt_products p LEFT JOIN JSON_TABLE('[{\"sku\": \"P1\", \"qty\": 3}, {\"sku\": \"P2\", \"qty\": 5}]'::jsonb, '$[*]' COLUMNS (sku text, qty int)) AS jt ON p.sku = jt.sku GROUP BY p.category ORDER BY p.category"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_joined_and_sqljson_3way",
+  "service": "postgres",
+  "expect": "3-way split: baseline table query passes on 15/16/17, PG 16 hex/underscore path fails on 15 (42601), and PG 17 nested JSON_TABLE join plus JSON_VALUE/JSON_QUERY/JSON_EXISTS pass only on 17",
+  "steps": [
+   {
+    "sql": "CREATE TABLE jt_depts (code text PRIMARY KEY, label text NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO jt_depts (code, label) VALUES ('D1', 'Core'), ('D2', 'Data')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT jsonb_path_query_array('{\"x\": [15, 31, 1000]}'::jsonb, '$.x[*] ? (@ == 0x1F || @ == 1_000)')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT d.label, jt.dept_ord, jt.m_ord, jt.member, jt.is_lead, jt.tags FROM jt_depts d JOIN JSON_TABLE('[{\"code\": \"D1\", \"members\": [{\"name\": \"Ada\", \"role\": \"lead\", \"tags\": [\"pg\", \"sql\"]}, {\"name\": \"Bob\", \"role\": \"dev\", \"tags\": [\"py\"]}]}, {\"code\": \"D2\", \"members\": []}]'::jsonb, '$[*]' PASSING 'lead'::text AS lead_role COLUMNS (dept_ord FOR ORDINALITY, code text, NESTED PATH '$.members[*]' COLUMNS (m_ord FOR ORDINALITY, member text PATH '$.name', is_lead boolean EXISTS PATH '$.role ? (@ == $lead_role)', tags jsonb FORMAT JSON PATH '$.tags' EMPTY ARRAY ON EMPTY))) AS jt ON d.code = jt.code ORDER BY d.code, jt.m_ord NULLS LAST"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\": 42}'::jsonb, '$.a' RETURNING int) AS jv, JSON_QUERY('{\"a\": [1, 2]}'::jsonb, '$.a[*]' WITH WRAPPER) AS jq, JSON_EXISTS('{\"a\": 42}'::jsonb, '$.a ? (@ == 0x2A)') AS je"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

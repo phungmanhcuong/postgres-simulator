@@ -23,7 +23,7 @@ _TOKEN = re.compile(r"""
     (?P<space>\s+)
   | (?P<string>"(?:[^"\\]|\\.)*")
   | (?P<var>\$"(?:[^"\\]|\\.)*"|\$[A-Za-z_][\w]*|\$)
-  | (?P<number>0[xX][0-9A-Fa-f_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*)?\.?\d[\d_]*(?:[eE][+-]?\d+)?)
+  | (?P<number>0[xX][0-9A-Fa-f_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*)?\.?\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)
   | (?P<op>==|!=|<>|<=|>=|&&|\|\||\*\*|[-+*/%<>!()\[\],.?@{}:])
   | (?P<word>[A-Za-z_][\w]*)
 """, re.X)
@@ -116,18 +116,25 @@ class Parser:
             self.fail()
         return strict, node
 
+    PREDICATES = ("cmp", "and", "or", "not", "exists", "like", "starts", "isunknown")
+
+    def need_predicate(self, node):
+        if node[0] not in self.PREDICATES:
+            self.fail()
+        return node
+
     def expr(self):
         left = self.and_()
         while self.op("||"):
             self.take()
-            left = ("or", left, self.and_())
+            left = ("or", self.need_predicate(left), self.need_predicate(self.and_()))
         return left
 
     def and_(self):
         left = self.not_()
         while self.op("&&"):
             self.take()
-            left = ("and", left, self.not_())
+            left = ("and", self.need_predicate(left), self.need_predicate(self.not_()))
         return left
 
     def not_(self):
@@ -423,7 +430,7 @@ class Evaluator:
             for item in self.ev(node[2], cur, last):
                 for x in self.unwrap(item):
                     if not _num(x):
-                        raise _err("22038", f"operand of unary jsonpath operator {node[1]} is not a numeric value")
+                        raise _err("2203B", f"operand of unary jsonpath operator {node[1]} is not a numeric value")
                     out.append(-x if node[1] == "-" else x)
             return out
         if kind == "arith":
@@ -501,14 +508,17 @@ class Evaluator:
             return True if found and not error else (UNKNOWN if error else False)
         if kind == "like":
             flags = 0
+            pattern = node[2]
             for f in node[3]:
                 flags |= {"i": re.I, "s": re.S, "m": re.M, "x": re.X}.get(f, 0)
+            if "q" in node[3]:                            # the pattern is taken literally
+                pattern = re.escape(pattern)
             found, error = False, False
             for a in left:
                 if not isinstance(a, str):
                     error = True
                     continue
-                if re.search(node[2], a, flags):
+                if re.search(pattern, a, flags):
                     found = True
             return True if found else (UNKNOWN if error else False)
         if kind == "starts":
@@ -556,38 +566,39 @@ class Evaluator:
                 try:
                     d = Decimal(v.strip())
                 except InvalidOperation:
-                    raise _err("22038", f'argument "{v}" of jsonpath item method .{name}() is invalid for type '
+                    raise _err("22036", f'argument "{v}" of jsonpath item method .{name}() is invalid for type '
                                f'{"double precision" if name == "double" else "numeric"}') from None
                 if not d.is_finite() and name != "double":
                     raise _err("22038", f'NaN or Infinity is not allowed for jsonpath item method .{name}()')
             else:
-                raise _err("22038", f"jsonpath item method .{name}() can only be applied to a string or numeric value")
+                raise _err("22036", f"jsonpath item method .{name}() can only be applied to a string or numeric value")
             if name == "decimal" and args:
                 precision = int(args[0])
                 scale = int(args[1]) if len(args) > 1 else 0
-                d = d.quantize(Decimal(1).scaleb(-scale))
-                if len(d.as_tuple().digits) > precision:
-                    raise _err("22003", "numeric field overflow")
+                d = d.quantize(Decimal(1).scaleb(-scale), rounding="ROUND_HALF_UP")
+                if len(d.as_tuple().digits) - max(0, -d.as_tuple().exponent) > precision - scale:
+                    raise _err("22036", f'argument "{_text(v)}" of jsonpath item method .decimal() is invalid for type numeric')
             return d
         if name in ("integer", "bigint"):
             limit = 2 ** 31 if name == "integer" else 2 ** 63
+            label = "integer" if name == "integer" else "bigint"
             if _num(v):
                 d = Decimal(v).to_integral_value(rounding="ROUND_HALF_UP")
             elif isinstance(v, str) and re.fullmatch(r"\s*[+-]?\d+\s*", v):
                 d = Decimal(v.strip())
             else:
-                raise _err("22038", f'argument "{v}" of jsonpath item method .{name}() is invalid for type '
-                           f'{"integer" if name == "integer" else "bigint"}' if isinstance(v, str) else
+                raise _err("22036", f'argument "{v}" of jsonpath item method .{name}() is invalid for type {label}'
+                           if isinstance(v, str) else
                            f"jsonpath item method .{name}() can only be applied to a string or numeric value")
             if not -limit <= d < limit:
-                raise _err("22003", f"{'integer' if name == 'integer' else 'bigint'} out of range")
+                raise _err("22036", f'argument "{_text(v)}" of jsonpath item method .{name}() is invalid for type {label}')
             return d
         if name == "boolean":
             if isinstance(v, bool):
                 return v
             if _num(v):
-                if Decimal(v) != Decimal(v).to_integral_value():
-                    raise _err("22038", f'argument "{v}" of jsonpath item method .boolean() is invalid for type boolean')
+                if Decimal(v).as_tuple().exponent < 0:      # 0.0 and 1.5 alike: only whole numbers
+                    raise _err("22036", f'argument "{_text(v)}" of jsonpath item method .boolean() is invalid for type boolean')
                 return Decimal(v) != 0
             if isinstance(v, str):
                 low = v.strip().lower()
@@ -595,18 +606,18 @@ class Evaluator:
                     return True
                 if low in ("f", "false", "n", "no", "off", "0"):
                     return False
-                raise _err("22038", f'argument "{v}" of jsonpath item method .boolean() is invalid for type boolean')
-            raise _err("22038", "jsonpath item method .boolean() can only be applied to a boolean, string, or numeric value")
+                raise _err("22036", f'argument "{v}" of jsonpath item method .boolean() is invalid for type boolean')
+            raise _err("22036", "jsonpath item method .boolean() can only be applied to a boolean, string, or numeric value")
         if name == "string":
             if isinstance(v, (dict, list)) or v is None:
-                raise _err("22038", "jsonpath item method .string() can only be applied to a boolean, string, numeric, "
+                raise _err("22036", "jsonpath item method .string() can only be applied to a boolean, string, numeric, "
                            "or datetime value")
             if isinstance(v, bool):
                 return "true" if v else "false"
             if isinstance(v, Decimal):
                 return format(v, "f") if v == v.to_integral_value() or "E" not in str(v) else str(v)
             if isinstance(v, (datetime.date, datetime.time)):
-                return v.isoformat().replace("T", "T")
+                return _iso(v)
             return str(v)
         if name == "keyvalue":
             if not isinstance(v, dict):
@@ -614,32 +625,137 @@ class Evaluator:
             return [{"key": k, "value": x, "id": Decimal(0)} for k, x in v.items()]
         if name in ("datetime", "date", "timestamp", "timestamp_tz", "time", "time_tz"):
             if not isinstance(v, str):
-                raise _err("22038", f"jsonpath item method .{name}() can only be applied to a string")
-            return _parse_datetime(v, name)
+                raise _err("22031", f"jsonpath item method .{name}() can only be applied to a string")
+            if name == "datetime" and args:
+                return _with_template(v, str(args[0]))
+            return _parse_datetime(v, name, int(args[0]) if args and name != "datetime" else None)
         raise errors.NotSimulated(f"jsonpath method .{name}() is not simulated")
 
 
 _SKIP = object()
 
 
-def _parse_datetime(text, name):
+_ISO = re.compile(r"(?:(\d{4})-(\d{2})-(\d{2}))?(?:[ T]?(\d{2}):(\d{2}):(\d{2})(\.\d+)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?")
+
+
+def _parse_datetime(text, name, precision=None):
+    """The ISO forms PostgreSQL's jsonpath recognises: date, time, time with zone, timestamp, timestamp with zone."""
     t = text.strip()
-    for fmt, kind in (("%Y-%m-%d %H:%M:%S%z", "tz"), ("%Y-%m-%dT%H:%M:%S%z", "tz"), ("%Y-%m-%d %H:%M:%S", "ts"),
-                      ("%Y-%m-%dT%H:%M:%S", "ts"), ("%Y-%m-%d", "date"), ("%H:%M:%S%z", "ttz"), ("%H:%M:%S", "time")):
-        try:
-            v = datetime.datetime.strptime(t, fmt)
-        except ValueError:
-            continue
-        if kind == "date":
-            v = v.date()
-        elif kind in ("time", "ttz"):
-            v = v.timetz() if kind == "ttz" else v.time()
-        if name == "date" and isinstance(v, datetime.datetime):
-            return v.date()
-        if name == "timestamp" and isinstance(v, datetime.date) and not isinstance(v, datetime.datetime):
-            return datetime.datetime.combine(v, datetime.time())
-        return v
-    raise _err("22007", f'{"date" if name == "date" else "datetime"} format is not recognized: "{text}"')
+    m = _ISO.fullmatch(t)
+    if not m or (m.group(1) is None and m.group(4) is None):
+        raise _err("22031", f'{"date" if name == "date" else "datetime"} format is not recognized: "{text}"')
+    y, mo, d, h, mi, s, frac, zone = m.groups()
+    tz = None
+    if zone:
+        if zone == "Z":
+            tz = datetime.timezone.utc
+        else:
+            sign = -1 if zone[0] == "-" else 1
+            digits = zone[1:].replace(":", "")
+            tz = datetime.timezone(sign * datetime.timedelta(hours=int(digits[:2]), minutes=int(digits[2:4] or 0)))
+    micro = 0
+    if frac:
+        value = Decimal(frac)
+        if precision is not None:
+            value = value.quantize(Decimal(1).scaleb(-precision), rounding="ROUND_HALF_UP")
+        micro = int(value * 1000000)
+    try:
+        if y is not None:
+            day = datetime.date(int(y), int(mo), int(d))
+            if h is None:
+                kind = "date"
+                value = day
+            else:
+                value = datetime.datetime(int(y), int(mo), int(d), int(h), int(mi), int(s), 0, tz) + \
+                    datetime.timedelta(microseconds=micro)
+                kind = "timestamptz" if tz else "timestamp"
+        else:
+            value = (datetime.datetime(2000, 1, 1, int(h), int(mi), int(s)) + datetime.timedelta(microseconds=micro)
+                     ).time().replace(tzinfo=tz)
+            kind = "timetz" if tz else "time"
+    except ValueError:
+        raise _err("22031", f'{"date" if name == "date" else "datetime"} format is not recognized: "{text}"') from None
+    wanted = {"date": ("date", "timestamp", "timestamptz"), "timestamp": ("timestamp", "date", "timestamptz"),
+              "timestamp_tz": ("timestamptz", "timestamp", "date"), "time": ("time", "timetz", "timestamp"),
+              "time_tz": ("timetz", "time")}.get(name)
+    if wanted is None:
+        return value
+    if kind not in wanted:
+        raise _err("22031", f'{"date" if name == "date" else "datetime"} format is not recognized: "{text}"')
+    if name == "date" and isinstance(value, datetime.datetime):
+        return value.date()
+    if name == "timestamp":
+        if isinstance(value, datetime.datetime):
+            return value.replace(tzinfo=None)
+        return datetime.datetime.combine(value, datetime.time())
+    if name == "timestamp_tz" and not isinstance(value, datetime.datetime):
+        return datetime.datetime.combine(value, datetime.time(), datetime.timezone.utc)
+    if name == "timestamp_tz" and value.tzinfo is None:
+        return value.replace(tzinfo=datetime.timezone.utc)
+    if name == "time" and isinstance(value, datetime.datetime):
+        return value.time()
+    if name == "time" and isinstance(value, datetime.time):
+        return value.replace(tzinfo=None)
+    return value
+
+
+_TEMPLATE = {"YYYY": r"(?P<y>\d{4})", "MM": r"(?P<mo>\d{1,2})", "DD": r"(?P<d>\d{1,2})", "HH24": r"(?P<h>\d{1,2})",
+             "HH": r"(?P<h>\d{1,2})", "MI": r"(?P<mi>\d{1,2})", "SS": r"(?P<s>\d{1,2})", "US": r"(?P<us>\d{1,6})",
+             "MS": r"(?P<ms>\d{1,3})", "TZH": r"(?P<tzh>[+-]\d{1,2})", "TZM": r"(?P<tzm>\d{2})"}
+
+
+def _with_template(text, template):
+    """.datetime(template): the fields the template names; a date, a timestamp or a timestamp with zone."""
+    parts = re.split(r"(YYYY|HH24|HH|MI|SS|US|MS|TZH|TZM|MM|DD)", template)
+    pattern = "".join(_TEMPLATE.get(p, re.escape(p)) for p in parts)
+    m = re.fullmatch(pattern, text.strip())
+    if not m:
+        raise _err("22007", f'invalid value "{text}" for "{template}"')
+    g = {k: v for k, v in m.groupdict().items() if v is not None}
+    try:
+        if "y" in g and "h" not in g:
+            return datetime.date(int(g["y"]), int(g.get("mo", 1)), int(g.get("d", 1)))
+        tz = None
+        if "tzh" in g:
+            hours = int(g["tzh"])
+            minutes = int(g.get("tzm", 0)) * (-1 if hours < 0 or g["tzh"].startswith("-") else 1)
+            tz = datetime.timezone(datetime.timedelta(hours=hours, minutes=minutes))
+        micro = int(g["us"].ljust(6, "0")) if "us" in g else int(g["ms"].ljust(3, "0")) * 1000 if "ms" in g else 0
+        if "y" not in g:
+            return datetime.time(int(g.get("h", 0)), int(g.get("mi", 0)), int(g.get("s", 0)), micro, tz)
+        return datetime.datetime(int(g["y"]), int(g.get("mo", 1)), int(g.get("d", 1)), int(g.get("h", 0)),
+                                 int(g.get("mi", 0)), int(g.get("s", 0)), micro, tz)
+    except ValueError:
+        raise _err("22008", f'date/time field value out of range: "{text}"') from None
+
+
+def _iso(v) -> str:
+    """PostgreSQL's JSON text of a datetime: ISO with 'T', fractions without trailing zeros."""
+    if isinstance(v, datetime.datetime):
+        out = v.strftime("%Y-%m-%dT%H:%M:%S")
+    elif isinstance(v, datetime.date):
+        return v.isoformat()
+    else:
+        out = v.strftime("%H:%M:%S")
+    if v.microsecond:
+        out += ("." + f"{v.microsecond:06d}").rstrip("0")
+    if v.tzinfo is not None:
+        off = v.utcoffset()
+        total = int(off.total_seconds())
+        sign = "-" if total < 0 else "+"
+        total = abs(total)
+        out += f"{sign}{total // 3600:02d}:{total % 3600 // 60:02d}"
+    return out
+
+
+def _text(v) -> str:
+    return format(v, "f") if isinstance(v, Decimal) else str(v)
+
+
+def _t_utc(pair):
+    t, shift = pair
+    full = datetime.datetime.combine(datetime.date(2000, 1, 1), t) + shift
+    return full.time()
 
 
 def _compare(op, a, b):
@@ -654,8 +770,11 @@ def _compare(op, a, b):
     elif isinstance(a, str) and isinstance(b, str):
         pass
     elif isinstance(a, bool) and isinstance(b, bool):
-        if op not in ("==", "!="):
-            return UNKNOWN
+        pass
+    elif isinstance(a, datetime.time) and isinstance(b, datetime.time) and (a.tzinfo is None) == (b.tzinfo is None):
+        if a.tzinfo is not None:                  # time with time zone: the zone is part of the value
+            a, b = (a.replace(tzinfo=None), -a.utcoffset()), (b.replace(tzinfo=None), -b.utcoffset())
+            a, b = (_t_utc(a), a[1]), (_t_utc(b), b[1])
     elif type(a) is type(b) and isinstance(a, (datetime.date, datetime.time)):
         pass
     else:
@@ -699,7 +818,7 @@ def match(doc, path: str, version: int, variables=None, silent=False):
 def to_json(v):
     """A path item as JSON (datetimes as their ISO text)."""
     if isinstance(v, (datetime.date, datetime.time)):
-        return v.isoformat()
+        return _iso(v)
     if isinstance(v, list):
         return [to_json(x) for x in v]
     if isinstance(v, dict):

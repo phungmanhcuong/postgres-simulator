@@ -537,7 +537,7 @@ def _variables(names, values):
     return out
 
 
-def query_value(opts, doc, path, empty_default, error_default, version, variables):
+def query_value(opts, doc, path, empty_default, error_default, version, variables, parsed=False):
     """JSON_VALUE, JSON_QUERY, JSON_EXISTS: (value, kind) where kind tells the engine how the text is typed."""
     kind = opts["kind"]
     error_mode = opts.get("error", "false" if kind == "exists" else "null")
@@ -560,7 +560,7 @@ def query_value(opts, doc, path, empty_default, error_default, version, variable
             return 0
         return None
     try:
-        items = jsonpath.query(_load(doc) if isinstance(doc, str) else doc, path, version, variables)
+        items = jsonpath.query(doc if parsed else _load(doc), path, version, variables)
     except jsonpath.PathError as e:
         return on(error_mode, error_default, e)
     if kind == "exists":
@@ -711,18 +711,19 @@ def _column_value(c, item, n, version, variables):
         return str(n)
     path = c.get("path") or ("$." + json.dumps(c["name"]) if not re.fullmatch(r"[A-Za-z_]\w*", c["name"]) else "$." + c["name"])
     if c.get("exists"):
+        yes, no = ("true", "false") if c["type"].lower().startswith("bool") else ("1", "0")
         try:
-            return "true" if jsonpath.query(item, path, version, variables) else "false"
+            return yes if jsonpath.query(item, path, version, variables) else no
         except jsonpath.PathError:
             if c.get("error") == "error":
                 raise
-            return {"true": "true", "unknown": None}.get(c.get("error", "false"), "false")
+            return {"true": yes, "unknown": None}.get(c.get("error", "false"), no)
     typ = c["type"].lower()
     as_json = c.get("format_json") or typ.startswith("json")
     opts = {"kind": "query" if as_json else "value", "returning": c["type"], "wrapper": c.get("wrapper", "none"),
             "quotes": c.get("quotes"), "error": c.get("error", "null"), "empty": c.get("empty", "null")}
     defaults = {k: _sql_literal(v) for k, v in c.get("defaults", {}).items()}
-    return query_value(opts, item, path, defaults.get("empty"), defaults.get("error"), version, variables)
+    return query_value(opts, item, path, defaults.get("empty"), defaults.get("error"), version, variables, parsed=True)
 
 
 def _sql_literal(text: str):
@@ -786,8 +787,8 @@ def install(fn, version):
             r = jsonpath.match(data, path, version, values, bool(silent))
             return None if r is None else int(r)
         items = jsonpath.query(data, path, version, values, bool(silent))
-        if items is None:
-            return None
+        if items is None:                            # an error the silent flag drops
+            return "[]" if how == "array" else None
         if how == "exists":
             return int(bool(items))
         if how == "array":

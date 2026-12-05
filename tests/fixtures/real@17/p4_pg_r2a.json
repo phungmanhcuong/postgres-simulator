@@ -1,0 +1,2577 @@
+[
+ {
+  "name": "jsonpath_16_hex_oct_bin_underscore_literals",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       5,
+       15,
+       31,
+       1000
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "at_q",
+     "at_at"
+    ],
+    "rows": [
+     [
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       1051
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_16_underscore_floats_exponents",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "$float": 1000.25
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       100000000000
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "$float": 1056.5
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_at_qmark_vs_atat_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "q_false_pred",
+     "m_false_pred",
+     "m_nonbool",
+     "m_any_true"
+    ],
+    "rows": [
+     [
+      true,
+      false,
+      null,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "q_strict_miss",
+     "m_strict_miss"
+    ],
+    "rows": [
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "q_hex",
+     "m_hex"
+    ],
+    "rows": [
+     [
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "m_bool17",
+     "q_bool17"
+    ],
+    "rows": [
+     [
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_funcs_vars_and_silent_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ex",
+     "ma",
+     "fi"
+    ],
+    "rows": [
+     [
+      true,
+      true,
+      5
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22038",
+    "kind": "SingletonSqlJsonItemRequired",
+    "message": "single boolean result is expected"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "silent_match",
+     "silent_exists"
+    ],
+    "rows": [
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       1000,
+       1500
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_first"
+    ],
+    "rows": [
+     [
+      15
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_lax_strict_missing_and_types_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "lax_unwrap",
+     "lax_scalar_key"
+    ],
+    "rows": [
+     [
+      [
+       1,
+       2
+      ],
+      []
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "2203A",
+    "kind": "SqlJsonMemberNotFound",
+    "message": "jsonpath member accessor can only be applied to an object"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "2203A",
+    "kind": "SqlJsonMemberNotFound",
+    "message": "JSON object does not contain key \"a\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       2
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       10,
+       20
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_lax_strict_subscripts_wildcard_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "oob_lax",
+     "neg_lax",
+     "wrap_scalar",
+     "obj_wild_scalar"
+    ],
+    "rows": [
+     [
+      [],
+      [],
+      [
+       99
+      ],
+      []
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22033",
+    "kind": "InvalidSqlJsonSubscript",
+    "message": "jsonpath array subscript is out of bounds"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22039",
+    "kind": "SqlJsonArrayNotFound",
+    "message": "jsonpath wildcard array accessor can only be applied to an array"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "2203C",
+    "kind": "SqlJsonObjectNotFound",
+    "message": "jsonpath wildcard member accessor can only be applied to an object"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       10,
+       30
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       "99"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_filters_boolean_exists_unknown_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "unk_items",
+     "not_gt"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "v": "bad"
+       }
+      ],
+      []
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at end of jsonpath input"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "ok": "yes"
+       },
+       {
+        "ok": 1
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_like_regex_flags_starts_with_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "flag_i",
+     "flag_q"
+    ],
+    "rows": [
+     [
+      [
+       "Alpha",
+       "alpha"
+      ],
+      [
+       "a.b"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "flag_m",
+     "flag_s"
+    ],
+    "rows": [
+     [
+      [
+       "foo\nbar"
+      ],
+      [
+       "foo\nbar"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       "pre_1",
+       "pre_2"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "k": "item_1",
+        "n": 1000
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       1001,
+       1050
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_arithmetic_unary_minus_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "lax_unary",
+     "mod_val",
+     "div0_silent",
+     "div0_unk"
+    ],
+    "rows": [
+     [
+      [
+       -1,
+       2,
+       -3
+      ],
+      [
+       2
+      ],
+      [],
+      true
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "2203B",
+    "kind": "SqlJsonNumberNotFound",
+    "message": "operand of unary jsonpath operator - is not a numeric value"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22012",
+    "kind": "DivisionByZero",
+    "message": "division by zero"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       162
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "$float": 3.33
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_last_ranges_recursive_levels_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "tail_two",
+     "lvl_1_2"
+    ],
+    "rows": [
+     [
+      [
+       40,
+       50
+      ],
+      [
+       {
+        "b": {
+         "c": 1
+        }
+       },
+       {
+        "c": 1
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       10,
+       20,
+       30
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       [
+        1,
+        {
+         "b": 2
+        }
+       ],
+       1,
+       {
+        "b": 2
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       10,
+       10,
+       20
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_pre17_methods_type_size_math_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "types",
+     "lax_size",
+     "abs_ceil",
+     "dbl_floor"
+    ],
+    "rows": [
+     [
+      [
+       "number",
+       "string",
+       "boolean",
+       "null",
+       "array",
+       "object"
+      ],
+      [
+       1
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       -3,
+       3
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22039",
+    "kind": "SqlJsonArrayNotFound",
+    "message": "jsonpath item method .size() can only be applied to an array"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       1001,
+       1000
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       2,
+       2
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_keyvalue_and_datetime_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "kv",
+     "dt_filt"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "id": 0,
+        "key": "a",
+        "value": 10
+       },
+       {
+        "id": 0,
+        "key": "b",
+        "value": 20
+       }
+      ],
+      [
+       "2024/03/15",
+       "2024/04/01"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       "b"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       "2024-03-01",
+       "2024-04-15"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_cross_type_comparisons_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "null_eq_null",
+     "null_eq_1",
+     "null_ne_1",
+     "null_lt_unk"
+    ],
+    "rows": [
+     [
+      true,
+      false,
+      true,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "str_num_unk",
+     "bool_num_unk",
+     "str_lt",
+     "bool_lt"
+    ],
+    "rows": [
+     [
+      true,
+      true,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hex_eq_1",
+     "str_hex_unk"
+    ],
+    "rows": [
+     [
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "num_eq",
+     "str_eq",
+     "bool_eq"
+    ],
+    "rows": [
+     [
+      true,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_integer_and_bigint",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ints",
+     "bigs"
+    ],
+    "rows": [
+     [
+      [
+       42,
+       -7,
+       13,
+       12
+      ],
+      [
+       9223372036854775807,
+       2147483648,
+       -100
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22036",
+    "kind": "NonNumericSqlJsonItem",
+    "message": "argument \"2147483648\" of jsonpath item method .integer() is invalid for type integer"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_decimal_precision_scale",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "d52",
+     "d4",
+     "d_any"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "$float": 12.35
+       },
+       {
+        "$float": 10.0
+       }
+      ],
+      [
+       13,
+       4
+      ],
+      [
+       {
+        "$float": 0.00125
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22036",
+    "kind": "NonNumericSqlJsonItem",
+    "message": "argument \"1234.56\" of jsonpath item method .decimal() is invalid for type numeric"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_number_method",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       42,
+       {
+        "$float": -3.14
+       },
+       1000,
+       7
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22036",
+    "kind": "NonNumericSqlJsonItem",
+    "message": "argument \"abc\" of jsonpath item method .number() is invalid for type numeric"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_boolean_method",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22036",
+    "kind": "NonNumericSqlJsonItem",
+    "message": "argument \"0.0\" of jsonpath item method .boolean() is invalid for type boolean"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22036",
+    "kind": "NonNumericSqlJsonItem",
+    "message": "argument \"maybe\" of jsonpath item method .boolean() is invalid for type boolean"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "silent_b",
+     "unk_b"
+    ],
+    "rows": [
+     [
+      [],
+      [
+       "maybe"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_string_method",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "scalars",
+     "dt_str"
+    ],
+    "rows": [
+     [
+      [
+       "42",
+       "-3.5",
+       "true",
+       "false",
+       "hi"
+      ],
+      [
+       "2024-05-01"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22036",
+    "kind": "NonNumericSqlJsonItem",
+    "message": "jsonpath item method .string() can only be applied to a boolean, string, numeric, or datetime value"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_date_method",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22031",
+    "kind": "InvalidArgumentForSqlJsonDatetimeFunction",
+    "message": "jsonpath item method .date() can only be applied to a string"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22031",
+    "kind": "InvalidArgumentForSqlJsonDatetimeFunction",
+    "message": "date format is not recognized: \"2024-02-30\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_time_and_time_tz",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22031",
+    "kind": "InvalidArgumentForSqlJsonDatetimeFunction",
+    "message": "jsonpath item method .time() can only be applied to a string"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "afternoon",
+     "tz_eq"
+    ],
+    "rows": [
+     [
+      [
+       "14:15:00",
+       "21:00:00"
+      ],
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_timestamp_and_timestamp_tz",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ts2",
+     "tstz1"
+    ],
+    "rows": [
+     [
+      [
+       "2024-03-15T12:34:56.79"
+      ],
+      [
+       "2024-03-15T12:34:56.8+02:00"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "same_instant",
+     "ts_str"
+    ],
+    "rows": [
+     [
+      true,
+      [
+       "2024-03-15T08:00:00"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_17_methods_lax_vs_strict_silent",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "lax_int",
+     "lax_dec"
+    ],
+    "rows": [
+     [
+      [
+       10,
+       20
+      ],
+      [
+       {
+        "$float": 1.3
+       },
+       {
+        "$float": 2.6
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22036",
+    "kind": "NonNumericSqlJsonItem",
+    "message": "jsonpath item method .integer() can only be applied to a string or numeric value"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "q_suppressed",
+     "m_suppressed"
+    ],
+    "rows": [
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_16_literals_with_17_methods_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       15,
+       31,
+       1000
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       15,
+       31,
+       1000
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "big_str",
+     "div_dec"
+    ],
+    "rows": [
+     [
+      [
+       "31",
+       "1000"
+      ],
+      [
+       {
+        "$float": 333.33
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_table_queries_16_and_17_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "could not find jsonpath variable \"min\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "c"
+    ],
+    "rows": [
+     [
+      1,
+      31
+     ],
+     [
+      3,
+      31
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "amt"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 1000.5
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 2000.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_basic_explicit_and_implicit_path",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "name",
+     "score",
+     "active",
+     "joined"
+    ],
+    "rows": [
+     [
+      1,
+      "Ada",
+      {
+       "$dec": "95.25"
+      },
+      true,
+      {
+       "$date": "2024-01-05"
+      }
+     ],
+     [
+      2,
+      "Bob",
+      {
+       "$dec": "88.50"
+      },
+      false,
+      {
+       "$date": "2024-02-10"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_for_ordinality_root_and_nested",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "grp_ord",
+     "grp",
+     "item_ord",
+     "item"
+    ],
+    "rows": [
+     [
+      1,
+      "A",
+      1,
+      "x"
+     ],
+     [
+      1,
+      "A",
+      2,
+      "y"
+     ],
+     [
+      2,
+      "B",
+      1,
+      "z"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_passing_variables",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "ord",
+     "item",
+     "adjusted",
+     "is_vip"
+    ],
+    "rows": [
+     [
+      1,
+      "desk",
+      205,
+      true
+     ],
+     [
+      2,
+      "lamp",
+      50,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_exists_columns_and_on_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "has_b",
+     "has_i",
+     "err_false",
+     "err_true",
+     "err_unk"
+    ],
+    "rows": [
+     [
+      1,
+      true,
+      1,
+      true,
+      true,
+      true
+     ],
+     [
+      2,
+      false,
+      0,
+      false,
+      true,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "2203A",
+    "kind": "SqlJsonMemberNotFound",
+    "message": "JSON object does not contain key \"a\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_format_json_regular_vs_formatted",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "reg_jb",
+     "fmt_jb",
+     "fmt_txt"
+    ],
+    "rows": [
+     [
+      1,
+      42,
+      42,
+      "42"
+     ],
+     [
+      2,
+      {
+       "k": 1
+      },
+      {
+       "k": 1
+      },
+      "{\"k\": 1}"
+     ],
+     [
+      3,
+      [
+       1,
+       2
+      ],
+      [
+       1,
+       2
+      ],
+      "[1, 2]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_with_wrappers_conditional_unconditional",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "no_wrap",
+     "uncond_wrap",
+     "cond_wrap"
+    ],
+    "rows": [
+     [
+      1,
+      10,
+      [
+       10
+      ],
+      10
+     ],
+     [
+      2,
+      {
+       "a": 1
+      },
+      [
+       {
+        "a": 1
+       }
+      ],
+      {
+       "a": 1
+      }
+     ],
+     [
+      3,
+      [
+       1,
+       2
+      ],
+      [
+       [
+        1,
+        2
+       ]
+      ],
+      [
+       1,
+       2
+      ]
+     ],
+     [
+      4,
+      null,
+      [
+       10,
+       20
+      ],
+      [
+       10,
+       20
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_omit_quotes_vs_keep_quotes",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "kept",
+     "omitted"
+    ],
+    "rows": [
+     [
+      1,
+      "\"hello\"",
+      "hello"
+     ],
+     [
+      2,
+      "42",
+      "42"
+     ],
+     [
+      3,
+      "true",
+      "true"
+     ],
+     [
+      4,
+      "{\"k\": \"x\"}",
+      "{\"k\": \"x\"}"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_empty_defaults_and_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "n_def",
+     "d_val",
+     "arr_val",
+     "obj_val"
+    ],
+    "rows": [
+     [
+      1,
+      7,
+      7,
+      [
+       1
+      ],
+      {
+       "k": 1
+      }
+     ],
+     [
+      2,
+      null,
+      -1,
+      [],
+      {}
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22035",
+    "kind": "NoSqlJsonItem",
+    "message": "no SQL/JSON item found for specified path of column \"req_n\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_error_defaults_and_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "n_null",
+     "n_def",
+     "multi_arr",
+     "multi_obj"
+    ],
+    "rows": [
+     [
+      1,
+      12,
+      12,
+      5,
+      5
+     ],
+     [
+      2,
+      null,
+      -99,
+      [],
+      {}
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type integer: \"bad\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22034",
+    "kind": "MoreThanOneSqlJsonItem",
+    "message": "JSON path expression for column \"m_err\" must return single scalar item"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_empty_vs_on_error_vs_json_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "lax_col",
+     "strict_col"
+    ],
+    "rows": [
+     [
+      1,
+      5,
+      5
+     ],
+     [
+      2,
+      null,
+      null
+     ],
+     [
+      3,
+      100,
+      200
+     ],
+     [
+      4,
+      200,
+      200
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_path_two_levels",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "org_ord",
+     "org",
+     "dept_ord",
+     "dept",
+     "emp_ord",
+     "emp"
+    ],
+    "rows": [
+     [
+      1,
+      "O1",
+      1,
+      "Eng",
+      1,
+      "Ada"
+     ],
+     [
+      1,
+      "O1",
+      1,
+      "Eng",
+      2,
+      "Lin"
+     ],
+     [
+      1,
+      "O1",
+      2,
+      "Ops",
+      null,
+      null
+     ],
+     [
+      2,
+      "O2",
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_sibling_nested_paths",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "u_ord",
+     "uname",
+     "p_ord",
+     "phone",
+     "e_ord",
+     "email"
+    ],
+    "rows": [
+     [
+      1,
+      "Ada",
+      1,
+      "111",
+      null,
+      null
+     ],
+     [
+      1,
+      "Ada",
+      2,
+      "222",
+      null,
+      null
+     ],
+     [
+      1,
+      "Ada",
+      null,
+      null,
+      1,
+      "a@x"
+     ],
+     [
+      2,
+      "Bob",
+      1,
+      "333",
+      null,
+      null
+     ],
+     [
+      3,
+      "Cal",
+      null,
+      null,
+      1,
+      "c@x"
+     ],
+     [
+      4,
+      "Dan",
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_table_level_empty_vs_error_on_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "x"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "2203A",
+    "kind": "SqlJsonMemberNotFound",
+    "message": "JSON object does not contain key \"missing\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "x"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type integer: \"bad\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_with_pg16_literals_and_pg17_methods",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "ord",
+     "code_s",
+     "net",
+     "is_ok",
+     "d"
+    ],
+    "rows": [
+     [
+      1,
+      "31",
+      {
+       "$dec": "1000.56"
+      },
+      true,
+      {
+       "$date": "2024-07-04"
+      }
+     ],
+     [
+      2,
+      "15",
+      {
+       "$dec": "500.10"
+      },
+      false,
+      {
+       "$date": "2024-07-05"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_joined_to_table_inner_and_left",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "sku",
+     "category",
+     "qty"
+    ],
+    "rows": [
+     [
+      "P1",
+      "books",
+      3
+     ],
+     [
+      "P2",
+      "books",
+      5
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "category",
+     "total_qty"
+    ],
+    "rows": [
+     [
+      "books",
+      8
+     ],
+     [
+      "toys",
+      0
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_joined_and_sqljson_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_path_query_array"
+    ],
+    "rows": [
+     [
+      [
+       31,
+       1000
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "label",
+     "dept_ord",
+     "m_ord",
+     "member",
+     "is_lead",
+     "tags"
+    ],
+    "rows": [
+     [
+      "Core",
+      1,
+      1,
+      "Ada",
+      true,
+      [
+       "pg",
+       "sql"
+      ]
+     ],
+     [
+      "Core",
+      1,
+      2,
+      "Bob",
+      false,
+      [
+       "py"
+      ]
+     ],
+     [
+      "Data",
+      2,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jv",
+     "jq",
+     "je"
+    ],
+    "rows": [
+     [
+      42,
+      [
+       1,
+       2
+      ],
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]

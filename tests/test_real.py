@@ -18,7 +18,8 @@ VERSION_FLOORS = {("15", "versions_0_3.json"): 0.95, ("16", "versions_0_3.json")
                   # Gemini round 1 of 0.3.0 (SQL/JSON and writes across versions): bytea and numerics beyond 2^63 are
                   # not simulated
                   ("15", "p4_pg_r1a.json"): 1.0, ("16", "p4_pg_r1a.json"): 0.95, ("17", "p4_pg_r1a.json"): 0.925,
-                  ("15", "p4_pg_r1b.json"): 1.0, ("16", "p4_pg_r1b.json"): 1.0, ("17", "p4_pg_r1b.json"): 1.0}
+                  ("15", "p4_pg_r1b.json"): 1.0, ("16", "p4_pg_r1b.json"): 1.0, ("17", "p4_pg_r1b.json"): 1.0,
+                  ("15", "p4_pg_r2a.json"): 1.0, ("16", "p4_pg_r2a.json"): 1.0, ("17", "p4_pg_r2a.json"): 1.0}
 
 
 @pytest.mark.parametrize("version,name", scenario_files())

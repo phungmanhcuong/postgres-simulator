@@ -878,8 +878,20 @@ def _sj_table(node, version, probe):
     values = []
     for v in call.expressions[2:]:
         inner = v.unnest()
+        target = None
+        while isinstance(inner, (exp.Cast, exp.Paren)):
+            if isinstance(inner, exp.Cast):
+                target = target or inner.to
+            inner = inner.this
+        negative = isinstance(inner, exp.Neg)
+        if negative:
+            inner = inner.this
         if isinstance(inner, exp.Literal):
-            values.append(inner.name if inner.is_string else Decimal(inner.name))
+            numeric = target is not None and target.this in exp.DataType.NUMERIC_TYPES
+            value = Decimal(inner.name) if (not inner.is_string or numeric) else inner.name
+            values.append(-value if negative else value)
+        elif isinstance(inner, exp.Boolean):
+            values.append(bool(inner.this))
         else:
             raise errors.NotSimulated("JSON_TABLE with a computed PASSING value is not simulated")
     variables = dict(zip(spec.get("vars", []), values))
