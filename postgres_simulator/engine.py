@@ -500,6 +500,8 @@ class Database:
             try:
                 trees = [t for t in sqlglot.parse(text, read="postgres") if t is not None]
             except sqlglot.errors.SqlglotError as e:
+                if "number of provided arguments" in str(e):
+                    raise errors.UndefinedFunction("function with these argument types does not exist") from None
                 raise errors.SyntaxError(self._syntax(text, e)) from None
             if self.state == "failed" and not isinstance(trees[0] if trees else None, (exp.Rollback, exp.Commit)):
                 raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
@@ -736,8 +738,10 @@ class Database:
         """NUMERIC(p,s) columns store values rounded to their scale: SQLite has no such type, two triggers do it."""
         for when in ("ins", "upd"):
             self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
-        sets = ", ".join(f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
-                         if c.kind == NUM and c.scale is not None)
+        sets = ", ".join([f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
+                          if c.kind == NUM and c.scale is not None] +
+                         [f'"{n}" = substr("{n}", 1, {c.length})' for n, c in self.schema.get(table, {}).items()
+                          if c.kind == TEXT and c.length is not None])       # spaces beyond varchar(n) are cut off
         if not sets:
             return
         for when, event in (("ins", "INSERT"), ("upd", "UPDATE")):
@@ -1149,6 +1153,13 @@ class Database:
                 return exp.Limit(expression=exp.Literal.number(-1))
             if isinstance(node, exp.Offset) and isinstance(node.expression, exp.Neg):
                 raise errors.Error("OFFSET must not be negative", "2201X")
+            if isinstance(node, exp.Offset) and isinstance(node.expression, exp.Null):
+                return exp.Offset(expression=exp.Literal.number(0))
+            if isinstance(node, exp.Limit) and isinstance(node.expression, exp.Neg):
+                raise errors.Error("LIMIT must not be negative", "2201W")
+            if isinstance(node, (exp.LT, exp.GT, exp.LTE, exp.GTE)) and typer.of(node.this)[0] == TEXT \
+                    and typer.of(node.expression)[0] == TEXT and not node.find(exp.Column):
+                node.set("expression", exp.Collate(this=node.expression, expression=exp.to_identifier("pg_locale")))
             if isinstance(node, exp.GroupConcat):
                 inner, sep = node.this, node.args.get("separator") or exp.Literal.string(",")
                 ordered = isinstance(inner, exp.Order)
