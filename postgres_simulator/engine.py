@@ -61,6 +61,22 @@ def datatype(node: exp.DataType) -> Column:
     return Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
 
 
+def widest(known: list) -> tuple:
+    """The common type of some typed expressions: numbers widen to numeric or double precision, dates to timestamp."""
+    if not known:
+        return None, None
+    kinds = {k for k, _ in known}
+    if kinds <= {INT, NUM, FLOAT}:
+        if FLOAT in kinds:
+            return FLOAT, None
+        if NUM in kinds:
+            scales = [s for k, s in known if k == NUM]
+            return NUM, (None if any(s is None for s in scales) else max(scales))
+    if kinds <= {DATE, TS, TSTZ} and len(kinds) > 1:
+        return (TSTZ if TSTZ in kinds else TS), None
+    return known[0]
+
+
 class Typer:
     """The PostgreSQL type (and the scale of a numeric) of an expression, for the common cases."""
 
@@ -175,23 +191,13 @@ class Typer:
         if isinstance(e, (exp.Min, exp.Max, exp.Abs, exp.Greatest, exp.Least, exp.Nullif, exp.AnyValue, exp.First, exp.Lag,
                           exp.Lead)):
             options = [self.of(x) for x in [e.this] + list(e.expressions)]
-            known = [o for o in options if o[0]]
-            return known[0] if known else (None, None)
+            return widest([o for o in options if o[0]])
         if isinstance(e, exp.Coalesce):
             options = [self.of(x) for x in [e.this] + list(e.expressions)]
-            known = [o for o in options if o[0]]
-            if any(k == NUM for k, _ in known):
-                return NUM, next(s for k, s in known if k == NUM)
-            return known[0] if known else (None, None)
+            return widest([o for o in options if o[0]])
         if isinstance(e, exp.Case):
             results = [self.of(i.args.get("true")) for i in e.args.get("ifs") or []] + [self.of(e.args.get("default"))]
-            known = [o for o in results if o[0]]
-            for wide in (FLOAT, NUM):
-                wider = [o for o in known if o[0] == wide]
-                if wider and all(o[0] in (INT, NUM, FLOAT) for o in known):
-                    scales = {o[1] for o in known}
-                    return wide, (scales.pop() if len(scales) == 1 and wide == NUM else None)
-            return known[0] if known else (None, None)
+            return widest([o for o in results if o[0]])
         if isinstance(e, exp.If):
             return self.of(e.args.get("true"))
         if isinstance(e, exp.Round):
@@ -220,9 +226,10 @@ class Typer:
                 k, _ = self.of(e.expressions[0]) if e.expressions else (None, None)
                 return (FLOAT, None) if k == FLOAT else (NUM, int(e.expressions[1].name) if len(e.expressions) > 1 else 0)
             if name in ("reverse", "replace", "lpad", "rpad", "btrim", "ltrim", "rtrim", "md5", "to_char", "format",
+                        "pg_to_char_raw", "substr",
                         "concat_ws", "string_agg", "translate"):
                 return TEXT, None
-            if name in ("strpos", "char_length", "octet_length", "ascii", "nextval", "currval", "setval", "lastval",
+            if name in ("strpos", "char_length", "octet_length", "ascii", "bit_length", "nextval", "currval", "setval", "lastval",
                         "array_length", "cardinality"):
                 return INT, None
             if name == "pg_get_serial_sequence":
@@ -275,7 +282,7 @@ def colname(e) -> str:
     if isinstance(e, (exp.Filter, exp.Window)):
         return colname(e.this)
     if isinstance(e, exp.Anonymous):
-        return e.name.lower()
+        return "to_char" if e.name.lower() == "pg_to_char_raw" else e.name.lower()
     if isinstance(e, exp.Case) and isinstance(e.args.get("default"), exp.Column):
         return e.args["default"].name
     if isinstance(e, exp.Subquery) and isinstance(e.this, exp.Select) and len(e.this.selects) == 1:
@@ -508,6 +515,7 @@ class Database:
                 return None, [], -1
             found = re.search(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", text)
             self._overriding = found.group(1).upper() if found else False
+            text = re.sub(r"(?i)\bto_char\s*\(", "pg_to_char_raw(", text)     # the format stays PostgreSQL's own
             if self._overriding:
                 text = re.sub(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", "", text)
             try:
@@ -674,7 +682,7 @@ class Database:
             if isinstance(item, exp.ColumnDef):
                 col = datatype(item.kind)
                 cols[item.name] = col
-                text = f'"{item.name}" {AFFINITY[col.kind]}'
+                text = f'"{item.name}" {"REAL" if col.kind == NUM and col.scale is not None else AFFINITY[col.kind]}'
                 if col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 serial = col.declared in ("SERIAL", "BIGSERIAL", "SMALLSERIAL")
@@ -892,7 +900,8 @@ class Database:
                 if action.name in self.schema[table]:
                     raise errors.DuplicateColumn(f'column "{action.name}" of relation "{table}" already exists')
                 col = datatype(action.kind)
-                text = f'ALTER TABLE "{table}" ADD COLUMN "{action.name}" {AFFINITY[col.kind]}'
+                text = (f'ALTER TABLE "{table}" ADD COLUMN "{action.name}" '
+                        f'{"REAL" if col.kind == NUM and col.scale is not None else AFFINITY[col.kind]}')
                 if col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 for c in action.args.get("constraints") or []:
@@ -975,11 +984,42 @@ class Database:
         def text_of(kind):
             return exp.Literal.string(kind or "")
 
+        def width(e) -> int:
+            """Bits of an integer expression: 15, 31 or 63."""
+            while isinstance(e, (exp.Paren, exp.Neg)):
+                e = e.this
+            if "pgbits" in e.meta:
+                return e.meta["pgbits"]
+            if isinstance(e, exp.Column):
+                col = typer.column(e)
+                return {"SMALLINT": 15, "SMALLSERIAL": 15, "BIGINT": 63, "BIGSERIAL": 63}.get(col.declared if col else "", 31) \
+                    if col is not None and col.declared else 63
+            if isinstance(e, exp.Literal) and not e.is_string and e.name.isdigit():
+                return 31 if int(e.name) < 2 ** 31 else 63
+            if isinstance(e, exp.Anonymous) and e.name in ("pg_to_smallint", "pg_to_int", "pg_to_bigint"):
+                return {"pg_to_smallint": 15, "pg_to_int": 31, "pg_to_bigint": 63}[e.name]
+            return 63
+
         def typed(e):
             while isinstance(e, exp.Order):
                 e = e.this
             k, s = typer.of(e)
             return call("pg_to_jsonb", e, text_of(str(k)), exp.Literal.number(s if isinstance(s, int) and s >= 0 else -1))
+
+        def aggregate_order(inner):
+            """value, a text that says DISTINCT and the direction of every ORDER BY key, and the keys."""
+            spec, keys = "", []
+            if isinstance(inner, exp.Order):
+                for o in inner.expressions:
+                    desc, first = bool(o.args.get("desc")), o.args.get("nulls_first")
+                    first = desc if first is None else bool(first)
+                    spec += ("D" if first else "d") if desc else ("A" if first else "a")
+                    keys.append(o.this)
+                inner = inner.this
+            if isinstance(inner, exp.Distinct):
+                spec = "!" + spec
+                inner = inner.expressions[0]
+            return inner, exp.Literal.string(spec), keys
 
         def as_json(e):
             return call("pg_jsonb", e) if isinstance(e, exp.Literal) and e.is_string else e
@@ -1057,6 +1097,12 @@ class Database:
                 return call("pg_div", node.this, node.expression, exp.Literal.string(kind))
             if isinstance(node, exp.Mod):
                 return call("pg_mod", node.this, node.expression)
+            if isinstance(node, (exp.Add, exp.Sub, exp.Mul)) and typer.of(node.this)[0] == INT and typer.of(node.expression)[0] == INT:
+                bits = max(width(node.this), width(node.expression))
+                if bits < 63 or True:
+                    checked = call("pg_int_range", node.copy(), exp.Literal.number(bits))
+                    checked.meta["pgbits"] = bits
+                    return checked
             if isinstance(node, (exp.Add, exp.Sub, exp.Mul)):
                 for side, other in ((node.this, node.expression), (node.expression, node.this)):
                     if isinstance(side, exp.Column) and typer.of(side)[0] == TEXT and typer.of(other)[0] in (INT, NUM, FLOAT):
@@ -1108,13 +1154,8 @@ class Database:
             if type(node).__name__ in ("CurrentDatabase", "CurrentCatalog"):
                 return exp.Literal.string("postgres")
             if isinstance(node, exp.ArrayAgg):
-                inner = node.this
-                ordered = isinstance(inner, exp.Order)
-                key, way = exp.Null(), 0
-                if ordered:
-                    first = inner.expressions[0]
-                    key, way = first.this, (-1 if first.args.get("desc") else 1)
-                return call("pg_array_agg", inner.this if ordered else inner, key, exp.Literal.number(way))
+                value, spec, keys = aggregate_order(node.this)
+                return call("pg_array_agg", value, spec, *keys)
             if isinstance(node, exp.Array):
                 holder = node.parent
                 while isinstance(holder, exp.Paren):
@@ -1199,6 +1240,13 @@ class Database:
                     return as_text
             if isinstance(node, exp.Extract):
                 return call("pg_extract", exp.Literal.string(node.name), node.expression)
+            if isinstance(node, exp.Anonymous) and node.name.lower() == "pg_to_char_raw" and len(node.expressions) == 2:
+                return call("pg_to_char", node.expressions[0], node.expressions[1], text_of(str(typer.of(node.expressions[0])[0])))
+            if isinstance(node, exp.Anonymous) and node.name.lower() == "substr" and len(node.expressions) in (2, 3):
+                return call("pg_substring", *node.expressions, *([exp.Null()] if len(node.expressions) == 2 else []))
+            if isinstance(node, exp.Sum) and isinstance(node.this, exp.Column) and typer.of(node.this)[0] == INT \
+                    and width(node.this) == 63 and not isinstance(node.parent, (exp.Window, exp.Filter)):
+                return call("pg_sum_big", node.this)
             if isinstance(node, (exp.TimestampTrunc, exp.DateTrunc)):
                 unit = node.args.get("unit")
                 return call("pg_date_trunc", exp.Literal.string(unit.name if unit is not None else "day"), node.this)
@@ -1244,14 +1292,8 @@ class Database:
                     and typer.of(node.expression)[0] == TEXT and not node.find(exp.Column):
                 node.set("expression", exp.Collate(this=node.expression, expression=exp.to_identifier("pg_locale")))
             if isinstance(node, exp.GroupConcat):
-                inner, sep = node.this, node.args.get("separator") or exp.Literal.string(",")
-                ordered = isinstance(inner, exp.Order)
-                value = inner.this if ordered else inner
-                key, way = exp.Null(), 0
-                if ordered:
-                    first = inner.expressions[0]
-                    key, way = first.this, (-1 if first.args.get("desc") else 1)
-                return call("pg_string_agg", value, sep, key, exp.Literal.number(way))
+                value, spec, keys = aggregate_order(node.this)
+                return call("pg_string_agg", value, node.args.get("separator") or exp.Literal.string(","), spec, *keys)
             if isinstance(node, exp.LogicalAnd):
                 return call("pg_bool_and", node.this)
             if isinstance(node, exp.LogicalOr):
@@ -1370,6 +1412,10 @@ class Database:
         m = re.match(r"table \S+ has (\d+) columns but (\d+) values were supplied", msg)
         if m:
             return errors.SyntaxError("INSERT has more expressions than target columns")
+        if "ESCAPE expression must be a single character" in msg:
+            return errors.Error("invalid escape string", "22025")
+        if "do not have the same number of result columns" in msg:
+            return errors.SyntaxError("each UNION query must have the same number of columns")
         if "misuse of window function" in msg:
             return errors.Error("window functions are not allowed here", "42P20")
         if "ORDER BY term does not match any column in the result set" in msg:
@@ -1535,7 +1581,12 @@ class Database:
             if alias is None or isinstance(v.parent, exp.Insert):
                 continue
             names = [c.name for c in alias.columns]
-            names += [f"column{i + 1}" for i in range(len(names), len(v.expressions[0].expressions))]
+            width = len(v.expressions[0].expressions)
+            if any(len(r.expressions) != width for r in v.expressions):
+                raise errors.SyntaxError("VALUES lists must all be the same length")
+            if len(names) > width:
+                raise errors.Error(f'table "{alias.name}" has {width} columns available but {len(names)} columns specified', "42P10")
+            names += [f"column{i + 1}" for i in range(len(names), width)]
             query = None
             for r, row in enumerate(v.expressions):
                 one = exp.Select(expressions=[exp.alias_(c.copy(), n) if r == 0 else c.copy()
@@ -1544,7 +1595,8 @@ class Database:
             v.replace(exp.Subquery(this=query, alias=exp.TableAlias(this=exp.to_identifier(alias.name))))
         for g in list(tree.find_all(exp.ExplodingGenerateSeries, exp.GenerateSeries)):
             start, end, step = g.args["start"], g.args["end"], g.args.get("step")
-            if any(x is not None and x.find(exp.Cast, exp.Interval, exp.Column) is not None for x in (start, end, step)):
+            if any(x is not None and (x.find(exp.Interval, exp.Column) is not None or any(
+                    datatype(c.to).kind != INT for c in x.find_all(exp.Cast))) for x in (start, end, step)):
                 raise errors.NotSimulated("generate_series over dates or columns is not simulated")
             holder, column, name = g.parent, "generate_series", "generate_series"
             if isinstance(holder, exp.Table):
@@ -1579,8 +1631,13 @@ class Database:
                 e = e.this
             return e is None or isinstance(e, exp.Null) or (isinstance(e, exp.Literal) and e.is_string)
 
-        def match(items: list, what: str):
-            known = [(i, typer.of(i)[0]) for i in items if not unknown(i)]
+        def match(items: list, what: str, scopes: Optional[list] = None):
+            known = []
+            for n, i in enumerate(items):
+                if scopes is not None:
+                    typer.prefer = scopes[n]
+                if not unknown(i):
+                    known.append((i, typer.of(i)[0]))
             known = [(i, k) for i, k in known if k in CATEGORY]
             for (_, ka), (_, kb) in zip(known, known[1:]):
                 if CATEGORY[ka] != CATEGORY[kb]:
@@ -1599,11 +1656,50 @@ class Database:
             match(([case.args["default"]] if case.args.get("default") is not None else []) + results, "CASE")
         for c in list(tree.find_all(exp.Coalesce)):
             match([c.this] + list(c.expressions), "COALESCE")
-        for where in tree.find_all(exp.Where):
-            cond = where.this
-            kind = typer.of(cond)[0] if isinstance(cond, (exp.Column, exp.Literal)) and not unknown(cond) else None
+        for c in list(tree.find_all(exp.Greatest, exp.Least)):
+            match([c.this] + list(c.expressions), type(c).__name__.upper())
+        for op in list(tree.find_all(exp.SetOperation)):
+            if isinstance(op.parent, exp.SetOperation):
+                continue                                          # the outermost of a chain looks at all its branches
+            leaves = [s for s in op.find_all(exp.Select)
+                      if all(isinstance(a, (exp.SetOperation, exp.Subquery)) for a in self._chain(s, op))]
+            if leaves and all(len(s.selects) == len(leaves[0].selects) for s in leaves) \
+                    and not any(isinstance(x, exp.Star) for s in leaves for x in s.selects):
+                for i in range(len(leaves[0].selects)):
+                    saved = typer.prefer
+                    items = []
+                    for s in leaves:
+                        item = s.selects[i]
+                        items.append(item.this if isinstance(item, exp.Alias) and isinstance(item.this, exp.Literal) else item)
+                    match(items, type(op).__name__.upper(), [self._scope(s) for s in leaves])
+                    typer.prefer = saved
+
+        def boolean(cond, what: str):
+            kind = typer.of(cond)[0] if isinstance(cond, (exp.Column, exp.Literal, exp.Cast)) and not unknown(cond) else None
             if kind in CATEGORY and kind != BOOL:
-                raise errors.DatatypeMismatch(f"argument of WHERE must be type boolean, not type {TYPENAME[kind]}")
+                raise errors.DatatypeMismatch(f"argument of {what} must be type boolean, not type {TYPENAME[kind]}")
+            if isinstance(cond, exp.Literal) and cond.is_string:      # an untyped string is read as a boolean
+                word = cond.name.strip().lower()
+                if word not in ("t", "true", "y", "yes", "on", "1", "f", "false", "n", "no", "off", "0"):
+                    raise errors.InvalidTextRepresentation(f'invalid input syntax for type boolean: "{cond.name}"')
+                cond.replace(exp.Boolean(this=word in ("t", "true", "y", "yes", "on", "1")))
+
+        for n in list(tree.find_all(exp.Not)):
+            boolean(n.this, "NOT")
+        for case in list(tree.find_all(exp.Case)):
+            if case.this is None:
+                for branch in case.args.get("ifs") or []:
+                    boolean(branch.this, "CASE/WHEN")
+        for select in tree.find_all(exp.Select):
+            distinct, order = select.args.get("distinct"), select.args.get("order")
+            if distinct is not None and distinct.args.get("on") is None and order is not None:
+                shown = {(s.this if isinstance(s, exp.Alias) else s).sql() for s in select.selects} | \
+                    {s.alias for s in select.selects if isinstance(s, exp.Alias)}
+                for o in order.expressions:
+                    if not (isinstance(o.this, exp.Literal) or o.this.sql() in shown or any(isinstance(s, exp.Star) for s in select.selects)):
+                        raise errors.Error("for SELECT DISTINCT, ORDER BY expressions must appear in select list", "42P10")
+        for where in list(tree.find_all(exp.Where)):
+            boolean(where.this, "WHERE")
 
     def _update_from_returning(self, target, table: str, sources: dict, outputs):
         """UPDATE ... FROM s ... RETURNING s.col: the engine below can only return columns of the updated table, so the
@@ -1647,6 +1743,15 @@ class Database:
         self._raw = (names_, kinds, raw)
         return names_, [tuple(convert(v, k, s) for v, (k, s) in zip(r, kinds)) for r in raw], len(raw)
 
+    @staticmethod
+    def _chain(node, top) -> list:
+        """The nodes between a node and one of its ancestors."""
+        out, at = [], node.parent
+        while at is not None and at is not top:
+            out.append(at)
+            at = at.parent
+        return out
+
     def _tail(self, target, sources: dict) -> str:
         """ORDER BY, LIMIT and OFFSET of a statement as text for the engine."""
         probe = exp.select("*").from_("pg_body_here")
@@ -1659,9 +1764,10 @@ class Database:
         group = target.args.get("group") if isinstance(target, exp.Select) else None
         rollup = [x for x in (group.expressions if group is not None else []) if isinstance(x, (exp.Rollup, exp.Cube, exp.GroupingSets))]
         if rollup:
-            if len(group.expressions) != 1 or tree is not target:
-                raise errors.NotSimulated("ROLLUP, CUBE or GROUPING SETS together with other grouping columns or WITH is not simulated")
+            if len(rollup) != 1 or tree is not target:
+                raise errors.NotSimulated("two of ROLLUP, CUBE and GROUPING SETS in one GROUP BY, or with WITH, is not simulated")
             spec = rollup[0]
+            plain = [x for x in group.expressions if x is not spec]
             if isinstance(spec, exp.GroupingSets):
                 sets = [list(s.expressions) if isinstance(s, exp.Tuple) else [s.this if isinstance(s, exp.Paren) else s]
                         for s in spec.expressions]
@@ -1676,6 +1782,11 @@ class Database:
                 sets = [keys[:i] for i in range(len(keys) + 1)]   # one grouping per prefix of the list
                 if len(keys) > 1:                             # among equal sort keys: the order PostgreSQL 16 was seen to give
                     sets = sets[::-1]
+            sets = [plain + s for s in sets]
+            keys = plain + keys
+            for call_ in target.find_all(exp.Grouping):
+                if any(arg.sql() not in {k.sql() for k in keys} for arg in call_.expressions):
+                    raise errors.GroupingError("arguments to GROUPING must be grouping expressions of the associated query level")
             branches = []
             for kept in sets:
                 b = target.copy()
@@ -1796,6 +1907,14 @@ class Database:
                                 cols.update(self.schema.get(source, {}) if isinstance(source, str) else (source or {}))
                         else:
                             cols[colname(s)] = Column(*typer.of(s))
+                    if isinstance(sub.this, exp.SetOperation):
+                        names = list(cols)
+                        for leaf in sub.this.find_all(exp.Select):
+                            if leaf is body or len(leaf.selects) != len(names) or leaf.find_ancestor(exp.Subquery) is not sub:
+                                continue
+                            for n, s in zip(names, leaf.selects):
+                                both = [o for o in ((cols[n].kind, cols[n].scale), typer.of(s)) if o[0]]
+                                cols[n] = Column(*widest(both))
                     ctes[sub.alias] = cols
             for t in tree.find_all(exp.Table):
                 if t.name in ctes and t.alias:
@@ -1817,11 +1936,7 @@ class Database:
                     if ka in CATEGORY and kb in CATEGORY and CATEGORY[ka] != CATEGORY[kb] and not literal_side:
                         op = type(branch.parent if isinstance(branch.parent, exp.SetOperation) else branch.parent.parent).__name__
                         raise errors.DatatypeMismatch(f"{op.upper()} types {TYPENAME[ka]} and {TYPENAME[kb]} cannot be matched")
-                    if NUM in (ka, kb) and {ka, kb} <= {NUM, INT, None}:
-                        scales = [s for k, s in ((ka, sa), (kb, sb)) if k == NUM and s is not None and s >= 0]
-                        merged.append((NUM, max(scales) if scales else None))
-                    else:
-                        merged.append((ka or kb, sa if ka else sb))
+                    merged.append(widest([o for o in ((ka, sa), (kb, sb)) if o[0]]))
                 outputs = (outputs[0], merged)
             for one in tree.find_all(exp.Select):
                 order = one.args.get("order")
@@ -2060,6 +2175,8 @@ def convert(v, kind, scale):
                 digits = 12 if size < 10 ** 8 else 8
             scale = max(digits, -scale) if size != 0 or True else -scale
             return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
+        if scale is not None and isinstance(v, int) and not isinstance(v, bool):
+            return d                                  # an integer among numerics (a CASE or UNION branch, a constant 0)
         if scale is not None:
             return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
         return d.quantize(Decimal(1)) if d == d.to_integral_value() and isinstance(v, int) else d

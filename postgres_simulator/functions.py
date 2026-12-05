@@ -31,6 +31,165 @@ def _text(dt: datetime.datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M:%S") + (f".{dt.microsecond:06d}".rstrip("0") if dt.microsecond else "")
 
 
+def ordered_values(rows: list, spec: str) -> list:
+    """rows of (value, key, key, ...) in the order that the aggregate's ORDER BY asks for; '!' asks for DISTINCT."""
+    distinct, spec = spec.startswith("!"), spec.lstrip("!")
+    if distinct:
+        seen, kept = set(), []
+        for r in rows:
+            if r[0] not in seen:
+                seen.add(r[0])
+                kept.append(r)
+        rows = kept
+    for i in range(len(spec) - 1, -1, -1):                # a stable sort per key, the last key first
+        way = spec[i]
+        desc, nulls_first = way in "Dd", way in "DA"
+        present = sorted((r for r in rows if r[i + 1] is not None), key=lambda r: r[i + 1], reverse=desc)
+        missing = [r for r in rows if r[i + 1] is None]
+        rows = missing + present if nulls_first else present + missing
+    return [r[0] for r in rows]
+
+
+def install_ordered(db):
+    class StringAgg:
+        def __init__(self):
+            self.rows, self.sep, self.spec = [], ",", ""
+
+        def step(self, value, sep, spec="", *keys):
+            self.sep, self.spec = sep, spec or ""
+            if value is not None:
+                self.rows.append((str(value),) + keys)
+
+        def finalize(self):
+            if not self.rows:
+                return None
+            return (self.sep or "").join(ordered_values(self.rows, self.spec))
+
+    class ArrayAgg:
+        def __init__(self):
+            self.rows, self.spec = [], ""
+
+        def step(self, value, spec="", *keys):
+            self.spec = spec or ""
+            self.rows.append((value,) + keys)
+
+        def finalize(self):
+            return json.dumps(ordered_values(self.rows, self.spec)) if self.rows else None
+
+    db.create_aggregate("pg_string_agg", -1, StringAgg)
+    db.create_aggregate("pg_array_agg", -1, ArrayAgg)
+
+
+
+DATE_TOKENS = ["YYYY", "YY", "MONTH", "Month", "month", "MON", "Mon", "mon", "MM", "DAY", "Day", "day", "DY", "Dy", "dy",
+               "DDD", "DD", "ID", "D", "HH24", "HH12", "HH", "MI", "SS", "MS", "US", "AM", "PM", "am", "pm", "TZ", "OF", "Q"]
+
+
+def to_char(v, fmt, kind):
+    """PostgreSQL's to_char for dates, timestamps and numbers: the patterns application code uses."""
+    if v is None or fmt is None:
+        return None
+    if isinstance(v, (int, float)) and kind not in ("date", "timestamp", "timestamptz"):
+        return number_to_char(v, str(fmt))
+    dt, zoned = _stamp(v), kind == "timestamptz"
+    out, i, fm, fmt = [], 0, False, str(fmt)
+    while i < len(fmt):
+        if fmt.startswith("FM", i):
+            fm, i = True, i + 2
+            continue
+        if fmt[i] == '"':
+            end = fmt.find('"', i + 1)
+            end = len(fmt) if end < 0 else end
+            out.append(fmt[i + 1:end])
+            i = end + 1
+            continue
+        token = next((k for k in DATE_TOKENS if fmt.startswith(k, i)), None)
+        if token is None:
+            out.append(fmt[i])
+            i += 1
+            continue
+        low = token.lower()
+        name = None
+        if low in ("month", "mon", "day", "dy"):
+            name = dt.strftime({"month": "%B", "mon": "%b", "day": "%A", "dy": "%a"}[low])
+            name = name.upper() if token.isupper() else name.lower() if token.islower() else name
+            if low in ("month", "day") and not fm:
+                name = name.ljust(9)
+        number = {"yyyy": (dt.year, 4), "yy": (dt.year % 100, 2), "mm": (dt.month, 2), "ddd": (dt.timetuple().tm_yday, 3),
+                  "dd": (dt.day, 2), "id": (dt.isoweekday(), 1), "d": (dt.isoweekday() % 7 + 1, 1), "hh24": (dt.hour, 2),
+                  "hh12": ((dt.hour + 11) % 12 + 1, 2), "hh": ((dt.hour + 11) % 12 + 1, 2), "mi": (dt.minute, 2),
+                  "ss": (dt.second, 2), "ms": (dt.microsecond // 1000, 3), "us": (dt.microsecond, 6),
+                  "q": ((dt.month - 1) // 3 + 1, 1)}.get(low)
+        if name is not None:
+            out.append(name)
+        elif number is not None:
+            out.append(str(number[0]) if fm else str(number[0]).zfill(number[1]))
+        elif low in ("am", "pm"):
+            word = "AM" if dt.hour < 12 else "PM"
+            out.append(word if token.isupper() else word.lower())
+        elif token == "TZ":
+            out.append("UTC" if zoned else "")
+        elif token == "OF":
+            out.append("+00" if zoned else "")
+        fm, i = False, i + len(token)
+    return "".join(out)
+
+
+def number_to_char(v, fmt: str) -> str:
+    fm = fmt.startswith("FM")
+    body = fmt[2:] if fm else fmt
+    signed, angle = body.startswith("S"), body.endswith("PR")
+    body = body[1:] if signed else body
+    body = body[:-2] if angle else body
+    whole, _, frac = body.partition(".")
+    places = sum(c in "90" for c in frac)
+    d = Decimal(format(v, ".15g") if isinstance(v, float) else str(v)).quantize(Decimal(1).scaleb(-places), rounding=HALF_UP)
+    negative, digits = d < 0, format(abs(d), "f")
+    int_digits, _, frac_digits = digits.partition(".")
+    slots = [c for c in whole if c in "90"]
+    if len(int_digits) > len(slots) and int_digits != "0":
+        return "#" * (len(body) + 1)
+    if int_digits != "0":
+        int_digits = int_digits.rjust(len(slots), " ")
+    else:                                                 # a zero before the point shows only where the pattern has a 0
+        int_digits = (" " * (len(slots) - 1) + ("0" if "0" in whole or not places else " ")) if slots else ""
+    text, at, started = [], 0, False
+    for c in whole:
+        if c in "90":
+            ch = int_digits[at]
+            at += 1
+            if ch == " " or (ch == "0" and not started and at < len(slots) and c == "9" and "0" not in whole[:whole.index(c) + 1]):
+                zero = c == "0" or started or "0" in "".join(x for x in whole[:len(text)] if x in "90")
+                text.append("0" if zero else " ")
+                started = started or zero
+            else:
+                started = True
+                text.append(ch)
+        elif c == ",":
+            text.append("," if started else " ")
+        else:
+            text.append(c)
+    head = "".join(text)
+    lead = len(head) - len(head.lstrip(" "))
+    number = head[lead:]
+    if number == "" and not places:
+        number, lead = "0", max(lead - 1, 0)
+    tail = ""
+    if "." in body:
+        shown = frac_digits.ljust(places, "0")
+        if fm:
+            keep = max((i + 1 for i, c in enumerate(frac) if c == "0"), default=0)
+            while len(shown) > keep and shown.endswith("0"):
+                shown = shown[:-1]
+        tail = "." + shown
+    if angle:
+        text = (" " * lead) + ("<" if negative else " ") + number + tail + (">" if negative else " ")
+    else:
+        sign = ("-" if negative else "+") if signed else ("-" if negative else " ")
+        text = (" " * lead) + sign + number + tail
+    return text.strip(" ") if fm else text
+
+
 def install(db, fail):
     """Register the functions on a SQLite connection. `fail(exc)` remembers a PostgreSQL error and raises."""
     def fn(name, n, f, deterministic=True):
@@ -124,6 +283,8 @@ def install(db, fail):
                 sign = -1 if zone[0] == "-" else 1
                 parts = zone[1:].replace(":", "")
                 hours, minutes = (int(parts[:-2]), int(parts[-2:])) if len(parts) > 2 else (int(parts), 0)
+                if hours > 15 or minutes > 59:
+                    raise errors.Error(f'time zone displacement out of range: "{v}"', "22009")
                 dt -= sign * datetime.timedelta(hours=hours, minutes=minutes)
         except ValueError:
             raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"') from None
@@ -203,7 +364,16 @@ def install(db, fail):
             return None
         p = str(part).lower()
         if isinstance(v, (int, float)):         # an interval, kept as seconds
-            return float(v) if p == "epoch" else None
+            total = float(v)
+            rest = abs(total) % 86400
+            sign = -1 if total < 0 else 1
+            return {"epoch": total, "day": sign * int(abs(total) // 86400), "hour": sign * int(rest // 3600),
+                    "minute": sign * int(rest % 3600 // 60), "second": sign * (rest % 60)}.get(p)
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?", str(v).strip())
+        if m:                                   # a time of day
+            h, mi, sec, frac = m.groups()
+            return {"hour": int(h), "minute": int(mi), "second": int(sec or 0) + float(frac or 0),
+                    "epoch": int(h) * 3600 + int(mi) * 60 + int(sec or 0) + float(frac or 0)}.get(p)
         dt = _stamp(v)
         if p == "year":
             return dt.year
@@ -427,25 +597,7 @@ def install(db, fail):
     fn("md5", 1, lambda s: None if s is None else __import__("hashlib").md5(str(s).encode()).hexdigest())
     fn("starts_with", 2, lambda s, p: None if s is None or p is None else int(str(s).startswith(str(p))))
 
-    class StringAgg:
-        def __init__(self):
-            self.rows, self.sep, self.sorted = [], ",", False
 
-        def step(self, value, sep, key=None, order=0):
-            self.sep, self.sorted = sep, order
-            if value is not None:
-                self.rows.append((key if key is not None else value, str(value)))
-
-        def finalize(self):
-            if not self.rows:
-                return None
-            rows = self.rows
-            if self.sorted:
-                rows = sorted(rows, key=lambda r: (r[0] is None, r[0]), reverse=self.sorted < 0)
-            return (self.sep or "").join(v for _, v in rows)
-
-    db.create_aggregate("pg_string_agg", 4, StringAgg)
-    db.create_aggregate("pg_string_agg", 2, StringAgg)
 
     def like_pattern(p):
         if isinstance(p, str) and (len(p) - len(p.rstrip("\\"))) % 2 == 1:
@@ -460,6 +612,35 @@ def install(db, fail):
         return step
 
     fn("pg_series_step", 1, series_step)
+
+    def int_range(v, bits):
+        if v is None:
+            return None
+        if isinstance(v, float) or not -2 ** bits <= v < 2 ** bits:
+            raise errors.NumericValueOutOfRange({15: "smallint", 31: "integer", 63: "bigint"}[bits] + " out of range")
+        return v
+
+    fn("pg_int_range", 2, int_range)
+    fn("bit_length", 1, lambda v: None if v is None else len(str(v).encode()) * 8)
+    fn("pg_to_char", 3, lambda v, fmt, kind: to_char(v, fmt, kind))
+
+    class SumBig:
+        """sum over bigint is numeric in PostgreSQL: it does not overflow."""
+
+        def __init__(self):
+            self.total, self.seen = 0, False
+
+        def step(self, v):
+            if v is not None:
+                self.total, self.seen = self.total + int(v), True
+
+        def finalize(self):
+            if not self.seen:
+                return None
+            return self.total if -2 ** 63 <= self.total < 2 ** 63 else str(self.total)
+
+    db.create_aggregate("pg_sum_big", 1, SumBig)
+    install_ordered(db)
     jsonb.install(db, fn)
 
     def to_uuid(v):
@@ -492,23 +673,7 @@ def install(db, fail):
 
     db.create_aggregate("pg_scalar", 1, Scalar)
 
-    class ArrayAgg:
-        def __init__(self):
-            self.rows, self.way = [], 0
 
-        def step(self, value, key=None, way=0):
-            self.way = way
-            self.rows.append((key, value))
-
-        def finalize(self):
-            if not self.rows:
-                return None
-            rows = self.rows
-            if self.way:
-                rows = sorted(rows, key=lambda r: (r[0] is None, r[0]), reverse=self.way < 0)
-            return json.dumps([v for _, v in rows])
-
-    db.create_aggregate("pg_array_agg", 3, ArrayAgg)
     db.create_function("pg_array", -1, lambda *items: json.dumps(list(items)), deterministic=True)
     fn("pg_array_length", 1, lambda a: None if a is None else (len(json.loads(a)) or None))
 
