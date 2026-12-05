@@ -2340,6 +2340,10 @@ def convert(v, kind, scale):
     if v is not None and kind == UUID:
         return uuid.UUID(str(v))
     if v is not None and kind == TIME:
+        if str(v).startswith("24:00:00"):     # valid in PostgreSQL; psycopg cannot read it back, on any Python
+            e = errors.DataError(f"can't parse time '{v}': hour must be in 0..23")
+            e.client = True
+            raise e
         try:
             return datetime.time.fromisoformat(str(v))
         except ValueError:
