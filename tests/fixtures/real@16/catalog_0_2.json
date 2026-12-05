@@ -1,0 +1,355 @@
+[
+ {
+  "name": "information_schema_basics",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "table_schema",
+     "table_name",
+     "table_type"
+    ],
+    "rows": [
+     [
+      "public",
+      "adults",
+      "VIEW"
+     ],
+     [
+      "public",
+      "orders",
+      "BASE TABLE"
+     ],
+     [
+      "public",
+      "users",
+      "BASE TABLE"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "exists",
+     "exists"
+    ],
+    "rows": [
+     [
+      true,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 18,
+    "columns": [
+     "column_name",
+     "ordinal_position",
+     "is_nullable",
+     "data_type",
+     "character_maximum_length",
+     "numeric_precision",
+     "numeric_scale"
+    ],
+    "rows": [
+     [
+      "id",
+      1,
+      "NO",
+      "integer",
+      null,
+      32,
+      0
+     ],
+     [
+      "email",
+      2,
+      "NO",
+      "character varying",
+      120,
+      null,
+      null
+     ],
+     [
+      "name",
+      3,
+      "YES",
+      "text",
+      null,
+      null,
+      null
+     ],
+     [
+      "age",
+      4,
+      "YES",
+      "integer",
+      null,
+      32,
+      0
+     ],
+     [
+      "balance",
+      5,
+      "YES",
+      "numeric",
+      null,
+      10,
+      2
+     ],
+     [
+      "big",
+      6,
+      "YES",
+      "bigint",
+      null,
+      64,
+      0
+     ],
+     [
+      "small",
+      7,
+      "YES",
+      "smallint",
+      null,
+      16,
+      0
+     ],
+     [
+      "ok",
+      8,
+      "NO",
+      "boolean",
+      null,
+      null,
+      null
+     ],
+     [
+      "born",
+      9,
+      "YES",
+      "date",
+      null,
+      null,
+      null
+     ],
+     [
+      "seen",
+      10,
+      "YES",
+      "timestamp without time zone",
+      null,
+      null,
+      null
+     ],
+     [
+      "seen_tz",
+      11,
+      "YES",
+      "timestamp with time zone",
+      null,
+      null,
+      null
+     ],
+     [
+      "uid",
+      12,
+      "YES",
+      "uuid",
+      null,
+      null,
+      null
+     ],
+     [
+      "doc",
+      13,
+      "YES",
+      "jsonb",
+      null,
+      null,
+      null
+     ],
+     [
+      "raw",
+      14,
+      "YES",
+      "json",
+      null,
+      null,
+      null
+     ],
+     [
+      "f8",
+      15,
+      "YES",
+      "double precision",
+      null,
+      53,
+      null
+     ],
+     [
+      "f4",
+      16,
+      "YES",
+      "real",
+      null,
+      24,
+      null
+     ],
+     [
+      "t",
+      17,
+      "YES",
+      "time without time zone",
+      null,
+      null,
+      null
+     ],
+     [
+      "n",
+      18,
+      "YES",
+      "numeric",
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "column_name",
+     "data_type",
+     "column_default"
+    ],
+    "rows": [
+     [
+      "age",
+      "integer",
+      "18"
+     ],
+     [
+      "ok",
+      "boolean",
+      "true"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "column_name",
+     "data_type",
+     "is_nullable"
+    ],
+    "rows": [
+     [
+      "id",
+      "bigint",
+      "NO"
+     ],
+     [
+      "user_id",
+      "integer",
+      "YES"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      22
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "table_name"
+    ],
+    "rows": [
+     [
+      "adults"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_schema",
+     "?column?"
+    ],
+    "rows": [
+     [
+      "public",
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "table_name"
+    ],
+    "rows": [
+     [
+      "users"
+     ]
+    ]
+   }
+  ]
+ }
+]

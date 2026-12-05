@@ -1,0 +1,1343 @@
+[
+ {
+  "name": "subquery_alias_optional",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "x"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "x"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sqljson_constructors",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_object"
+    ],
+    "rows": [
+     [
+      {
+       "a": 1,
+       "b": "x"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_array"
+    ],
+    "rows": [
+     [
+      [
+       1,
+       "two"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_array"
+    ],
+    "rows": [
+     [
+      [
+       1,
+       null
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_object"
+    ],
+    "rows": [
+     [
+      {}
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_objectagg"
+    ],
+    "rows": [
+     [
+      {
+       "a": 1,
+       "b": 2
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_arrayagg"
+    ],
+    "rows": [
+     [
+      [
+       3,
+       2,
+       1
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "is_json_predicate",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sqljson_query_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function json_value(jsonb, unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function json_query(jsonb, unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function json_exists(jsonb, unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"COLUMNS\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function json_scalar(numeric) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json"
+    ],
+    "rows": [
+     [
+      {
+       "a": 1
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_and_by_source",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "v"
+    ],
+    "rows": [
+     [
+      1,
+      "a"
+     ],
+     [
+      2,
+      "b"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_into_view",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "cannot execute MERGE on relation \"tv\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "v"
+    ],
+    "rows": [
+     [
+      1,
+      "a"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "any_value_aggregate",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "g",
+     "?column?"
+    ],
+    "rows": [
+     [
+      "a",
+      true
+     ],
+     [
+      "b",
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "any_value"
+    ],
+    "rows": [
+     [
+      5
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_literal_forms",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      31,
+      15,
+      5
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      1000001
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      1000
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "int4"
+    ],
+    "rows": [
+     [
+      16
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "numeric"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "3.1415"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "invalid hexadecimal integer at or near \"0x\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "input_validation_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "pg_input_is_valid",
+     "pg_input_is_valid"
+    ],
+    "rows": [
+     [
+      true,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "message",
+     "sql_error_code"
+    ],
+    "rows": [
+     [
+      "invalid input syntax for type integer: \"x\"",
+      "22P02"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "new_math_and_string_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "erf",
+     "erfc"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 1.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function random(integer, integer) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function random(integer, integer) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function to_bin(integer) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "array_length"
+    ],
+    "rows": [
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "array_length"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "random_normal"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "uuid_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function uuid_extract_version(unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function uuid_extract_timestamp(unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "datetime_input_changes",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": null,
+    "kind": "DataError",
+    "message": "date too large (after year 10K): 'infinity'"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": null,
+    "kind": "DataError",
+    "message": "timestamp too large (after year 10K): 'infinity'"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"infinity\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"-infinity\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type date: \"2023 year 5 month 1 day\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "interval"
+    ],
+    "rows": [
+     [
+      {
+       "$interval": -93600.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "interval"
+    ],
+    "rows": [
+     [
+      {
+       "$interval": -93600.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type timestamp: \"epoch 12:00:00\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "datetime_functions_tz",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "date_add"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-03-31T12:00:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "date_subtract"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-03-30T12:00:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "formatting field \"OF\" is only supported in to_char"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "session_and_size_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "pg_size_bytes"
+    ],
+    "rows": [
+     [
+      100
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "pg_size_bytes"
+    ],
+    "rows": [
+     [
+      1024
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function unicode_version() does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "removed_and_renamed_settings",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"lc_collate\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"force_parallel_mode\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "old_snapshot_threshold"
+    ],
+    "rows": [
+     [
+      "-1"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"transaction_timeout\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "debug_parallel_query"
+    ],
+    "rows": [
+     [
+      "off"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_column_set_expression",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "a",
+     "b"
+    ],
+    "rows": [
+     [
+      2,
+      4
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct_primary_key",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42P16",
+    "kind": "InvalidTableDefinition",
+    "message": "primary keys cannot use NULLS NOT DISTINCT indexes"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "copy_and_explain_options",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "QUERY PLAN"
+    ],
+    "rows": [
+     [
+      "Result  (cost=0.00..0.01 rows=1 width=4)"
+     ],
+     [
+      "  One-Time Filter: ($1 = 1)"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "unrecognized EXPLAIN option \"memory\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "unrecognized EXPLAIN option \"serialize\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_same_transaction",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "55P04",
+    "kind": "UnsafeNewEnumValueUsage",
+    "message": "unsafe use of new value \"b\" of enum type mood"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]

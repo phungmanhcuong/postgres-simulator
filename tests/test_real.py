@@ -1,4 +1,5 @@
-"""Every scenario is replayed on the simulator and compared with what a real PostgreSQL 16 server answered."""
+"""Every scenario is replayed on the simulator of each version and compared with what a real PostgreSQL 15, 16 and 17
+server answered."""
 import copy
 
 import pytest
@@ -11,23 +12,27 @@ FLOORS = {"base.json": 0.92, "gemini_r1.json": 0.9, "features_0_2.json": 0.9, "j
           # the held-out file of 0.1.0 was corrected for 0.2.0; the one of 0.2.0 was scored once with the engine frozen:
           # its misses are listed in docs/limits.md, not fixed
           "holdout_a.json": 0.85, "holdout_b.json": 1.0}
+# the file of what differs between the versions (0.3.0): the plan text of EXPLAIN and two system catalog queries are
+# not simulated (docs/limits.md)
+VERSION_FLOORS = {("15", "versions_0_3.json"): 0.95, ("16", "versions_0_3.json"): 0.9, ("17", "versions_0_3.json"): 0.9}
 
 
-@pytest.mark.parametrize("name", scenario_files())
-def test_scenarios_agree_with_the_real_server(name):
-    real = load("real", name)
+@pytest.mark.parametrize("version,name", scenario_files())
+def test_scenarios_agree_with_the_real_server(version, name):
+    real = load(f"real@{version}", name)
     scenarios = {s["name"]: s for s in load("scenarios", name)}
-    rows = [sqllab.compare(scenarios[r["name"]], r, replay(scenarios[r["name"]])) for r in real]
+    rows = [sqllab.compare(scenarios[r["name"]], r, replay(scenarios[r["name"]], version)) for r in real]
     failing = [r["name"] for r in rows if not r["agrees"]]
     share = 1 - len(failing) / len(rows)
-    assert share >= FLOORS.get(name, 0.0), f"{len(failing)} of {len(rows)} scenarios differ from the real server: {failing[:8]}"
+    floor = VERSION_FLOORS.get((version, name), FLOORS.get(name, 0.0))
+    assert share >= floor, f"PostgreSQL {version}: {len(failing)} of {len(rows)} scenarios differ from the real server: {failing[:8]}"
     steps = [s for r in rows for s in r["steps"]]
     assert sum(s["outcome"] for s in steps) / len(steps) >= (0.78 if name.startswith("holdout") else 0.9)
 
 
 def test_the_comparison_can_fail():
     """A recording with one changed value, row count or error code is reported as a difference."""
-    real = load("real", "base.json")
+    real = load("real@16", "base.json")
     scenarios = {s["name"]: s for s in load("scenarios", "base.json")}
     total = caught = 0
     for r in real:

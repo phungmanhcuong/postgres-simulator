@@ -1,0 +1,1853 @@
+[
+ {
+  "name": "select_basics",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "email",
+     "name",
+     "age",
+     "active",
+     "balance"
+    ],
+    "rows": [
+     [
+      1,
+      "a@x.io",
+      "Ann",
+      31,
+      true,
+      {
+       "$dec": "10.50"
+      }
+     ],
+     [
+      2,
+      "b@x.io",
+      "Bob",
+      25,
+      true,
+      {
+       "$dec": "0.00"
+      }
+     ],
+     [
+      3,
+      "c@x.io",
+      "Cy",
+      null,
+      true,
+      {
+       "$dec": "99.99"
+      }
+     ],
+     [
+      4,
+      "d@x.io",
+      null,
+      40,
+      true,
+      {
+       "$dec": "5.00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count",
+     "sum",
+     "avg",
+     "min",
+     "max"
+    ],
+    "rows": [
+     [
+      4,
+      96,
+      {
+       "$dec": "32.0000000000000000"
+      },
+      {
+       "$dec": "0.00"
+      },
+      {
+       "$dec": "99.99"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "name"
+    ],
+    "rows": [
+     [
+      "Ann"
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "d@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "d@x.io"
+     ],
+     [
+      "a@x.io"
+     ],
+     [
+      "b@x.io"
+     ],
+     [
+      "c@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "b@x.io"
+     ],
+     [
+      "a@x.io"
+     ],
+     [
+      "d@x.io"
+     ],
+     [
+      "c@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "b@x.io"
+     ],
+     [
+      "c@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "active"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "created"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-01-01T00:00:00"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "parameters",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "a@x.io"
+     ],
+     [
+      "d@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "b@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "name",
+     "age"
+    ],
+    "rows": [
+     [
+      "Eve",
+      22
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "n",
+     "s"
+    ],
+    "rows": [
+     [
+      42,
+      "ax"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "a@x.io"
+     ],
+     [
+      "c@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "email"
+    ],
+    "rows": []
+   }
+  ]
+ },
+ {
+  "name": "returning_and_serial",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      5
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name",
+     "active",
+     "balance"
+    ],
+    "rows": [
+     [
+      6,
+      "N",
+      true,
+      {
+       "$dec": "0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "age"
+    ],
+    "rows": [
+     [
+      1,
+      32
+     ],
+     [
+      2,
+      26
+     ],
+     [
+      4,
+      41
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "n1@x.io"
+     ],
+     [
+      "n2@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      7
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0
+   },
+   {
+    "ok": true,
+    "rowcount": 0
+   }
+  ]
+ },
+ {
+  "name": "constraints",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"users_email_key\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23502",
+    "kind": "NotNullViolation",
+    "message": "null value in column \"email\" of relation \"users\" violates not-null constraint"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"users\" violates check constraint \"users_age_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22001",
+    "kind": "StringDataRightTruncation",
+    "message": "value too long for type character varying(50)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23503",
+    "kind": "ForeignKeyViolation",
+    "message": "insert or update on table \"orders\" violates foreign key constraint \"orders_user_id_fkey\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23503",
+    "kind": "ForeignKeyViolation",
+    "message": "update or delete on table \"users\" violates foreign key constraint \"orders_user_id_fkey\" on table \"orders\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"users_pkey\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      4
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "transactions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      4
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      5
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"users_email_key\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42703",
+    "kind": "UndefinedColumn",
+    "message": "column \"nope\" does not exist"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      3
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "upsert",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 0
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "name"
+    ],
+    "rows": [
+     [
+      "Ann"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name"
+    ],
+    "rows": [
+     [
+      1,
+      "Again"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "email",
+     "name",
+     "age"
+    ],
+    "rows": [
+     [
+      "a@x.io",
+      "Again",
+      32
+     ],
+     [
+      "new@x.io",
+      "New",
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "joins_and_groups",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "name",
+     "total"
+    ],
+    "rows": [
+     [
+      "Ann",
+      {
+       "$dec": "20.00"
+      }
+     ],
+     [
+      "Ann",
+      {
+       "$dec": "5.25"
+      }
+     ],
+     [
+      "Bob",
+      {
+       "$dec": "100.00"
+      }
+     ],
+     [
+      "Cy",
+      {
+       "$dec": "7.50"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "email",
+     "n",
+     "total"
+    ],
+    "rows": [
+     [
+      "a@x.io",
+      2,
+      {
+       "$dec": "25.25"
+      }
+     ],
+     [
+      "b@x.io",
+      1,
+      {
+       "$dec": "100.00"
+      }
+     ],
+     [
+      "c@x.io",
+      1,
+      {
+       "$dec": "7.50"
+      }
+     ],
+     [
+      "d@x.io",
+      0,
+      {
+       "$dec": "0"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "user_id",
+     "sum"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "25.25"
+      }
+     ],
+     [
+      2,
+      {
+       "$dec": "100.00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "b@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "d@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "name",
+     "t"
+    ],
+    "rows": [
+     [
+      "Bob",
+      {
+       "$dec": "100.00"
+      }
+     ],
+     [
+      "Ann",
+      {
+       "$dec": "25.25"
+      }
+     ],
+     [
+      "Cy",
+      {
+       "$dec": "7.50"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "name",
+     "total",
+     "rn"
+    ],
+    "rows": [
+     [
+      "Ann",
+      {
+       "$dec": "20.00"
+      },
+      1
+     ],
+     [
+      "Ann",
+      {
+       "$dec": "5.25"
+      },
+      2
+     ],
+     [
+      "Bob",
+      {
+       "$dec": "100.00"
+      },
+      1
+     ],
+     [
+      "Cy",
+      {
+       "$dec": "7.50"
+      },
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "n"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "types_and_casts",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "i",
+     "intdiv",
+     "dec",
+     "m",
+     "p",
+     "f"
+    ],
+    "rows": [
+     [
+      2,
+      3,
+      {
+       "$dec": "3.5000000000000000"
+      },
+      1,
+      {
+       "$float": 1024.0
+      },
+      {
+       "$float": 1.5
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "i",
+     "t",
+     "b",
+     "d",
+     "n"
+    ],
+    "rows": [
+     [
+      42,
+      "42",
+      true,
+      {
+       "$date": "2024-02-29"
+      },
+      {
+       "$dec": "1.50"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type integer: \"abc\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22012",
+    "kind": "DivisionByZero",
+    "message": "division by zero"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "a",
+     "b",
+     "c",
+     "d",
+     "e"
+    ],
+    "rows": [
+     [
+      null,
+      false,
+      null,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "a",
+     "b",
+     "c",
+     "d",
+     "e",
+     "f",
+     "g"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "3"
+      },
+      {
+       "$dec": "4"
+      },
+      {
+       "$dec": "1.01"
+      },
+      {
+       "$dec": "-1"
+      },
+      {
+       "$dec": "2"
+      },
+      {
+       "$dec": "-2"
+      },
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "dbl",
+     "third"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "21.00"
+      },
+      {
+       "$dec": "3.5000000000000000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "15.5000000000000000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "exact",
+     "approx"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "0.3"
+      },
+      {
+       "$float": 0.3
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "strings",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "u",
+     "l",
+     "n",
+     "c",
+     "d",
+     "s"
+    ],
+    "rows": [
+     [
+      "ABC",
+      "abc",
+      5,
+      null,
+      "ab",
+      "ell"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "t",
+     "r",
+     "p",
+     "l",
+     "r2",
+     "z"
+    ],
+    "rows": [
+     [
+      "x",
+      "bbb",
+      3,
+      "he",
+      "lo",
+      "007"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "email"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "a@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "name"
+    ],
+    "rows": [
+     [
+      "Ann"
+     ],
+     [
+      "Bob"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "string_agg"
+    ],
+    "rows": [
+     [
+      "Ann,Bob,Cy"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "p",
+     "i",
+     "r"
+    ],
+    "rows": [
+     [
+      "b",
+      "Hello World",
+      "cba"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "cmp",
+     "pad",
+     "c",
+     "n"
+    ],
+    "rows": [
+     [
+      true,
+      false,
+      "x",
+      null
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "dates",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "placed",
+     "next",
+     "y",
+     "dow"
+    ],
+    "rows": [
+     [
+      {
+       "$date": "2024-03-01"
+      },
+      {
+       "$date": "2024-03-02"
+      },
+      {
+       "$dec": "2024"
+      },
+      {
+       "$dec": "5"
+      }
+     ],
+     [
+      {
+       "$date": "2024-03-05"
+      },
+      {
+       "$date": "2024-03-06"
+      },
+      {
+       "$dec": "2024"
+      },
+      {
+       "$dec": "2"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "m",
+     "count"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-03-01T00:00:00+00:00"
+      },
+      2
+     ],
+     [
+      {
+       "$ts": "2024-04-01T00:00:00+00:00"
+      },
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "to_char"
+    ],
+    "rows": [
+     [
+      "2024-03-01"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "days"
+    ],
+    "rows": [
+     [
+      60
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "date"
+    ],
+    "rows": [
+     [
+      {
+       "$date": "2024-04-01"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "created"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-01-01T00:00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22008",
+    "kind": "DatetimeFieldOverflow",
+    "message": "date/time field value out of range: \"2024-02-30\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "age"
+    ],
+    "rows": [
+     [
+      {
+       "$interval": 4060800.0
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ddl_and_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42P07",
+    "kind": "DuplicateTable",
+    "message": "relation \"users\" already exists"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42P01",
+    "kind": "UndefinedTable",
+    "message": "relation \"missing\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42703",
+    "kind": "UndefinedColumn",
+    "message": "column \"nope\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"SELEC\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42703",
+    "kind": "UndefinedColumn",
+    "message": "column \"nope\" of relation \"users\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "nick"
+    ],
+    "rows": [
+     [
+      "none"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "42703",
+    "kind": "UndefinedColumn",
+    "message": "column \"nick\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "42P01",
+    "kind": "UndefinedTable",
+    "message": "table \"missing\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "cannot truncate a table referenced in a foreign key constraint"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "a",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      "d"
+     ],
+     [
+      2,
+      "d"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "42P01",
+    "kind": "UndefinedTable",
+    "message": "relation \"t2\" does not exist"
+   }
+  ]
+ },
+ {
+  "name": "case_and_null_logic",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "name",
+     "band"
+    ],
+    "rows": [
+     [
+      "Ann",
+      "senior"
+     ],
+     [
+      "Bob",
+      "junior"
+     ],
+     [
+      "Cy",
+      "unknown"
+     ],
+     [
+      null,
+      "senior"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "all_rows",
+     "with_age",
+     "d"
+    ],
+    "rows": [
+     [
+      4,
+      3,
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "email"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "b@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "email"
+    ],
+    "rows": [
+     [
+      "a@x.io"
+     ],
+     [
+      "b@x.io"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "s",
+     "b"
+    ],
+    "rows": [
+     [
+      71,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "g",
+     "l"
+    ],
+    "rows": [
+     [
+      3,
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "avg"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "email",
+     "age"
+    ],
+    "rows": [
+     [
+      "c@x.io",
+      null
+     ],
+     [
+      "b@x.io",
+      25
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ddl_is_transactional",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42P01",
+    "kind": "UndefinedTable",
+    "message": "relation \"t\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"t_pkey\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "a"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      0
+     ]
+    ]
+   }
+  ]
+ }
+]

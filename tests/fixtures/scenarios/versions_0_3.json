@@ -1,0 +1,659 @@
+[
+ {
+  "name": "subquery_alias_optional",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT * FROM (SELECT 1 AS x)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x FROM (SELECT 2 AS x) WHERE x > 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM (VALUES (1),(2))"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sqljson_constructors",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT JSON_OBJECT('a': 1, 'b': 'x')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_ARRAY(1, 'two', NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_ARRAY(1, NULL NULL ON NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT('a': NULL ABSENT ON NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECTAGG(k: v) FROM (VALUES ('a',1),('b',2)) t(k,v)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_ARRAYAGG(v ORDER BY v DESC) FROM (VALUES (1),(3),(2)) t(v)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "is_json_predicate",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT '{\"a\":1}' IS JSON"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]' IS JSON OBJECT"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 'abc' IS JSON"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{\"a\":1,\"a\":2}' IS JSON OBJECT WITH UNIQUE KEYS"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '5' IS JSON SCALAR"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT NULL IS JSON"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sqljson_query_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\":42}'::jsonb, '$.a')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\":42}'::jsonb, '$.a' RETURNING int) + 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_QUERY('{\"a\":[1,2]}'::jsonb, '$.a')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_EXISTS('{\"a\":1}'::jsonb, '$.b')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\":\"x\"}'::jsonb, '$.a' RETURNING int DEFAULT -1 ON ERROR)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT * FROM JSON_TABLE('[{\"id\":1,\"n\":\"a\"},{\"id\":2}]'::jsonb, '$[*]' COLUMNS (id int PATH '$.id', n text PATH '$.n')) AS jt ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_SCALAR(1.5), JSON_SERIALIZE('{\"a\":1}'::json)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON('{\"a\":1}')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_and_by_source",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE s (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,'a'),(2,'b')"
+   },
+   {
+    "sql": "INSERT INTO s VALUES (2,'B'),(3,'C')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET v = s.v WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v) RETURNING merge_action(), t.id, t.v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "MERGE INTO t USING s ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "MERGE INTO t USING s ON t.id = s.id WHEN NOT MATCHED BY TARGET THEN INSERT VALUES (s.id, s.v)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET v = s.v WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_into_view",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t2 (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "INSERT INTO t2 VALUES (1,'a')"
+   },
+   {
+    "sql": "CREATE VIEW tv AS SELECT id, v FROM t2"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO tv USING (VALUES (1,'z')) s(id,v) ON tv.id = s.id WHEN MATCHED THEN UPDATE SET v = s.v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM t2 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "any_value_aggregate",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT g, any_value(v) IS NOT NULL FROM (VALUES ('a',1),('a',1),('b',2)) t(g,v) GROUP BY g ORDER BY g"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT any_value(v) FROM (VALUES (NULL::int),(5)) t(v)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_literal_forms",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT 0x1F, 0o17, 0b101"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 1_000_000 + 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 1_000"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '0x10'::int"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 3.14_15::numeric"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 0x"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "input_validation_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT pg_input_is_valid('42', 'integer'), pg_input_is_valid('x', 'integer')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT message, sql_error_code FROM pg_input_error_info('x', 'integer')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "new_math_and_string_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT erf(0), erfc(0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT random(1, 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT random(5, 5)::text"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT to_bin(42), to_oct(42)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT array_length(array_shuffle(ARRAY[1,2,3]), 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT array_length(array_sample(ARRAY[1,2,3], 2), 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT random_normal(0, 0)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "uuid_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT uuid_extract_version('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT uuid_extract_timestamp('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT gen_random_uuid() IS NOT NULL"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "datetime_input_changes",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT '+infinity'::date"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '+infinity'::timestamp"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 'infinity'::interval"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '-infinity'::interval"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '2023 year 5 month 1 day'::date"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '1 day ago 2 hours'::interval"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '1 day 2 hours ago'::interval"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 'epoch 12:00:00'::timestamp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "datetime_functions_tz",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT date_add('2024-03-30 12:00:00+00'::timestamptz, '1 day'::interval, 'UTC')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT date_subtract('2024-03-31 12:00:00+00'::timestamptz, '1 day'::interval, 'UTC')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM generate_series('2024-01-01 00:00+00'::timestamptz, '2024-01-03 00:00+00'::timestamptz, '1 day'::interval, 'UTC')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT to_timestamp('2024-06-01 12:00:00 +02', 'YYYY-MM-DD HH24:MI:SS TZH') = '2024-06-01 10:00:00+00'::timestamptz"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT to_timestamp('2024-06-01 12:00:00 +02:00', 'YYYY-MM-DD HH24:MI:SS OF')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "session_and_size_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT pg_size_bytes('100 B')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT pg_size_bytes('1 kB')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT SYSTEM_USER IS NULL"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT unicode_version() IS NOT NULL"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "removed_and_renamed_settings",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SHOW lc_collate"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW force_parallel_mode"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW old_snapshot_threshold"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW debug_parallel_query"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM information_schema.columns WHERE table_name = 'element_types' AND column_name = 'domain_default'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM pg_attribute WHERE attname IN ('datlocale','daticulocale') AND attrelid = 'pg_database'::regclass"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_column_set_expression",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE g (a INT, b INT GENERATED ALWAYS AS (a * 2) STORED)"
+   },
+   {
+    "sql": "INSERT INTO g (a) VALUES (2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE g ALTER COLUMN b SET EXPRESSION AS (a * 3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT a, b FROM g"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct_primary_key",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE n (id INT NOT NULL)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX n_uq ON n (id) NULLS NOT DISTINCT"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE n ADD PRIMARY KEY USING INDEX n_uq"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "copy_and_explain_options",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "EXPLAIN (GENERIC_PLAN) SELECT 1 WHERE $1 = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "EXPLAIN (MEMORY, COSTS OFF) SELECT 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "EXPLAIN (SERIALIZE, COSTS OFF) SELECT 1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_same_transaction",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TYPE mood AS ENUM ('a')"
+   },
+   {
+    "sql": "ALTER TYPE mood ADD VALUE 'b'"
+   },
+   {
+    "sql": "SELECT 'b'::mood"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

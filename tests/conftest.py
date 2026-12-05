@@ -13,13 +13,17 @@ import postgres_simulator  # noqa: E402
 FIX = HERE / "fixtures"
 
 
+VERSIONS = ("15", "16", "17")
+
+
 def scenario_files() -> list:
-    return sorted(p.name for p in (FIX / "real").glob("*.json"))
+    """(version, file) for every recording: each file was run on a real PostgreSQL 15, 16 and 17."""
+    return [(v, p.name) for v in VERSIONS for p in sorted((FIX / f"real@{v}").glob("*.json"))]
 
 
-def replay(scenario: dict) -> dict:
-    """Run one scenario on a fresh simulated connection and return its recording."""
-    conn = postgres_simulator.connect()
+def replay(scenario: dict, version: str = "17") -> dict:
+    """Run one scenario on a fresh simulated connection of that version and return its recording."""
+    conn = postgres_simulator.connect(version=version)
     try:
         return json.loads(json.dumps(sqllab.run(scenario, conn)))
     finally:

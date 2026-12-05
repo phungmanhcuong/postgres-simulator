@@ -1,0 +1,3747 @@
+[
+ {
+  "name": "round_numeric_vs_double_and_two_arg_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "rn",
+     "rd",
+     "same"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "3"
+      },
+      {
+       "$float": 2.0
+      },
+      false
+     ],
+     [
+      2,
+      {
+       "$dec": "4"
+      },
+      {
+       "$float": 4.0
+      },
+      true
+     ],
+     [
+      3,
+      {
+       "$dec": "-3"
+      },
+      {
+       "$float": -2.0
+      },
+      false
+     ],
+     [
+      4,
+      {
+       "$dec": "-4"
+      },
+      {
+       "$float": -4.0
+      },
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "rn1"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "2.5"
+      }
+     ],
+     [
+      3,
+      {
+       "$dec": "-2.5"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function round(double precision, integer) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "cast_precedence_smallint_overflow_and_neg_div",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "smallint out of range"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "q_pos",
+     "r_pos",
+     "q_neg",
+     "r_neg"
+    ],
+    "rows": [
+     [
+      2,
+      -3,
+      -1,
+      3,
+      -1
+     ],
+     [
+      3,
+      3,
+      1,
+      -3,
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "widened_div"
+    ],
+    "rows": [
+     [
+      32768
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "smallint out of range"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "smallint out of range"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_scale_preservation_overflow_and_avg_type",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "numeric field overflow"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "bounded",
+     "added",
+     "prod"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "999.99"
+      },
+      {
+       "$dec": "1.2000"
+      },
+      {
+       "$dec": "2.400"
+      }
+     ],
+     [
+      2,
+      {
+       "$dec": "-999.99"
+      },
+      {
+       "$dec": "2.5000"
+      },
+      {
+       "$dec": "5.0000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sum_b",
+     "sum_f",
+     "avg_qty"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "0.00"
+      },
+      {
+       "$dec": "3.700"
+      },
+      {
+       "$dec": "1.5000000000000000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "float_nan_infinity_equality_grouping_and_order",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "val",
+     "eq_nan",
+     "gt_inf"
+    ],
+    "rows": [
+     [
+      3,
+      {
+       "$float": "-inf"
+      },
+      false,
+      false
+     ],
+     [
+      4,
+      {
+       "$float": 0.0
+      },
+      false,
+      false
+     ],
+     [
+      2,
+      {
+       "$float": "inf"
+      },
+      false,
+      false
+     ],
+     [
+      1,
+      {
+       "$float": "nan"
+      },
+      true,
+      true
+     ],
+     [
+      5,
+      {
+       "$float": "nan"
+      },
+      true,
+      true
+     ],
+     [
+      6,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "val",
+     "cnt"
+    ],
+    "rows": [
+     [
+      {
+       "$float": "-inf"
+      },
+      1
+     ],
+     [
+      {
+       "$float": 0.0
+      },
+      1
+     ],
+     [
+      {
+       "$float": "inf"
+      },
+      1
+     ],
+     [
+      {
+       "$float": "nan"
+      },
+      2
+     ],
+     [
+      null,
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "mn",
+     "mx",
+     "dcnt"
+    ],
+    "rows": [
+     [
+      {
+       "$float": "-inf"
+      },
+      {
+       "$float": "nan"
+      },
+      4
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22012",
+    "kind": "DivisionByZero",
+    "message": "division by zero"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "varchar_utf8_trailing_spaces_and_cast_truncation",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22001",
+    "kind": "StringDataRightTruncation",
+    "message": "value too long for type character varying(4)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22001",
+    "kind": "StringDataRightTruncation",
+    "message": "value too long for type character varying(3)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "code",
+     "clen",
+     "eq_plain",
+     "cast_trunc",
+     "tchars",
+     "tbytes"
+    ],
+    "rows": [
+     [
+      1,
+      "ab  ",
+      4,
+      false,
+      "abcd",
+      3,
+      9
+     ],
+     [
+      2,
+      "ab",
+      2,
+      true,
+      "abcd",
+      3,
+      6
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "boolean_strict_typing_literals_and_aggregates",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42804",
+    "kind": "DatatypeMismatch",
+    "message": "column \"ok\" is of type boolean but expression is of type integer"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "operator does not exist: boolean = integer"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "grp",
+     "all_ok",
+     "any_ok",
+     "true_cnt"
+    ],
+    "rows": [
+     [
+      1,
+      true,
+      true,
+      2
+     ],
+     [
+      2,
+      false,
+      false,
+      0
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "gt_b",
+     "empty_and",
+     "empty_or"
+    ],
+    "rows": [
+     [
+      true,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "date_timestamp_arithmetic_leap_and_iso_dow",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22008",
+    "kind": "DatetimeFieldOverflow",
+    "message": "date/time field value out of range: \"1900-02-29\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "next_day",
+     "diff_days",
+     "eq_ts",
+     "lt_ts",
+     "dow",
+     "isodow",
+     "wk_start"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$date": "2024-03-01"
+      },
+      1,
+      true,
+      false,
+      {
+       "$dec": "4"
+      },
+      {
+       "$dec": "4"
+      },
+      {
+       "$ts": "2024-02-26T00:00:00"
+      }
+     ],
+     [
+      2,
+      {
+       "$date": "2024-03-04"
+      },
+      4,
+      false,
+      true,
+      {
+       "$dec": "0"
+      },
+      {
+       "$dec": "7"
+      },
+      {
+       "$ts": "2024-02-26T00:00:00"
+      }
+     ],
+     [
+      3,
+      {
+       "$date": "2000-03-01"
+      },
+      -8765,
+      false,
+      true,
+      {
+       "$dec": "2"
+      },
+      {
+       "$dec": "2"
+      },
+      {
+       "$ts": "2000-02-28T00:00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "substring_nonpositive_start_and_concat_nulls",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "sub0",
+     "sub_neg",
+     "lneg",
+     "rneg",
+     "pipe_cat",
+     "fn_cat",
+     "ws_cat"
+    ],
+    "rows": [
+     [
+      1,
+      "ab",
+      "ab",
+      "abcd",
+      "",
+      null,
+      "abcdef1",
+      "abcdef,,z"
+     ],
+     [
+      2,
+      "",
+      "",
+      "",
+      "",
+      "xy",
+      "xy2",
+      ",xy,,z"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22011",
+    "kind": "SubstringError",
+    "message": "negative substring length not allowed"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "like_case_sensitivity_backslash_and_escape_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "w"
+    ],
+    "rows": [
+     [
+      2,
+      "alpha"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "w"
+    ],
+    "rows": [
+     [
+      1,
+      "Alpha"
+     ],
+     [
+      2,
+      "alpha"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "w"
+    ],
+    "rows": [
+     [
+      3,
+      "a_b"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "id",
+     "w"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "w"
+    ],
+    "rows": [
+     [
+      5,
+      "a\\b"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "w"
+    ],
+    "rows": [
+     [
+      5,
+      "a\\b"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22025",
+    "kind": "InvalidEscapeSequence",
+    "message": "LIKE pattern must not end with escape character"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "row_constructor_partial_null_and_comparisons",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "r_is_null",
+     "r_not_null",
+     "not_r_null",
+     "lt_2_0",
+     "lt_1_0",
+     "dist_1n",
+     "eq_1n"
+    ],
+    "rows": [
+     [
+      1,
+      false,
+      false,
+      true,
+      true,
+      null,
+      false,
+      null
+     ],
+     [
+      2,
+      true,
+      false,
+      false,
+      null,
+      null,
+      true,
+      null
+     ],
+     [
+      3,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      null
+     ],
+     [
+      4,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "simple_case_null_greatest_and_branch_types",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "simple_c",
+     "searched_c",
+     "gr_lit",
+     "gr_cols",
+     "le_cols",
+     "coerced_int"
+    ],
+    "rows": [
+     [
+      1,
+      "miss",
+      "hit",
+      10,
+      10,
+      10,
+      10
+     ],
+     [
+      2,
+      "miss",
+      "miss",
+      5,
+      5,
+      5,
+      20
+     ],
+     [
+      3,
+      "miss",
+      "hit",
+      3,
+      null,
+      null,
+      20
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42804",
+    "kind": "DatatypeMismatch",
+    "message": "CASE types text and integer cannot be matched"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "short_circuit_coalesce_exists_and_scalar_subquery",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "res"
+    ],
+    "rows": [
+     [
+      1,
+      5
+     ],
+     [
+      2,
+      5
+     ],
+     [
+      3,
+      9
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hit"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22012",
+    "kind": "DivisionByZero",
+    "message": "division by zero"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "empty_sub"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "21000",
+    "kind": "CardinalityViolation",
+    "message": "more than one row returned by a subquery used as an expression"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_not_distinct_and_composite_fk_match",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "a",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      999,
+      null
+     ],
+     [
+      2,
+      999,
+      null
+     ],
+     [
+      3,
+      1,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23503",
+    "kind": "ForeignKeyViolation",
+    "message": "insert or update on table \"c_strict\" violates foreign key constraint \"c_strict_a_b_fkey\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"c_strict_a_b_key\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "a",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      null,
+      null
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "default_null_ordering_asc_desc_and_window",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "val"
+    ],
+    "rows": [
+     [
+      3,
+      10
+     ],
+     [
+      1,
+      20
+     ],
+     [
+      4,
+      30
+     ],
+     [
+      2,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "val"
+    ],
+    "rows": [
+     [
+      2,
+      null
+     ],
+     [
+      4,
+      30
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "val"
+    ],
+    "rows": [
+     [
+      2,
+      null
+     ],
+     [
+      3,
+      10
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "val",
+     "rn_asc",
+     "rn_desc"
+    ],
+    "rows": [
+     [
+      1,
+      20,
+      2,
+      3
+     ],
+     [
+      2,
+      null,
+      4,
+      1
+     ],
+     [
+      3,
+      10,
+      1,
+      4
+     ],
+     [
+      4,
+      30,
+      3,
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "check_constraint_null_pass_and_is_unknown",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"rules\" violates check constraint \"rules_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"rules\" violates check constraint \"rules_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"rules\" violates check constraint \"rules_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "a_unk",
+     "a_nf",
+     "b_nt"
+    ],
+    "rows": [
+     [
+      1,
+      true,
+      true,
+      true
+     ],
+     [
+      2,
+      true,
+      true,
+      true
+     ],
+     [
+      3,
+      false,
+      true,
+      true
+     ],
+     [
+      4,
+      false,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "empty_table_scalar_vs_grouped_vs_empty_grouping_set",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "c",
+     "s",
+     "a",
+     "mn"
+    ],
+    "rows": [
+     [
+      0,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "grp",
+     "c"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "c"
+    ],
+    "rows": [
+     [
+      0
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "c"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "c",
+     "s"
+    ],
+    "rows": [
+     [
+      0,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "group_by_pk_functional_dependency_vs_unique",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "label",
+     "cnt",
+     "tot"
+    ],
+    "rows": [
+     [
+      1,
+      "alpha",
+      2,
+      20
+     ],
+     [
+      2,
+      "beta",
+      0,
+      0
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42803",
+    "kind": "GroupingError",
+    "message": "column \"uq_only.label\" must appear in the GROUP BY clause or be used in an aggregate function"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "distinct_on_left_join_nulls_and_order_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "grp",
+     "d_id",
+     "val"
+    ],
+    "rows": [
+     [
+      "A",
+      1,
+      80
+     ],
+     [
+      "B",
+      4,
+      null
+     ],
+     [
+      null,
+      3,
+      70
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42P10",
+    "kind": "InvalidColumnReference",
+    "message": "SELECT DISTINCT ON expressions must match initial ORDER BY expressions"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "aggregate_filter_ordered_string_agg_left_join",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "tags",
+     "d_cnt",
+     "act_cnt"
+    ],
+    "rows": [
+     [
+      1,
+      "b|a",
+      2,
+      3
+     ],
+     [
+      2,
+      "|",
+      1,
+      2
+     ],
+     [
+      3,
+      null,
+      0,
+      0
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "window_default_range_rows_groups_exclude_ties",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "id",
+     "grp",
+     "v",
+     "def_range",
+     "grp_win",
+     "ex_cur",
+     "ex_ties"
+    ],
+    "rows": [
+     [
+      1,
+      1,
+      10,
+      30,
+      30,
+      20,
+      10
+     ],
+     [
+      2,
+      1,
+      20,
+      30,
+      30,
+      10,
+      20
+     ],
+     [
+      3,
+      2,
+      30,
+      100,
+      100,
+      70,
+      60
+     ],
+     [
+      4,
+      2,
+      40,
+      100,
+      100,
+      60,
+      70
+     ],
+     [
+      5,
+      3,
+      50,
+      150,
+      120,
+      100,
+      150
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "id",
+     "def_last",
+     "full_last",
+     "rows_3"
+    ],
+    "rows": [
+     [
+      1,
+      10,
+      50,
+      30
+     ],
+     [
+      2,
+      20,
+      50,
+      60
+     ],
+     [
+      3,
+      30,
+      50,
+      90
+     ],
+     [
+      4,
+      40,
+      50,
+      120
+     ],
+     [
+      5,
+      50,
+      50,
+      90
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "window_over_group_by_having_and_filter_clause",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "dept",
+     "tot",
+     "run_tot",
+     "rnk"
+    ],
+    "rows": [
+     [
+      "A",
+      25,
+      {
+       "$dec": "25"
+      },
+      2
+     ],
+     [
+      "B",
+      30,
+      {
+       "$dec": "55"
+      },
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "id",
+     "dept",
+     "filt_run"
+    ],
+    "rows": [
+     [
+      1,
+      "A",
+      null
+     ],
+     [
+      2,
+      "A",
+      20
+     ],
+     [
+      3,
+      "B",
+      15
+     ],
+     [
+      4,
+      "B",
+      30
+     ],
+     [
+      5,
+      "C",
+      null
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42P20",
+    "kind": "WindowingError",
+    "message": "window functions are not allowed in HAVING"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "rollup_cube_grouping_bitmask_with_real_nulls",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 7,
+    "columns": [
+     "region",
+     "cat",
+     "gmask",
+     "gr",
+     "tot"
+    ],
+    "rows": [
+     [
+      "E",
+      "X",
+      0,
+      0,
+      10
+     ],
+     [
+      "E",
+      null,
+      0,
+      0,
+      20
+     ],
+     [
+      null,
+      "X",
+      0,
+      0,
+      30
+     ],
+     [
+      null,
+      null,
+      0,
+      0,
+      40
+     ],
+     [
+      "E",
+      null,
+      1,
+      0,
+      30
+     ],
+     [
+      null,
+      null,
+      1,
+      0,
+      70
+     ],
+     [
+      null,
+      null,
+      3,
+      1,
+      100
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 9,
+    "columns": [
+     "region",
+     "cat",
+     "gmask",
+     "tot"
+    ],
+    "rows": [
+     [
+      "E",
+      "X",
+      0,
+      10
+     ],
+     [
+      "E",
+      null,
+      0,
+      20
+     ],
+     [
+      null,
+      "X",
+      0,
+      30
+     ],
+     [
+      null,
+      null,
+      0,
+      40
+     ],
+     [
+      "E",
+      null,
+      1,
+      30
+     ],
+     [
+      null,
+      null,
+      1,
+      70
+     ],
+     [
+      null,
+      "X",
+      2,
+      40
+     ],
+     [
+      null,
+      null,
+      2,
+      60
+     ],
+     [
+      null,
+      null,
+      3,
+      100
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "lateral_left_vs_cross_join_top_n_per_group",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "name",
+     "s_id",
+     "pts"
+    ],
+    "rows": [
+     [
+      1,
+      "Red",
+      11,
+      90
+     ],
+     [
+      1,
+      "Red",
+      12,
+      70
+     ],
+     [
+      2,
+      "Blue",
+      13,
+      40
+     ],
+     [
+      3,
+      "Empty",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "name",
+     "top_sum"
+    ],
+    "rows": [
+     [
+      1,
+      "Red",
+      160
+     ],
+     [
+      2,
+      "Blue",
+      40
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "full_outer_join_using_coalesce_vs_on_aggregates",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "k",
+     "v",
+     "w"
+    ],
+    "rows": [
+     [
+      1,
+      10,
+      null
+     ],
+     [
+      2,
+      20,
+      200
+     ],
+     [
+      3,
+      null,
+      300
+     ],
+     [
+      null,
+      30,
+      null
+     ],
+     [
+      null,
+      null,
+      400
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "rows_all",
+     "k_nonnull",
+     "tot"
+    ],
+    "rows": [
+     [
+      5,
+      3,
+      960
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "ak",
+     "bk",
+     "v",
+     "w"
+    ],
+    "rows": [
+     [
+      1,
+      null,
+      10,
+      null
+     ],
+     [
+      2,
+      2,
+      20,
+      200
+     ],
+     [
+      null,
+      3,
+      null,
+      300
+     ],
+     [
+      null,
+      null,
+      30,
+      null
+     ],
+     [
+      null,
+      null,
+      null,
+      400
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "writable_cte_mvcc_snapshot_and_unreferenced_dml",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "old_bal",
+     "new_bal"
+    ],
+    "rows": [
+     [
+      1,
+      100,
+      150
+     ],
+     [
+      2,
+      200,
+      250
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "pre_cnt",
+     "pre_sum"
+    ],
+    "rows": [
+     [
+      3,
+      700
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "bal"
+    ],
+    "rows": [
+     [
+      1,
+      150
+     ],
+     [
+      2,
+      250
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "recursive_cte_cycle_union_vs_bounded_paths",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "n"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      4
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "n",
+     "depth",
+     "p"
+    ],
+    "rows": [
+     [
+      1,
+      0,
+      "1"
+     ],
+     [
+      2,
+      1,
+      "1->2"
+     ],
+     [
+      3,
+      2,
+      "1->2->3"
+     ],
+     [
+      4,
+      2,
+      "1->2->4"
+     ],
+     [
+      1,
+      3,
+      "1->2->3->1"
+     ],
+     [
+      4,
+      3,
+      "1->2->3->4"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "set_op_precedence_and_bag_except_intersect_all",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "x"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "x"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "x"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "set_op_branch_limit_alias_and_type_mismatch",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "k",
+     "v"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "30"
+      }
+     ],
+     [
+      3,
+      {
+       "$dec": "20"
+      }
+     ],
+     [
+      11,
+      {
+       "$dec": "5.25"
+      }
+     ],
+     [
+      12,
+      {
+       "$dec": "15.75"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "invalid UNION/INTERSECT/EXCEPT ORDER BY clause"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42804",
+    "kind": "DatatypeMismatch",
+    "message": "UNION types integer and text cannot be matched"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "orderby_groupby_having_alias_shadowing",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "a",
+     "raw_a",
+     "cnt"
+    ],
+    "rows": [
+     [
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      1,
+      1
+     ],
+     [
+      1,
+      2,
+      1
+     ],
+     [
+      1,
+      3,
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "a",
+     "orig"
+    ],
+    "rows": [
+     [
+      -3,
+      3
+     ],
+     [
+      -2,
+      2
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      0
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "a",
+     "orig"
+    ],
+    "rows": [
+     [
+      0,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      -2,
+      2
+     ],
+     [
+      -3,
+      3
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42703",
+    "kind": "UndefinedColumn",
+    "message": "column \"x\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42703",
+    "kind": "UndefinedColumn",
+    "message": "column \"x\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "identifier_case_folding_values_and_default_values",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "mycol",
+     "MyCol"
+    ],
+    "rows": [
+     [
+      1,
+      7,
+      99
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "mycol",
+     "MyCol"
+    ],
+    "rows": [
+     [
+      2,
+      10,
+      20
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "mycol",
+     "MyCol"
+    ],
+    "rows": [
+     [
+      2,
+      7,
+      20
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "column1",
+     "column2"
+    ],
+    "rows": [
+     [
+      1,
+      "a"
+     ],
+     [
+      2,
+      "b"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "k",
+     "mycol",
+     "MyCol"
+    ],
+    "rows": [
+     [
+      1,
+      7,
+      99
+     ],
+     [
+      2,
+      7,
+      20
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "update_column_swap_unique_bump_and_from_multimatch",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "a",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      20,
+      10
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "a",
+     "b",
+     "k"
+    ],
+    "rows": [
+     [
+      1,
+      25,
+      10,
+      1
+     ],
+     [
+      2,
+      37,
+      40,
+      2
+     ],
+     [
+      3,
+      50,
+      60,
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"t_k_key\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "k"
+    ],
+    "rows": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "delete_using_multimatch_and_cascade_rowcount",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "code"
+    ],
+    "rows": [
+     [
+      1,
+      "P1"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "p_id"
+    ],
+    "rows": [
+     [
+      13,
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "upsert_where_filter_returning_and_self_conflict",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name",
+     "ver"
+    ],
+    "rows": [
+     [
+      2,
+      "fresh",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name",
+     "ver"
+    ],
+    "rows": [
+     [
+      3,
+      "first",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "21000",
+    "kind": "CardinalityViolation",
+    "message": "ON CONFLICT DO UPDATE command cannot affect row a second time"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name",
+     "ver"
+    ],
+    "rows": [
+     [
+      1,
+      "v20",
+      20
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22012",
+    "kind": "DivisionByZero",
+    "message": "division by zero"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "name",
+     "ver"
+    ],
+    "rows": [
+     [
+      1,
+      "v10",
+      10
+     ],
+     [
+      2,
+      "fresh",
+      1
+     ],
+     [
+      3,
+      "first",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "upsert_partial_unique_index_and_predicate_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "code",
+     "active",
+     "note"
+    ],
+    "rows": [
+     [
+      "J1",
+      true,
+      "live2"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42P10",
+    "kind": "InvalidColumnReference",
+    "message": "there is no unique or exclusion constraint matching the ON CONFLICT specification"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "code",
+     "active",
+     "note"
+    ],
+    "rows": [
+     [
+      "J1",
+      false,
+      "done1"
+     ],
+     [
+      "J1",
+      false,
+      "done2"
+     ],
+     [
+      "J1",
+      true,
+      "live2"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "serial_gaps_rollback_error_and_conflict_do_nothing",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "code"
+    ],
+    "rows": [
+     [
+      1,
+      "a"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "code"
+    ],
+    "rows": [
+     [
+      2,
+      "b"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"seq_t_code_key\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "id",
+     "code"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "code"
+    ],
+    "rows": [
+     [
+      5,
+      "c"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "code"
+    ],
+    "rows": [
+     [
+      1,
+      "a"
+     ],
+     [
+      5,
+      "c"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "truncate_fk_restrict_continue_and_restart_rollback",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "cannot truncate a table referenced in a foreign key constraint"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name"
+    ],
+    "rows": [
+     [
+      3,
+      "c"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name"
+    ],
+    "rows": [
+     [
+      4,
+      "d"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "name"
+    ],
+    "rows": [
+     [
+      1,
+      "e"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "transactional_ddl_rollback_and_drop_readd_column",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "x"
+    ],
+    "rows": [
+     [
+      1,
+      10
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "23502",
+    "kind": "NotNullViolation",
+    "message": "column \"z\" of relation \"t\" contains null values"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "x"
+    ],
+    "rows": [
+     [
+      1,
+      "fresh"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "x",
+     "req"
+    ],
+    "rows": [
+     [
+      2,
+      "ok",
+      7
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "drop_column_silent_constraints_vs_fk_dependency",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "2BP01",
+    "kind": "DependentObjectsStillExist",
+    "message": "cannot drop column id of table parent because other objects depend on it"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      3
+     ],
+     [
+      2,
+      -100
+     ],
+     [
+      3,
+      -100
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "aborted_tx_refusal_syntax_precedence_and_commit_reset",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": false,
+    "code": "22012",
+    "kind": "DivisionByZero",
+    "message": "division by zero"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"WHERE\""
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "id"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "multi_error_constraint_precedence_not_null_check_unique_fk",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23502",
+    "kind": "NotNullViolation",
+    "message": "null value in column \"p_id\" of relation \"child\" violates not-null constraint"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"child\" violates check constraint \"child_val_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"child_pkey\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23503",
+    "kind": "ForeignKeyViolation",
+    "message": "insert or update on table \"child\" violates foreign key constraint \"child_p_id_fkey\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "val",
+     "p_id"
+    ],
+    "rows": [
+     [
+      1,
+      5,
+      10
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]
