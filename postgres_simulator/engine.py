@@ -534,6 +534,9 @@ class Database:
             if re.fullmatch(r"(?is)(ABORT|ROLLBACK)(\s+(WORK|TRANSACTION))?", head):
                 self.rollback()
                 return None, [], -1
+            merged = re.match(r"(?is)\s*WITH\s+(\w+)\s*(\([^)]*\))?\s+AS\s*\(\s*MERGE\b", head)
+            if merged and self.state != "failed":
+                return self._merge_in_with(head, merged)
             shown = re.fullmatch(r"(?is)SHOW\s+(\w+)", head)
             if shown:
                 if self.state == "failed":
@@ -849,17 +852,25 @@ class Database:
                 raise errors.FeatureNotSupported(f'cannot execute MERGE on relation "{name}"')
             base = self.views[name]
             base = base if isinstance(base, exp.Expression) else sqlglot.parse_one(str(base), read="postgres")
-            simple = isinstance(base, exp.Select) and not base.args.get("joins") and not base.args.get("where") and \
+            simple = isinstance(base, exp.Select) and not base.args.get("joins") and \
                 isinstance(base.args.get("from_").this if base.args.get("from_") else None, exp.Table) and \
                 all(isinstance(x, exp.Column) for x in base.selects)
             if not simple:
                 raise errors.NotSimulated("MERGE into a view that is not a plain column list of one table is not simulated")
             name = base.args["from_"].this.name
+            if base.args.get("where") is not None:          # only the rows the view shows can match
+                cond = base.args["where"].this.copy()
+                for c in cond.find_all(exp.Column):
+                    c.set("table", exp.to_identifier(alias))
+                view_filter = cond.sql(dialect="postgres")
         self._need(name)
+        view_filter = locals().get("view_filter")
         source = tree.args["using"]
         src_alias = source.alias_or_name
         src_sql = source.sql(dialect="postgres")
         on_sql = tree.args["on"].sql(dialect="postgres")
+        if view_filter:
+            on_sql = f"({on_sql}) AND ({view_filter})"
         whens = list(tree.args["whens"].expressions)
         returning = tree.args.get("returning")
         rets = list(returning.expressions) if returning is not None else []
@@ -896,7 +907,7 @@ class Database:
         self.schema[name]["rowid"] = Column(INT)
         try:
             _, joined, _ = self.execute(f'SELECT "{alias}".rowid, {cols} FROM {src_sql} LEFT JOIN "{name}" AS "{alias}" ON {on_sql}')
-            by_source = self._merge_by_source(name, alias, src_sql, on_sql, whens, extra, layout) if any(
+            by_source = self._merge_by_source(name, alias, src_sql, on_sql, whens, extra, layout, view_filter) if any(
                 w.args.get("source") for w in whens) else []
             seen = {}
             plan = []
@@ -967,7 +978,38 @@ class Database:
             return None, [], count
         return [colname(r) for r in rets], out_rows, len(out_rows)
 
-    def _merge_by_source(self, name, alias, src_sql, on_sql, whens, extra, layout) -> list:
+    def _merge_in_with(self, head: str, merged) -> tuple:
+        """WITH m AS (MERGE ... RETURNING ...) SELECT ... FROM m: the MERGE runs, then its rows stand in for m."""
+        words = versions.outside(head)
+        start = merged.end() - len("MERGE") - 1
+        while words[start] != "(":
+            start -= 1
+        depth, end = 0, None
+        for i in range(start, len(words)):
+            if words[i] == "(":
+                depth += 1
+            elif words[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = i
+                    break
+        inner = head[start + 1:end]
+        rest = head[end + 1:].lstrip()
+        if rest.startswith(","):
+            raise errors.NotSimulated("a MERGE in WITH beside other WITH queries is not simulated")
+        self.begin()
+        names, rows, _ = self.execute(inner)
+        if names is None:
+            raise errors.SyntaxError("WITH query \"" + merged.group(1) + "\" does not have a RETURNING clause")
+        listed = merged.group(2) or "(" + ", ".join(f'"{n}"' for n in names) + ")"
+        if rows:
+            values = ", ".join("(" + ", ".join(bind("%s", [v]) for v in row) + ")" for row in rows)
+            cte = f"{merged.group(1)}{listed} AS (VALUES {values})"
+        else:
+            cte = f"{merged.group(1)}{listed} AS (SELECT " + ", ".join("NULL" for _ in names) + " WHERE false)"
+        return self.execute(f"WITH {cte} {rest}")
+
+    def _merge_by_source(self, name, alias, src_sql, on_sql, whens, extra, layout, view_filter=None) -> list:
         """WHEN NOT MATCHED BY SOURCE: the target rows that no source row joins; their clauses see no source."""
         picked = [(i, w) for i, w in enumerate(whens) if w.args.get("source")]
         cols = []
@@ -975,7 +1017,8 @@ class Database:
             flag_at, start, count = layout[i]
             cols += [extra[flag_at]] + extra[start:start + count]
         _, rows, _ = self.execute(f'SELECT "{alias}".rowid{"".join(", " + c for c in cols)} FROM "{name}" AS "{alias}" '
-                                  f'WHERE NOT EXISTS (SELECT 1 FROM {src_sql} WHERE {on_sql})')
+                                  f'WHERE NOT EXISTS (SELECT 1 FROM {src_sql} WHERE {on_sql})' +
+                                  (f" AND ({view_filter})" if view_filter else ""))
         plan = []
         for row in rows:
             k = 1
@@ -2601,8 +2644,9 @@ class Database:
                     if done is not None:
                         return done
         self._check_types(tree, sources)
-        if outputs is not None and target.args.get("returning") is not None and isinstance(target, (exp.Delete, exp.Update)):
-            own = {target.this.alias_or_name, target.this.name} if isinstance(target.this, exp.Table) else set()
+        if outputs is not None and target.args.get("returning") is not None and isinstance(target, (exp.Delete, exp.Update, exp.Insert)):
+            table_node = target.this.this if isinstance(target.this, exp.Schema) else target.this
+            own = {table_node.alias_or_name, table_node.name} if isinstance(table_node, exp.Table) else set()
             for col in target.args["returning"].find_all(exp.Column):    # SQLite's RETURNING takes no table prefix
                 if col.table in own:
                     col.set("table", None)
