@@ -1,0 +1,1673 @@
+[
+ {
+  "name": "savepoint_nested_release_and_rollback",
+  "service": "postgres",
+  "expect": "RELEASE SAVEPOINT merges inner work into the outer savepoint (not committing it) and destroys the released savepoint so rolling back to it raises 3B001; rolling back the outer savepoint undoes the released inner work too.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (%s, %s)",
+    "params": [
+     1,
+     "a"
+    ]
+   },
+   {
+    "sql": "SAVEPOINT sp1"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (%s, %s)",
+    "params": [
+     2,
+     "b"
+    ]
+   },
+   {
+    "sql": "SAVEPOINT sp2"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (%s, %s)",
+    "params": [
+     3,
+     "c"
+    ]
+   },
+   {
+    "sql": "RELEASE SAVEPOINT sp2"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "RELEASE SAVEPOINT sp1"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "savepoint_rollback_twice",
+  "service": "postgres",
+  "expect": "ROLLBACK TO SAVEPOINT keeps the savepoint alive so rolling back to the same savepoint a second time succeeds; naive emulators pop the savepoint on the first rollback.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'base')"
+   },
+   {
+    "sql": "SAVEPOINT sp"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (2, 'try1')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (3, 'try2')"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (4, 'keep')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "savepoint_reused_name_shadowing",
+  "service": "postgres",
+  "expect": "Reusing a savepoint name shadows the outer savepoint on a stack; RELEASE pops only the inner savepoint and exposes the outer one again for ROLLBACK TO SAVEPOINT.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, tag TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'outer_before')"
+   },
+   {
+    "sql": "SAVEPOINT s"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (2, 'between')"
+   },
+   {
+    "sql": "SAVEPOINT s"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (3, 'inner')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s"
+   },
+   {
+    "sql": "SELECT id, tag FROM t ORDER BY id"
+   },
+   {
+    "sql": "RELEASE SAVEPOINT s"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s"
+   },
+   {
+    "sql": "SELECT id, tag FROM t ORDER BY id"
+   },
+   {
+    "commit": true
+   }
+  ]
+ },
+ {
+  "name": "savepoint_recovery_after_error",
+  "service": "postgres",
+  "expect": "After a CHECK failure (23514), SELECT and SAVEPOINT fail with 25P02, while ROLLBACK TO SAVEPOINT recovers the transaction and preserves pre-savepoint writes.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER NOT NULL CHECK (n > 0))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10)"
+   },
+   {
+    "sql": "SAVEPOINT sp"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (2, 20)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (3, -5)"
+   },
+   {
+    "sql": "SELECT id, n FROM t ORDER BY id"
+   },
+   {
+    "sql": "SAVEPOINT sp2"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (4, 40)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, n FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "savepoint_ddl_rollback",
+  "service": "postgres",
+  "expect": "DDL (ALTER TABLE ADD COLUMN, CREATE TABLE, DROP TABLE) inside a savepoint is fully undone by ROLLBACK TO SAVEPOINT; non-transactional DDL engines fail this.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT sp_ddl"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN b TEXT DEFAULT 'x'"
+   },
+   {
+    "sql": "CREATE TABLE t2 (k INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO t2 VALUES (99)"
+   },
+   {
+    "sql": "DROP TABLE t"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_ddl"
+   },
+   {
+    "sql": "SELECT id, a FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT b FROM t"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_ddl"
+   },
+   {
+    "sql": "SELECT k FROM t2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "failed_select_aborts_entire_transaction",
+  "service": "postgres",
+  "expect": "Even a read-only SELECT division-by-zero (22012) aborts the transaction so subsequent SELECT and INSERT fail with 25P02 and earlier uncommitted inserts are lost on rollback.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (2, 20)"
+   },
+   {
+    "sql": "SELECT 1 / 0"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (3, 30)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "failed_multirow_insert_and_unique_swap",
+  "service": "postgres",
+  "expect": "VARCHAR(3) overflow (22001) aborts a multi-row INSERT atomically, and a non-deferrable PRIMARY KEY rejects a single-statement key swap (id = 3 - id) with 23505.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, code VARCHAR(3) UNIQUE NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'aa'), (2, 'bb')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT s1"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (3, 'cc'), (4, 'dddd')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s1"
+   },
+   {
+    "sql": "SELECT id, code FROM t ORDER BY id"
+   },
+   {
+    "sql": "SAVEPOINT s2"
+   },
+   {
+    "sql": "UPDATE t SET id = 3 - id"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s2"
+   },
+   {
+    "sql": "SELECT id, code FROM t ORDER BY id"
+   },
+   {
+    "commit": true
+   }
+  ]
+ },
+ {
+  "name": "failed_dml_rolls_back_preceding_ddl",
+  "service": "postgres",
+  "expect": "Rolling back after a DML unique violation (23505) also rolls back CREATE TABLE and ALTER TABLE ADD COLUMN executed earlier in the same transaction.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN tag TEXT DEFAULT 'v1'"
+   },
+   {
+    "sql": "CREATE TABLE t_extra (k INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO t (id, v, tag) VALUES (1, 10, 'ok')"
+   },
+   {
+    "sql": "INSERT INTO t (id, v, tag) VALUES (1, 20, 'dup')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT tag FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT k FROM t_extra"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "serial_sequence_after_failed_insert_and_rollback",
+  "service": "postgres",
+  "expect": "SERIAL sequences are non-transactional and advance before CHECK evaluation, so rolled-back and failed inserts leave gaps (next id is 4) and pg_get_serial_sequence + currval/lastval report 4.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, n INTEGER NOT NULL CHECK (n > 0))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (n) VALUES (%s) RETURNING id",
+    "params": [
+     10
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (n) VALUES (%s) RETURNING id",
+    "params": [
+     20
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (n) VALUES (%s) RETURNING id",
+    "params": [
+     -5
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (n) VALUES (%s) RETURNING id",
+    "params": [
+     30
+    ]
+   },
+   {
+    "sql": "SELECT currval(pg_get_serial_sequence('t', 'id')) AS cur, lastval() AS lst"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, n FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "serial_after_explicit_ids_collides",
+  "service": "postgres",
+  "expect": "Explicitly inserting into a SERIAL column does not advance its backing sequence, so subsequent default inserts collide with 23505 until the sequence advances past the explicit ids.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (id, name) VALUES (%s, %s), (%s, %s)",
+    "params": [
+     1,
+     "manual1",
+     2,
+     "manual2"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (name) VALUES ('auto1') RETURNING id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (name) VALUES ('auto2') RETURNING id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (name) VALUES ('auto3') RETURNING id, name"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, name FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "sequence_setval_is_called_true_and_false",
+  "service": "postgres",
+  "expect": "setval(seq, 100, false) makes the next nextval return 100, leaves currval undefined (55000), and survives rollback; 2-arg setval sets is_called=true and updates currval immediately.",
+  "steps": [
+   {
+    "sql": "CREATE SEQUENCE seq_demo START WITH 10 INCREMENT BY 5"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT currval('seq_demo')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT setval('seq_demo', 100, false)"
+   },
+   {
+    "sql": "SELECT currval('seq_demo')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT nextval('seq_demo')"
+   },
+   {
+    "sql": "SELECT currval('seq_demo') AS cur, lastval() AS lst"
+   },
+   {
+    "sql": "SELECT nextval('seq_demo')"
+   },
+   {
+    "sql": "SELECT setval('seq_demo', 200)"
+   },
+   {
+    "sql": "SELECT currval('seq_demo')"
+   },
+   {
+    "sql": "SELECT nextval('seq_demo')"
+   },
+   {
+    "commit": true
+   }
+  ]
+ },
+ {
+  "name": "identity_always_vs_by_default_and_overriding",
+  "service": "postgres",
+  "expect": "GENERATED ALWAYS rejects explicit values with 428C9 unless OVERRIDING SYSTEM VALUE is used (which leaves the sequence untouched), while GENERATED BY DEFAULT accepts explicit values and OVERRIDING USER VALUE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_always (id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE t_def (id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_always (id, v) VALUES (10, 'no')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t_always (id, v) OVERRIDING SYSTEM VALUE VALUES (10, 'yes') RETURNING id, v"
+   },
+   {
+    "sql": "INSERT INTO t_always (id, v) VALUES (DEFAULT, 'def') RETURNING id, v"
+   },
+   {
+    "sql": "INSERT INTO t_always (v) VALUES ('auto') RETURNING id, v"
+   },
+   {
+    "sql": "INSERT INTO t_def (id, v) VALUES (5, 'manual') RETURNING id, v"
+   },
+   {
+    "sql": "INSERT INTO t_def (id, v) OVERRIDING USER VALUE VALUES (99, 'ignored') RETURNING id, v"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM t_always ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, v FROM t_def ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "truncate_restart_identity_rollback",
+  "service": "postgres",
+  "expect": "Unlike nextval, TRUNCATE RESTART IDENTITY is transactional: rolling it back restores both the rows and the pre-truncate sequence value (next id is 4), whereas default TRUNCATE keeps advancing (5) and committed RESTART resets to 1.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t (v) VALUES ('a'), ('b'), ('c')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "TRUNCATE TABLE t RESTART IDENTITY"
+   },
+   {
+    "sql": "INSERT INTO t (v) VALUES ('tmp') RETURNING id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (v) VALUES ('d') RETURNING id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "TRUNCATE TABLE t"
+   },
+   {
+    "sql": "INSERT INTO t (v) VALUES ('e') RETURNING id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "TRUNCATE TABLE t RESTART IDENTITY"
+   },
+   {
+    "sql": "INSERT INTO t (v) VALUES ('f') RETURNING id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "sequence_currval_and_lastval_across_rollback",
+  "service": "postgres",
+  "expect": "currval tracks each sequence independently while lastval tracks the most recently nextval-ed sequence across all sequences, and both survive transaction rollback.",
+  "steps": [
+   {
+    "sql": "CREATE SEQUENCE s1 START WITH 1"
+   },
+   {
+    "sql": "CREATE SEQUENCE s2 START WITH 100"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT nextval('s1')"
+   },
+   {
+    "sql": "SELECT currval('s1') AS c1, lastval() AS lv"
+   },
+   {
+    "sql": "SELECT nextval('s2')"
+   },
+   {
+    "sql": "SELECT currval('s1') AS c1, currval('s2') AS c2, lastval() AS lv"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT currval('s1') AS c1, currval('s2') AS c2, lastval() AS lv"
+   },
+   {
+    "sql": "SELECT nextval('s1')"
+   },
+   {
+    "sql": "SELECT currval('s1') AS c1, currval('s2') AS c2, lastval() AS lv"
+   },
+   {
+    "commit": true
+   }
+  ]
+ },
+ {
+  "name": "wcte_main_query_sees_pre_statement_snapshot",
+  "service": "postgres",
+  "expect": "A data-modifying CTE and its main query share the same pre-statement snapshot, so querying the modified table in the outer SELECT sees old rows while reading the CTE sees RETURNING rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'a'), (2, 'b')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH ins AS (INSERT INTO t VALUES (3, 'c') RETURNING id) SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "WITH del AS (DELETE FROM t WHERE id = 1 RETURNING id) SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "WITH upd AS (UPDATE t SET v = 'z' WHERE id = 2 RETURNING id, v) SELECT t.id, t.v AS old_v, upd.v AS new_v FROM t JOIN upd ON t.id = upd.id ORDER BY t.id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "wcte_returning_feeds_insert_move_rows",
+  "service": "postgres",
+  "expect": "Chaining DELETE ... RETURNING inside WITH into INSERT ... RETURNING moves rows atomically between tables in one statement.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE src (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active BOOLEAN NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE dst (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO src VALUES (1, 'a', TRUE), (2, 'b', FALSE), (3, 'c', FALSE)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH moved AS (DELETE FROM src WHERE active = FALSE RETURNING id, name), ins AS (INSERT INTO dst (id, name) SELECT id, name FROM moved ORDER BY id RETURNING id, name) SELECT id, name FROM ins ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, name, active FROM src ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, name FROM dst ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "wcte_two_writers_different_tables_and_rollback",
+  "service": "postgres",
+  "expect": "Two data-modifying CTEs on different tables share the same snapshot (the second sees pre-update values of the first table), and a failure in an unreferenced second writer rolls back the first.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INTEGER PRIMARY KEY, orig_v INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1, 10), (2, 20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH ua AS (UPDATE a SET v = v + 5 RETURNING id, v), ib AS (INSERT INTO b (id, orig_v) SELECT id, v FROM a ORDER BY id RETURNING id, orig_v) SELECT ua.id, ua.v, ib.orig_v FROM ua JOIN ib ON ua.id = ib.id ORDER BY ua.id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH ua AS (UPDATE a SET v = v + 100 RETURNING id), ib AS (INSERT INTO b (id, orig_v) VALUES (1, 999) RETURNING id) SELECT id FROM ua ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM a ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, orig_v FROM b ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "wcte_unreferenced_writer_still_executes",
+  "service": "postgres",
+  "expect": "PostgreSQL always executes data-modifying CTEs to completion even when the outer SELECT never references the CTE or filters all CTE rows with WHERE FALSE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE log (id INTEGER PRIMARY KEY, msg TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH w AS (INSERT INTO log VALUES (1, 'ran') RETURNING id) SELECT 42 AS answer"
+   },
+   {
+    "sql": "SELECT id, msg FROM log ORDER BY id"
+   },
+   {
+    "sql": "WITH u AS (UPDATE log SET msg = 'updated' WHERE id = 1 RETURNING id) SELECT id FROM u WHERE FALSE"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, msg FROM log ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "update_from_multiple_matches_updates_once",
+  "service": "postgres",
+  "expect": "When UPDATE ... FROM joins one target row to three source rows, PostgreSQL updates that target row exactly once (hits=1, rowcount=1), not three times.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE target (id INTEGER PRIMARY KEY, hits INTEGER NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE src (sid INTEGER PRIMARY KEY, tid INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO target VALUES (1, 0), (2, 0)"
+   },
+   {
+    "sql": "INSERT INTO src VALUES (10, 1), (11, 1), (12, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE target SET hits = target.hits + 1 FROM src WHERE target.id = src.tid RETURNING target.id, target.hits"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, hits FROM target ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "update_from_no_match_and_returning_source_cols",
+  "service": "postgres",
+  "expect": "UPDATE ... FROM with no matching source rows updates 0 rows without nulling target values, and RETURNING can project columns from the FROM table alongside new target values.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE s (id INTEGER PRIMARY KEY, v INTEGER NOT NULL, tag TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10), (2, 20)"
+   },
+   {
+    "sql": "INSERT INTO s VALUES (99, 999, 'miss')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE t SET v = s.v FROM s WHERE t.id = s.id RETURNING t.id, t.v, s.tag"
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO s VALUES (1, 100, 'hit1'), (2, 200, 'hit2')"
+   },
+   {
+    "sql": "WITH u AS (UPDATE t SET v = s.v FROM s WHERE t.id = s.id RETURNING t.id, t.v, s.tag) SELECT id, v, tag FROM u ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "update_from_self_join_snapshot",
+  "service": "postgres",
+  "expect": "Self-joining UPDATE ... FROM reads the alias from the pre-update snapshot, so row 3 gets row 2's original val (20) rather than row 2's newly updated val (100).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nodes (id INTEGER PRIMARY KEY, parent_id INTEGER, val INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO nodes VALUES (1, NULL, 100), (2, 1, 20), (3, 2, 3)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE nodes SET val = p.val FROM nodes AS p WHERE nodes.parent_id = p.id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, parent_id, val FROM nodes ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "delete_using_multiple_matches_no_match_self_join",
+  "service": "postgres",
+  "expect": "DELETE ... USING deletes a target row only once despite 3 matching source rows (rowcount=1), returns rowcount=0 on no match, and supports self-join deduplication against the pre-delete snapshot.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, grp TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE kill_list (kid INTEGER PRIMARY KEY, tid INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'a'), (2, 'b'), (3, 'b'), (4, 'c'), (5, 'b')"
+   },
+   {
+    "sql": "INSERT INTO kill_list VALUES (10, 1), (11, 1), (12, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DELETE FROM t USING kill_list WHERE t.id = kill_list.tid RETURNING t.id, t.grp"
+   },
+   {
+    "sql": "DELETE FROM t USING kill_list WHERE t.id = kill_list.tid"
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM t USING t AS other WHERE t.grp = other.grp AND t.id > other.id RETURNING t.id, t.grp) SELECT id, grp FROM d ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, grp FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "on_conflict_do_update_excluded_and_where",
+  "service": "postgres",
+  "expect": "ON CONFLICT DO UPDATE combines EXCLUDED and existing columns, while rows failing DO UPDATE ... WHERE are left untouched, excluded from RETURNING, and excluded from rowcount.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE kv (k TEXT PRIMARY KEY, val INTEGER NOT NULL, hits INTEGER NOT NULL DEFAULT 0, locked BOOLEAN NOT NULL DEFAULT FALSE)"
+   },
+   {
+    "sql": "INSERT INTO kv (k, val, hits, locked) VALUES ('a', 10, 1, FALSE), ('b', 20, 5, TRUE)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH u AS (INSERT INTO kv (k, val) VALUES (%s, %s), (%s, %s), (%s, %s) ON CONFLICT (k) DO UPDATE SET val = EXCLUDED.val, hits = kv.hits + 1 WHERE kv.locked = FALSE RETURNING k, val, hits) SELECT k, val, hits FROM u ORDER BY k",
+    "params": [
+     "a",
+     15,
+     "b",
+     25,
+     "c",
+     30
+    ]
+   },
+   {
+    "sql": "INSERT INTO kv (k, val) VALUES ('b', 99) ON CONFLICT (k) DO UPDATE SET val = EXCLUDED.val WHERE kv.locked = FALSE"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT k, val, hits, locked FROM kv ORDER BY k"
+   }
+  ]
+ },
+ {
+  "name": "on_conflict_partial_unique_index",
+  "service": "postgres",
+  "expect": "ON CONFLICT targeting a partial unique index fails with 42P10 unless the matching WHERE predicate is supplied; rows outside the predicate insert without conflicting.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, active BOOLEAN NOT NULL, note TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX uq_active_email ON users (email) WHERE active = TRUE"
+   },
+   {
+    "sql": "INSERT INTO users VALUES (1, 'a@x', TRUE, 'first')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO users VALUES (2, 'a@x', TRUE, 'fail') ON CONFLICT (email) DO NOTHING"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO users VALUES (2, 'a@x', TRUE, 'updated') ON CONFLICT (email) WHERE active = TRUE DO UPDATE SET note = EXCLUDED.note RETURNING id, email, note"
+   },
+   {
+    "sql": "INSERT INTO users VALUES (3, 'a@x', FALSE, 'inactive') ON CONFLICT (email) WHERE active = TRUE DO UPDATE SET note = EXCLUDED.note RETURNING id, email, note"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, email, active, note FROM users ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "on_conflict_same_key_twice_in_one_statement",
+  "service": "postgres",
+  "expect": "ON CONFLICT DO UPDATE rejects duplicate keys within the same INSERT statement with 21000 (even on an empty table), whereas ON CONFLICT DO NOTHING inserts the first and skips the second.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'a'), (1, 'b') ON CONFLICT (id) DO UPDATE SET v = EXCLUDED.v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'a'), (1, 'b') ON CONFLICT (id) DO NOTHING RETURNING id, v"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'c'), (1, 'd') ON CONFLICT (id) DO UPDATE SET v = EXCLUDED.v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "on_conflict_on_constraint_vs_unique_index",
+  "service": "postgres",
+  "expect": "ON CONFLICT ON CONSTRAINT works on a named UNIQUE constraint but fails with 42704 on a standalone CREATE UNIQUE INDEX, which must be targeted by column list instead.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT NOT NULL, tag TEXT NOT NULL, val INTEGER NOT NULL, CONSTRAINT uq_items_code UNIQUE (code))"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_items_tag ON items (tag)"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'c1', 't1', 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (2, 'c1', 't2', 99) ON CONFLICT ON CONSTRAINT uq_items_code DO UPDATE SET val = EXCLUDED.val RETURNING id, code, val"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (3, 'c3', 't1', 50) ON CONFLICT ON CONSTRAINT idx_items_tag DO NOTHING"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (3, 'c3', 't1', 50) ON CONFLICT (tag) DO NOTHING RETURNING id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, code, tag, val FROM items ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "on_conflict_do_nothing_any_target_and_serial_gap",
+  "service": "postgres",
+  "expect": "Targetless ON CONFLICT DO NOTHING skips conflicts across any unique index, still consumes SERIAL values for skipped rows (yielding id=5), and still raises 23514 on CHECK failures.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, a INTEGER UNIQUE, b INTEGER UNIQUE, v INTEGER NOT NULL CHECK (v > 0))"
+   },
+   {
+    "sql": "INSERT INTO t (a, b, v) VALUES (10, 100, 1), (20, 200, 2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (a, b, v) VALUES (10, 300, 3), (30, 200, 4), (40, 400, 5) ON CONFLICT DO NOTHING RETURNING id, a, b, v"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (a, b, v) VALUES (50, 500, -1) ON CONFLICT DO NOTHING"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, a, b, v FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "view_over_view_drop_restrict_and_cascade",
+  "service": "postgres",
+  "expect": "Views create dependency chains that block DROP TABLE and DROP VIEW with 2BP01 unless CASCADE is specified, which drops downstream dependent views.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, val INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10), (2, 20)"
+   },
+   {
+    "sql": "CREATE VIEW v1 AS SELECT id, val * 2 AS doubled FROM t"
+   },
+   {
+    "sql": "CREATE VIEW v2 AS SELECT id, doubled + 1 AS final_val FROM v1"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, final_val FROM v2 ORDER BY id"
+   },
+   {
+    "sql": "DROP TABLE t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DROP VIEW v1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DROP VIEW v1 CASCADE"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, final_val FROM v2 ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, val FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "view_select_star_frozen_after_add_column",
+  "service": "postgres",
+  "expect": "PostgreSQL expands SELECT * at CREATE VIEW time, so ALTER TABLE ADD COLUMN does not add the new column to the view and selecting it from the view raises 42703.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10), (2, 20)"
+   },
+   {
+    "sql": "CREATE VIEW v AS SELECT * FROM t"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN b INTEGER NOT NULL DEFAULT 99"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT * FROM v ORDER BY id"
+   },
+   {
+    "sql": "SELECT b FROM v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, a, b FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "view_blocks_drop_used_column_allows_unused",
+  "service": "postgres",
+  "expect": "ALTER TABLE DROP COLUMN succeeds for columns not referenced by a view, but fails with 2BP01 for columns referenced by a view.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, used_col INTEGER NOT NULL, unused_col INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10, 100), (2, 20, 200)"
+   },
+   {
+    "sql": "CREATE VIEW v AS SELECT id, used_col FROM t"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t DROP COLUMN unused_col"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, used_col FROM v ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE t DROP COLUMN used_col"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, used_col FROM v ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "create_or_replace_view_column_rules",
+  "service": "postgres",
+  "expect": "CREATE OR REPLACE VIEW allows appending trailing columns while keeping existing names/types, but raises 42P16 on renaming a column, dropping a column, or changing a column type.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER NOT NULL, b INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 2, 3)"
+   },
+   {
+    "sql": "CREATE VIEW v (x, y) AS SELECT a, b FROM t"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT x, y FROM v"
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW v AS SELECT a AS x, b AS y, a + b AS z FROM t"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT x, y, z FROM v"
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW v AS SELECT a AS x, b AS y2, a + b AS z FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW v AS SELECT a AS x, b AS y FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW v AS SELECT a AS x, CAST(b AS BIGINT) AS y, a + b AS z FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x, y, z FROM v"
+   }
+  ]
+ },
+ {
+  "name": "composite_unique_with_nulls_allows_duplicates",
+  "service": "postgres",
+  "expect": "A composite UNIQUE (a, b) treats NULLs as distinct, allowing duplicate (1, NULL), (NULL, 2), and (NULL, NULL) rows while still rejecting duplicate non-null (1, 2) with 23505.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, UNIQUE (a, b))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 1, NULL), (2, 1, NULL), (3, NULL, 2), (4, NULL, 2), (5, NULL, NULL), (6, NULL, NULL), (7, 1, 2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (8, 1, 2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, a, b FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "partial_unique_index_with_null_and_update",
+  "service": "postgres",
+  "expect": "A partial unique index WHERE deleted_at IS NULL allows duplicate soft-deleted codes, rejects updating a soft-deleted row back to NULL while a live row exists (23505), and allows it once the live row is soft-deleted.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT NOT NULL, deleted_at TIMESTAMPTZ)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX uq_live_code ON items (code) WHERE deleted_at IS NULL"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'k', '2026-01-01 00:00:00+00'), (2, 'k', '2026-01-02 00:00:00+00'), (3, 'k', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (4, 'k', NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE items SET deleted_at = NULL WHERE id = 2"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE items SET deleted_at = '2026-01-03 00:00:00+00' WHERE id = 3"
+   },
+   {
+    "sql": "UPDATE items SET deleted_at = NULL WHERE id = 2"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, code, deleted_at IS NULL AS is_live FROM items ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "partial_unique_index_singleton_null_pattern",
+  "service": "postgres",
+  "expect": "Pairing a composite partial unique index (WHERE sub IS NOT NULL) with a single-column partial unique index (WHERE sub IS NULL) allows at most one (grp, NULL) row per group.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, grp INTEGER NOT NULL, sub TEXT)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX uq_grp_sub ON t (grp, sub) WHERE sub IS NOT NULL"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX uq_grp_null ON t (grp) WHERE sub IS NULL"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 1, 'x'), (2, 1, 'y'), (3, 1, NULL), (4, 2, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (5, 1, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (6, 1, 'x')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, grp, sub FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "check_constraint_null_passes_and_sqlstate",
+  "service": "postgres",
+  "expect": "CHECK constraints follow SQL three-valued logic: UNKNOWN (from NULL) passes on INSERT and UPDATE, while FALSE raises 23514.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ranges (id INTEGER PRIMARY KEY, lo INTEGER CHECK (lo > 0), hi INTEGER, CONSTRAINT ck_order CHECK (lo <= hi))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO ranges VALUES (1, NULL, 5), (2, 10, NULL), (3, 10, 20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO ranges VALUES (4, 0, 5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO ranges VALUES (5, 30, 20)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE ranges SET lo = 25 WHERE id = 3"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE ranges SET lo = NULL WHERE id = 3"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, lo, hi FROM ranges ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "foreign_key_insert_update_delete_and_null",
+  "service": "postgres",
+  "expect": "Foreign keys allow NULL even when parent is empty, raise 23503 on invalid child INSERT/UPDATE and on parent DELETE or PK UPDATE while referenced, and allow parent DELETE once child FK is set NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE parent (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE child (id INTEGER PRIMARY KEY, pid INTEGER REFERENCES parent (id))"
+   },
+   {
+    "sql": "INSERT INTO child VALUES (1, NULL)"
+   },
+   {
+    "sql": "INSERT INTO parent VALUES (10)"
+   },
+   {
+    "sql": "INSERT INTO child VALUES (2, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO child VALUES (3, 99)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE child SET pid = 99 WHERE id = 2"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE parent SET id = 20 WHERE id = 10"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM parent WHERE id = 10"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE child SET pid = NULL WHERE id = 2"
+   },
+   {
+    "sql": "DELETE FROM parent WHERE id = 10"
+   }
+  ]
+ },
+ {
+  "name": "foreign_key_cascade_set_null_and_truncate_error",
+  "service": "postgres",
+  "expect": "DELETE rowcount excludes ON DELETE CASCADE child rows, and TRUNCATE without CASCADE fails with 0A000 even when referencing tables have no matching rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE c_cas (id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p (id) ON DELETE CASCADE)"
+   },
+   {
+    "sql": "CREATE TABLE c_null (id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p (id) ON DELETE SET NULL)"
+   },
+   {
+    "sql": "INSERT INTO p VALUES (1), (2)"
+   },
+   {
+    "sql": "INSERT INTO c_cas VALUES (10, 1), (11, 1)"
+   },
+   {
+    "sql": "INSERT INTO c_null VALUES (20, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DELETE FROM p WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, pid FROM c_cas ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, pid FROM c_null ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "TRUNCATE TABLE p"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "TRUNCATE TABLE p CASCADE"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT (SELECT count(*) FROM p) AS p_cnt, (SELECT count(*) FROM c_null) AS cn_cnt"
+   }
+  ]
+ },
+ {
+  "name": "add_column_not_null_with_and_without_default",
+  "service": "postgres",
+  "expect": "ADD COLUMN ... NOT NULL fails with 23502 on a non-empty table without a DEFAULT, succeeds on an empty table, and backfills existing rows when a DEFAULT is given.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE t_empty (id INTEGER PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1), (2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN req INTEGER NOT NULL"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE t_empty ADD COLUMN req INTEGER NOT NULL"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN opt INTEGER"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN score INTEGER NOT NULL DEFAULT 10"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (id) VALUES (3)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t (id, score) VALUES (4, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, opt, score FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "add_column_default_checked_against_existing_rows",
+  "service": "postgres",
+  "expect": "ADD COLUMN with DEFAULT and CHECK validates existing rows (failing with 23514 if the default violates CHECK), while ADD COLUMN with CHECK and no DEFAULT fills NULL and passes.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 5), (2, 20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN b INTEGER DEFAULT 0 CHECK (b > 0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN b INTEGER DEFAULT 10 CHECK (b > 0)"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN c INTEGER CHECK (c > 0)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, a, b, c FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "drop_column_positional_insert_and_readd",
+  "service": "postgres",
+  "expect": "DROP COLUMN removes the column from SELECT * and positional INSERT (rejecting 3-value inserts with 42601), drops its UNIQUE/CHECK constraints, and lets a same-named column be re-added at the end with a new type.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INTEGER PRIMARY KEY, mid INTEGER UNIQUE CHECK (mid > 0), tail TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 10, 'one'), (2, 20, 'two')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t DROP COLUMN mid"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (3, 'three')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT * FROM t ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (4, 30, 'too_many')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN mid TEXT NOT NULL DEFAULT 'reborn'"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT * FROM t ORDER BY id"
+   }
+  ]
+ }
+]

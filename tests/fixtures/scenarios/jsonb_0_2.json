@@ -1,0 +1,183 @@
+[
+ {
+  "name": "jsonb_store_and_read",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j (id INT PRIMARY KEY, doc JSONB NOT NULL, raw JSON)"
+   },
+   {
+    "sql": "INSERT INTO j VALUES (1, '{\"b\": 2, \"a\": 1, \"tags\": [\"x\", \"y\"], \"n\": {\"k\": true, \"z\": null}, \"price\": 1.50}', '{\"b\":2,  \"a\":1}'), (2, '{\"a\": \"str\", \"tags\": [], \"a2\": 10}', NULL), (3, '[1, 2, {\"q\": \"w\"}]', '[1,2]'), (4, '\"just text\"', '3'), (5, 'null', 'null')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, doc, raw FROM j ORDER BY id"
+   },
+   {
+    "sql": "SELECT doc::text, raw::text FROM j ORDER BY id"
+   },
+   {
+    "sql": "SELECT doc->'a', doc->>'a', doc->'tags'->0, doc->'tags'->>1, doc->'n'->>'k', doc->'n'->'z', doc->>'missing' FROM j ORDER BY id"
+   },
+   {
+    "sql": "SELECT doc->2->>'q', doc->-1, doc->>0 FROM j WHERE id = 3"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc->>'a' = '1' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE (doc->>'a2')::int > 5"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc->>'a' = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT doc->>'price', (doc->>'price')::numeric * 2, doc->'price' FROM j WHERE id = 1"
+   },
+   {
+    "sql": "SELECT jsonb_typeof(doc), jsonb_typeof(doc->'a') FROM j ORDER BY id"
+   },
+   {
+    "sql": "SELECT doc #> '{n,k}', doc #>> '{tags,0}', doc #>> '{n,none}' FROM j WHERE id = 1"
+   }
+  ]
+ },
+ {
+  "name": "jsonb_operators",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j (id INT PRIMARY KEY, doc JSONB NOT NULL, raw JSON)"
+   },
+   {
+    "sql": "INSERT INTO j VALUES (1, '{\"b\": 2, \"a\": 1, \"tags\": [\"x\", \"y\"], \"n\": {\"k\": true, \"z\": null}, \"price\": 1.50}', '{\"b\":2,  \"a\":1}'), (2, '{\"a\": \"str\", \"tags\": [], \"a2\": 10}', NULL), (3, '[1, 2, {\"q\": \"w\"}]', '[1,2]'), (4, '\"just text\"', '3'), (5, 'null', 'null')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc @> '{\"a\": 1}' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc @> '{\"tags\": [\"y\"]}' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc @> '{\"n\": {\"k\": true}}' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc @> '[2]' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc ? 'a' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM j WHERE doc ? 'x' ORDER BY id"
+   },
+   {
+    "sql": "SELECT doc || '{\"c\": 3, \"a\": 9}' FROM j WHERE id = 1"
+   },
+   {
+    "sql": "SELECT doc - 'a', doc - 'nokey' FROM j WHERE id = 2"
+   },
+   {
+    "sql": "SELECT doc = '{\"a\": \"str\", \"a2\": 10, \"tags\": []}'::jsonb FROM j WHERE id = 2"
+   },
+   {
+    "sql": "SELECT jsonb_set(doc, '{a}', '100'), jsonb_set(doc, '{n,new}', '\"v\"'), jsonb_set(doc, '{nope,deep}', '1') FROM j WHERE id = 1"
+   },
+   {
+    "sql": "SELECT jsonb_array_length(doc), jsonb_array_length(doc->'tags') FROM j WHERE id IN (3) "
+   },
+   {
+    "sql": "SELECT jsonb_array_length(doc) FROM j WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE j SET doc = doc || '{\"seen\": true}' WHERE id = 2 RETURNING doc"
+   },
+   {
+    "sql": "UPDATE j SET doc = jsonb_set(doc, '{a}', to_jsonb(doc->>'a' || '!')) WHERE id = 2 RETURNING doc->>'a'"
+   },
+   {
+    "sql": "SELECT '{\"a\":1, \"a\":2, \"bb\":0, \"b\":3}'::jsonb, '{\"a\":1, \"a\":2}'::json"
+   },
+   {
+    "sql": "SELECT '{bad json'::jsonb"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO j (id, doc) VALUES (%s, %s) RETURNING doc",
+    "params": [
+     9,
+     "{\"k\": [1, 2.50, \"s\", null, false]}"
+    ]
+   },
+   {
+    "sql": "INSERT INTO j (id, doc) VALUES (10, 'not json')"
+   }
+  ]
+ },
+ {
+  "name": "jsonb_build_and_agg",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (id INT PRIMARY KEY, name TEXT, qty INT, price NUMERIC(8,2), ok BOOLEAN, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO p VALUES (1, 'a', 2, 1.50, true, '2024-01-02'), (2, 'b', NULL, 10.00, false, NULL), (3, 'c', 5, 0.25, NULL, '2024-03-04')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT jsonb_build_object('id', id, 'name', name, 'qty', qty, 'price', price, 'ok', ok, 'd', d) FROM p ORDER BY id"
+   },
+   {
+    "sql": "SELECT json_build_object('id', id, 'n', name) FROM p ORDER BY id"
+   },
+   {
+    "sql": "SELECT jsonb_agg(name ORDER BY id), jsonb_agg(qty ORDER BY id DESC) FROM p"
+   },
+   {
+    "sql": "SELECT json_agg(id ORDER BY id) FROM p WHERE false"
+   },
+   {
+    "sql": "SELECT jsonb_agg(jsonb_build_object('n', name, 'q', qty) ORDER BY id) FROM p WHERE id < 3"
+   },
+   {
+    "sql": "SELECT to_jsonb(name), to_jsonb(qty), to_jsonb(price), to_jsonb(ok) FROM p WHERE id = 1"
+   },
+   {
+    "sql": "SELECT row_to_json(p) FROM p WHERE id = 1"
+   },
+   {
+    "sql": "SELECT jsonb_build_array(1, 'a', NULL, true, 2.5)"
+   },
+   {
+    "sql": "SELECT jsonb_object_agg(name, qty ORDER BY id) FROM p"
+   },
+   {
+    "sql": "SELECT jsonb_build_object('a')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT coalesce(jsonb_agg(name), '[]'::jsonb) FROM p WHERE false"
+   },
+   {
+    "sql": "SELECT jsonb_build_object('k', 1)->>'k', pg_typeof(jsonb_build_object('k', 1)->'k')::text"
+   }
+  ]
+ }
+]

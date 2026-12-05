@@ -29,4 +29,33 @@ system catalogs (`pg_catalog`) and `information_schema` beyond `tables`, `column
 | JSON | `jsonb` values, operators and the functions in the [reference](reference.md#json); JSON path queries (`@?`, `jsonb_path_query`) and set-returning functions (`jsonb_array_elements`, `jsonb_each`) are not simulated |
 | Performance | meant for unit tests, not for load |
 
-HELDOUT
+## Differences the held-out scenarios found
+
+The held-out file for 0.2.0 (40 scenarios, 357 statements, written by Gemini after the engine was frozen) was scored
+once and the engine was not changed afterwards: 29 of 40 scenarios agree, 93.6% of the statements have the same
+outcome and 92.4% the same result. Inside a transaction one wrong answer makes every later statement differ, so one
+cause often costs a whole scenario. What it found:
+
+| What the scenario used | Real PostgreSQL | Here |
+|---|---|---|
+| One sequence as the `DEFAULT nextval('seq')` of two tables | both tables draw from it | the default is not evaluated through the sequence: ids start at 1, `currval` is undefined |
+| `SUM(x) FILTER (WHERE ...)` on the subtotal rows of `GROUPING SETS` | the filtered sum | NULL on the subtotal rows |
+| `TIME - TIME`, `TIME '24:00:01'` | an interval; error 22008 | a Python `ValueError` escapes instead of a PostgreSQL error |
+| `TRUNCATE a RESTART IDENTITY CASCADE` | also restarts the identity of the tables it cascades to | only of the named table |
+| `DELETE ... USING (VALUES ...) AS v(a, b)` | works | the names of the `VALUES` columns are not found |
+| `ALTER TABLE ... ADD COLUMN c NUMERIC(8,2) NOT NULL DEFAULT 1.50` on a table with rows | works | fails with an error of the engine underneath; add the column without `NOT NULL`, or before the rows |
+| `UNIQUE NULLS NOT DISTINCT` | two NULLs collide | accepted, but NULLs stay distinct |
+| `ARRAY[]::integer[]`, `= ANY` of an empty array | false for every row | refused (`NotSimulated`) |
+| `FULL JOIN ... ON a IS NOT DISTINCT FROM b` | refused (0A000) | runs |
+| `SELECT b AS a ... GROUP BY a` when the table also has a column `a` | groups by the column `a` and fails (42803) | groups by the alias |
+| `DROP COLUMN` of a column that a view shows through `SELECT *` | refused (2BP01) | reported one statement late in that scenario, after the `ADD COLUMN` above failed |
+
+The held-out file of 0.1.0 found 28 scenarios that differed. It was used to correct the engine for 0.2.0 (33 of its
+40 scenarios agree now; that is no longer a held-out number). What is still open from it: `LATERAL`, quoted names
+that differ only by case, `NaN` / `Infinity`, composite foreign keys with `MATCH FULL` or `SET NULL (column)`, row
+tests such as `(a, b) IS NULL`, the scale that an unconstrained `NUMERIC` remembers.
+
+## What "checked against real PostgreSQL" covers
+
+The recordings are the scenarios in `tests/fixtures/scenarios`: what is in them is checked; what is not is the
+author's reading of PostgreSQL. If you find a difference, the most useful report is a scenario that shows it.

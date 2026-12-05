@@ -19,7 +19,8 @@
 postgres-simulator gives your tests `connect()`, a connection and cursors that behave like a PostgreSQL driver's, with
 no server behind them. Each statement is parsed as PostgreSQL, rewritten where SQLite would answer differently
 (division, casts, NULL ordering, text case, dates), run on an in-memory SQLite database, and the rows are converted
-to the Python types psycopg returns: `Decimal` with PostgreSQL's scale, `bool`, `date`, `datetime`. Errors are
+to the Python types psycopg returns: `Decimal` with PostgreSQL's scale, `bool`, `date`, `datetime`, `UUID`, parsed
+JSON. Savepoints, views, sequences, identity columns, `JSONB`, writable CTEs and `ON CONFLICT` are covered. Errors are
 DB-API exceptions carrying PostgreSQL's SQLSTATE, and a failed statement aborts the transaction as PostgreSQL does.
 Every behaviour in the test suite was recorded from a real PostgreSQL 16 server.
 
@@ -29,8 +30,9 @@ Every behaviour in the test suite was recorded from a real PostgreSQL 16 server.
 |---|---|
 | 🔌 **DB-API 2.0** | `connect()`, cursors, `%s` and `%(name)s` parameters, `rowcount`, `description`, `commit` / `rollback`, `autocommit` |
 | 🎯 **Recorded from real PostgreSQL** | Scenarios run on PostgreSQL 16 through psycopg, kept as fixtures; the tests replay every one |
-| 🔢 **PostgreSQL's types** | `NUMERIC` results as `Decimal` with the scale PostgreSQL gives them, integer division, booleans, dates, timestamps |
-| 🧯 **Its errors and transactions** | SQLSTATE on every error (`23505`, `23503`, `22P02`, ...), transactional DDL, "current transaction is aborted" after a failure |
+| 🔢 **PostgreSQL's types** | `NUMERIC` results as `Decimal` with the scale PostgreSQL gives them, integer division, booleans, dates, timestamps with time zone, `UUID`, `JSONB` |
+| 🧱 **PostgreSQL's SQL** | `RETURNING`, `ON CONFLICT`, writable CTEs, `DISTINCT ON`, `ROLLUP`, window functions, views, sequences, identity columns, `information_schema` |
+| 🧯 **Its errors and transactions** | SQLSTATE on every error (`23505`, `23503`, `22P02`, ...), transactional DDL, savepoints, "current transaction is aborted" after a failure |
 | 🚫 **No silent guesses** | A statement the rewriter does not cover raises `NotSimulated` |
 
 ## Installation
@@ -111,17 +113,17 @@ Details: [how it works](docs/how-it-works.md) and [what real PostgreSQL does](do
 ## How close is it to real PostgreSQL?
 
 <!-- scores -->
-Held-out scenarios (40 scenarios, 383 statements; the engine was frozen before they were written and not changed after):
+Held-out scenarios (40 scenarios, 357 statements; the engine was frozen before they were written and not changed after):
 
 | | postgres-simulator |
 |---|---|
-| Scenarios that agree with real PostgreSQL | 12 of 40 |
-| Statements with the same outcome (success, or the same error) | 81.7% |
-| Statements with the same outcome and the same result | 78.8% |
+| Scenarios that agree with real PostgreSQL | 29 of 40 |
+| Statements with the same outcome (success, or the same error) | 93.6% |
+| Statements with the same outcome and the same result | 92.4% |
 <!-- /scores -->
 
 > [!NOTE]
-> On SQL written to break it, only 12 of 40 held-out scenarios agreed with PostgreSQL: it fits tests of plain application SQL (tables, CRUD, joins, aggregates, constraints, transactions), not SQL that leans on PostgreSQL's own features. It is an emulation on another engine, not PostgreSQL: locking, isolation levels, extensions, arrays, JSON, `LATERAL`, writable CTEs and much more are outside; see [limits](docs/limits.md).
+> The held-out file is SQL written to break an emulator: savepoints around failing upserts, views read after writable CTEs, `ROLLUP` feeding window functions. Version 0.1.0 agreed on 12 of 40 such scenarios, this version on 29 of 40 of a new file. It is still an emulation on another engine, not PostgreSQL: locking, isolation levels, extensions, array columns, `LATERAL` and more are outside, and `numeric` is right to 15 digits. What the held-out file found is listed in [limits](docs/limits.md).
 
 ## Documentation
 
@@ -133,6 +135,7 @@ Held-out scenarios (40 scenarios, 383 statements; the engine was frozen before t
 | [Comparison](docs/comparison.md) | Agreement with real PostgreSQL, per scenario file, first run and now |
 | [Real findings](docs/real-findings.md) | Behaviours of real PostgreSQL the recordings showed |
 | [Limits](docs/limits.md) | What is not simulated or only approximate |
+| [Related projects](docs/related.md) | pg-mem, PGlite and the test-server packages, and what was learned from them |
 
 ## Contributing
 

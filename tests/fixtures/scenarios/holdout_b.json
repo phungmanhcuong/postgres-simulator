@@ -1,0 +1,1420 @@
+[
+ {
+  "name": "savepoint_upsert_conflict_and_sequence_gap",
+  "service": "postgres",
+  "expect": "SERIAL sequence advances on both ON CONFLICT DO UPDATE and CHECK-failing INSERT and never rolls back on ROLLBACK TO SAVEPOINT, so final insert gets id 4 and currval is 4.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id SERIAL PRIMARY KEY, sku VARCHAR(20) NOT NULL, active BOOLEAN NOT NULL DEFAULT true, qty INTEGER NOT NULL CHECK (qty >= 0))"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX items_active_sku_uq ON items (sku) WHERE active"
+   },
+   {
+    "sql": "INSERT INTO items (sku, active, qty) VALUES (%s, %s, %s)",
+    "params": [
+     "A1",
+     true,
+     5
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT sp1"
+   },
+   {
+    "sql": "INSERT INTO items (sku, active, qty) VALUES (%s, %s, %s) ON CONFLICT (sku) WHERE active DO UPDATE SET qty = items.qty + EXCLUDED.qty RETURNING id, sku, qty",
+    "params": [
+     "A1",
+     true,
+     10
+    ]
+   },
+   {
+    "sql": "INSERT INTO items (sku, active, qty) VALUES (%s, %s, %s)",
+    "params": [
+     "B1",
+     true,
+     -3
+    ]
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "sql": "INSERT INTO items (sku, active, qty) VALUES (%s, %s, %s) RETURNING id, sku, active, qty",
+    "params": [
+     "A1",
+     false,
+     2
+    ]
+   },
+   {
+    "sql": "RELEASE SAVEPOINT sp1"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, sku, active, qty FROM items ORDER BY id"
+   },
+   {
+    "sql": "SELECT currval(pg_get_serial_sequence('items', 'id')) AS seq_val"
+   }
+  ]
+ },
+ {
+  "name": "writable_cte_snapshot_and_view_join",
+  "service": "postgres",
+  "expect": "Writable CTE sees updated rows in RETURNING while the outer SELECT reading a view over the modified table still sees the pre-update snapshot until the next statement.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE owners (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES owners(id), balance NUMERIC(10,2) NOT NULL)"
+   },
+   {
+    "sql": "CREATE VIEW account_summary AS SELECT a.id, o.name, a.balance FROM accounts a JOIN owners o ON o.id = a.owner_id"
+   },
+   {
+    "sql": "INSERT INTO owners (id, name) VALUES (1, 'alice'), (2, 'bob')"
+   },
+   {
+    "sql": "INSERT INTO accounts (id, owner_id, balance) VALUES (10, 1, 100.00), (20, 1, 250.50), (30, 2, 75.00)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH bumped AS (UPDATE accounts SET balance = balance + 100.00 WHERE owner_id = %s RETURNING id, balance) SELECT 'cte' AS src, b.id, b.balance FROM bumped b UNION ALL SELECT 'view' AS src, v.id, v.balance FROM account_summary v ORDER BY src, id",
+    "params": [
+     1
+    ]
+   },
+   {
+    "sql": "SELECT id, name, balance FROM account_summary ORDER BY id"
+   },
+   {
+    "commit": true
+   }
+  ]
+ },
+ {
+  "name": "shared_sequence_across_two_tables_setval",
+  "service": "postgres",
+  "expect": "Two tables share a step-2 sequence; setval with is_called false leaves currval unchanged and returns the exact value on next nextval; savepoint rollback does not revert the sequence.",
+  "steps": [
+   {
+    "sql": "CREATE SEQUENCE doc_id_seq START WITH 10 INCREMENT BY 2"
+   },
+   {
+    "sql": "CREATE TABLE invoices (id BIGINT PRIMARY KEY DEFAULT nextval('doc_id_seq'), code TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE receipts (id BIGINT PRIMARY KEY DEFAULT nextval('doc_id_seq'), code TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO invoices (code) VALUES ('INV1') RETURNING id, code"
+   },
+   {
+    "sql": "INSERT INTO receipts (code) VALUES ('REC1') RETURNING id, code"
+   },
+   {
+    "sql": "SELECT currval('doc_id_seq') AS c, lastval() AS l"
+   },
+   {
+    "sql": "SELECT setval('doc_id_seq', 50, false) AS sv_false"
+   },
+   {
+    "sql": "SELECT currval('doc_id_seq') AS c_unchanged"
+   },
+   {
+    "sql": "INSERT INTO invoices (code) VALUES ('INV2') RETURNING id, code"
+   },
+   {
+    "sql": "SELECT setval('doc_id_seq', 80) AS sv_true"
+   },
+   {
+    "sql": "SAVEPOINT sp_seq"
+   },
+   {
+    "sql": "INSERT INTO receipts (code) VALUES ('REC_UNDO') RETURNING id, code"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_seq"
+   },
+   {
+    "sql": "INSERT INTO receipts (code) VALUES ('REC2') RETURNING id, code"
+   },
+   {
+    "sql": "SELECT 'inv' AS src, id, code FROM invoices UNION ALL SELECT 'rec' AS src, id, code FROM receipts ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "distinct_on_over_union_with_nulls_order",
+  "service": "postgres",
+  "expect": "PostgreSQL sorts NULLS FIRST on DESC by default so DISTINCT ON picks NULL timestamps unless NULLS LAST is given, compares TIMESTAMPTZ offsets in UTC, and rejects mismatched ORDER BY with 42P10.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE web_events (user_id INTEGER NOT NULL, happened_at TIMESTAMPTZ, label TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE app_events (user_id INTEGER NOT NULL, happened_at TIMESTAMPTZ, label TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO web_events (user_id, happened_at, label) VALUES (1, '2025-01-10 08:30:00+02', 'web_early'), (1, NULL, 'web_null'), (2, '2025-01-10 06:00:00+00', 'web_u2')"
+   },
+   {
+    "sql": "INSERT INTO app_events (user_id, happened_at, label) VALUES (1, '2025-01-10 07:00:00+00', 'app_late'), (2, '2025-01-10 09:00:00+04', 'app_u2_earlier'), (3, NULL, 'app_only_null')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT DISTINCT ON (user_id) user_id, happened_at, label FROM (SELECT user_id, happened_at, label FROM web_events UNION ALL SELECT user_id, happened_at, label FROM app_events) u ORDER BY user_id ASC, happened_at DESC, label ASC"
+   },
+   {
+    "sql": "SELECT DISTINCT ON (user_id) user_id, happened_at, label FROM (SELECT user_id, happened_at, label FROM web_events UNION ALL SELECT user_id, happened_at, label FROM app_events) u ORDER BY user_id ASC, happened_at DESC NULLS LAST, label ASC"
+   },
+   {
+    "sql": "SELECT DISTINCT ON (user_id) user_id, label FROM web_events ORDER BY label, user_id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "rollup_feeding_window_and_grouping_bitmask",
+  "service": "postgres",
+  "expect": "Multi-argument GROUPING(dept, region) returns bitmask 0, 1, 3 separating real NULL regions from ROLLUP subtotals, and feeds PARTITION BY in a window function over aggregated SUM.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sales (id INTEGER PRIMARY KEY, dept TEXT NOT NULL, region TEXT, amount NUMERIC(10,2) NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO sales (id, dept, region, amount) VALUES (1, 'eng', 'apac', 120.50), (2, 'eng', 'apac', 79.50), (3, 'eng', NULL, 50.00), (4, 'ops', 'apac', 300.00), (5, 'ops', 'emea', 150.25), (6, 'ops', NULL, 25.75)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT dept, region, GROUPING(dept, region) AS gmask, SUM(amount) AS total, DENSE_RANK() OVER (PARTITION BY GROUPING(dept, region) ORDER BY SUM(amount) DESC, dept ASC NULLS LAST, region ASC NULLS LAST) AS rnk FROM sales GROUP BY ROLLUP (dept, region) ORDER BY gmask ASC, dept ASC NULLS LAST, region ASC NULLS LAST"
+   }
+  ]
+ },
+ {
+  "name": "cube_grouping_sets_filter_and_having",
+  "service": "postgres",
+  "expect": "GROUPING SETS and CUBE combine with aggregate FILTER clauses (returning 0 for COUNT and NULL for SUM on no match) and HAVING referencing multi-arg GROUPING().",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tickets (id INTEGER PRIMARY KEY, category TEXT NOT NULL, severity SMALLINT NOT NULL, cost NUMERIC(8,2))"
+   },
+   {
+    "sql": "INSERT INTO tickets (id, category, severity, cost) VALUES (1, 'db', 1, 10.00), (2, 'db', 1, 20.00), (3, 'db', 3, 95.50), (4, 'db', 3, NULL), (5, 'net', 2, 40.00), (6, 'net', 2, 60.00), (7, 'ui', 1, 5.00)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT category, severity, GROUPING(category, severity) AS grp, COUNT(*) AS n_all, COUNT(*) FILTER (WHERE cost IS NOT NULL) AS n_priced, SUM(cost) FILTER (WHERE severity >= 2) AS high_cost FROM tickets GROUP BY GROUPING SETS ((category, severity), (category), ()) HAVING COUNT(*) >= 2 OR GROUPING(category, severity) = 3 ORDER BY grp ASC, category ASC NULLS LAST, severity ASC NULLS LAST"
+   },
+   {
+    "sql": "SELECT category, severity, GROUPING(category) AS gc, GROUPING(severity) AS gs, SUM(cost) AS total_cost FROM tickets GROUP BY CUBE (category, severity) ORDER BY gc ASC, gs ASC, category ASC NULLS LAST, severity ASC NULLS LAST"
+   }
+  ]
+ },
+ {
+  "name": "generate_series_gap_fill_and_window_lag",
+  "service": "postgres",
+  "expect": "generate_series fills integer gaps for running SUM and LAG with explicit default, supports negative steps and empty ranges, and raises 22023 on step zero.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE daily_orders (day_num INTEGER PRIMARY KEY, revenue NUMERIC(10,2) NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO daily_orders (day_num, revenue) VALUES (1, 10.50), (2, 20.00), (4, 15.25), (6, 40.00)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT gs AS day_num, COALESCE(d.revenue, 0.00) AS rev, SUM(COALESCE(d.revenue, 0.00)) OVER (ORDER BY gs ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_rev, LAG(d.revenue, 1, -1.00) OVER (ORDER BY gs) AS prev_raw FROM generate_series(1, 7) AS gs LEFT JOIN daily_orders d ON d.day_num = gs ORDER BY gs"
+   },
+   {
+    "sql": "SELECT 'desc' AS mode, x FROM generate_series(7, 1, -2) AS x UNION ALL SELECT 'empty' AS mode, x FROM generate_series(5, 1, 1) AS x ORDER BY mode ASC, x DESC"
+   },
+   {
+    "sql": "SELECT x FROM generate_series(1, 5, 0) AS x"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "timestamptz_timestamp_arithmetic_at_time_zone",
+  "service": "postgres",
+  "expect": "TIMESTAMPTZ normalizes input offsets to UTC across DST transitions, AT TIME ZONE flips between TIMESTAMPTZ and TIMESTAMP, DATE minus DATE returns INTEGER, and EXTRACT returns NUMERIC.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE events (id INTEGER PRIMARY KEY, ts_utc TIMESTAMPTZ NOT NULL, ts_local TIMESTAMP NOT NULL, ev_date DATE NOT NULL, ev_time TIME NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO events (id, ts_utc, ts_local, ev_date, ev_time) VALUES (1, '2024-03-10 01:30:00-05', '2024-03-10 09:00:00', '2024-03-10', '01:30:00'), (2, '2024-03-10 03:30:00-04', '2024-03-10 18:00:00', '2024-03-15', '14:45:30')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, ts_utc, ts_utc AT TIME ZONE 'America/New_York' AS ny_wall, ts_local AT TIME ZONE 'Asia/Tokyo' AS tokyo_as_utc, ev_date - DATE '2024-03-01' AS days_since, ts_utc - TIMESTAMPTZ '2024-03-10 00:00:00+00' AS elapsed FROM events ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, (ts_utc = TIMESTAMPTZ '2024-03-10 06:30:00+00') AS matches_instant, EXTRACT(HOUR FROM ts_utc) AS utc_hour, ev_time - TIME '01:15:00' AS time_diff FROM events ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "numeric_rounding_vs_double_precision_and_overflow",
+  "service": "postgres",
+  "expect": "ROUND(NUMERIC) rounds halves away from zero and supports negative scales while ROUND(DOUBLE PRECISION) rounds halves to even and rejects 2-arg form (42883); NUMERIC(8,2) rejects overflow (22003).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ledger (id INTEGER PRIMARY KEY, amt NUMERIC(8,2) NOT NULL, raw_num NUMERIC NOT NULL, flt DOUBLE PRECISION NOT NULL, r32 REAL NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO ledger (id, amt, raw_num, flt, r32) VALUES (1, 2.50, 2.5, 2.5, 0.5), (2, -2.50, -2.5, -2.5, 1.5), (3, 3.50, 3.5, 3.5, 2.5), (4, 125.45, 1235.0, 0.1, 0.25)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, ROUND(raw_num) AS r_num, ROUND(flt) AS r_flt, ROUND(raw_num, -1) AS r_tens, TRUNC(raw_num) AS t_num, (0.1::numeric + 0.2::numeric = 0.3::numeric) AS num_eq, (0.1::double precision + 0.2::double precision = 0.3::double precision) AS flt_eq FROM ledger ORDER BY id"
+   },
+   {
+    "sql": "SELECT SUM(amt) AS sum_amt, ROUND(AVG(amt), 4) AS avg_amt, SUM(r32) AS sum_real FROM ledger"
+   },
+   {
+    "sql": "SELECT ROUND(flt, 1) FROM ledger WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO ledger (id, amt, raw_num, flt, r32) VALUES (5, 1000000.00, 1, 1, 1)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "identity_always_by_default_and_truncate_cascade",
+  "service": "postgres",
+  "expect": "GENERATED ALWAYS rejects explicit values without OVERRIDING SYSTEM VALUE (428C9), GENERATED BY DEFAULT does not advance sequence on explicit insert causing 23505, and TRUNCATE RESTART IDENTITY CASCADE resets both tables.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE orgs (id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE members (id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES orgs(id), handle TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO orgs (name) VALUES ('alpha')"
+   },
+   {
+    "sql": "INSERT INTO members (id, org_id, handle) VALUES (1, 1, 'alice')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO orgs (id, name) VALUES (10, 'gamma')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO orgs (id, name) OVERRIDING SYSTEM VALUE VALUES (10, 'gamma') RETURNING id, name"
+   },
+   {
+    "sql": "INSERT INTO members (org_id, handle) VALUES (1, 'bob')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO members (org_id, handle) VALUES (1, 'bob') RETURNING id, handle"
+   },
+   {
+    "sql": "TRUNCATE orgs"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "TRUNCATE orgs RESTART IDENTITY CASCADE"
+   },
+   {
+    "sql": "INSERT INTO orgs (name) VALUES ('fresh') RETURNING id, name"
+   },
+   {
+    "sql": "INSERT INTO members (org_id, handle) VALUES (1, 'carol') RETURNING id, handle"
+   }
+  ]
+ },
+ {
+  "name": "partial_unique_index_on_conflict_predicates",
+  "service": "postgres",
+  "expect": "ON CONFLICT fails (42P10) without matching partial unique index WHERE predicate, allows duplicate inactive rows, and emits 0 rows in RETURNING when DO UPDATE WHERE is false.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL, active BOOLEAN NOT NULL, logins INTEGER NOT NULL DEFAULT 0)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX users_active_email_uq ON users (email) WHERE active"
+   },
+   {
+    "sql": "INSERT INTO users (email, active, logins) VALUES ('a@x.io', true, 1), ('a@x.io', false, 5), ('a@x.io', false, 6)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO users (email, active, logins) VALUES (%s, %s, %s) ON CONFLICT (email) DO NOTHING",
+    "params": [
+     "a@x.io",
+     true,
+     2
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO users (email, active, logins) VALUES (%s, %s, %s) ON CONFLICT (email) WHERE active DO UPDATE SET logins = EXCLUDED.logins WHERE users.logins < EXCLUDED.logins RETURNING id, email, logins",
+    "params": [
+     "a@x.io",
+     true,
+     0
+    ]
+   },
+   {
+    "sql": "INSERT INTO users (email, active, logins) VALUES (%s, %s, %s) ON CONFLICT (email) WHERE active DO UPDATE SET logins = EXCLUDED.logins WHERE users.logins < EXCLUDED.logins RETURNING id, email, logins",
+    "params": [
+     "a@x.io",
+     true,
+     9
+    ]
+   },
+   {
+    "sql": "SELECT id, email, active, logins FROM users ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "delete_using_values_duplicate_matches",
+  "service": "postgres",
+  "expect": "DELETE ... USING a VALUES list with multiple matching rows deletes and returns each target row at most once with accurate rowcount.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE inventory (sku TEXT PRIMARY KEY, warehouse TEXT NOT NULL, qty INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO inventory (sku, warehouse, qty) VALUES ('A', 'east', 5), ('B', 'east', 12), ('C', 'west', 3), ('D', 'west', 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH gone AS (DELETE FROM inventory i USING (VALUES ('A', 10), ('A', 20), ('B', 5), ('Z', 100)) AS v(sku, max_qty) WHERE i.sku = v.sku AND i.qty <= v.max_qty RETURNING i.sku, i.qty) SELECT sku, qty FROM gone ORDER BY sku"
+   },
+   {
+    "sql": "DELETE FROM inventory i USING (VALUES ('C'), ('C')) AS v(sku) WHERE i.sku = v.sku"
+   },
+   {
+    "sql": "SELECT sku, warehouse, qty FROM inventory ORDER BY sku"
+   }
+  ]
+ },
+ {
+  "name": "row_comparison_keyset_pagination_nulls",
+  "service": "postgres",
+  "expect": "Row comparisons short-circuit on the first unequal component so (1, NULL) < (2, 1) is TRUE while (1, NULL) < (1, 2) is NULL, and IS DISTINCT FROM treats NULL equal to NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE feed (id INTEGER PRIMARY KEY, priority SMALLINT, title TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO feed (id, priority, title) VALUES (1, 1, 'p1'), (2, 2, 'p2a'), (3, 2, 'p2b'), (4, 2, 'p2c'), (5, 3, 'p3'), (6, NULL, 'pnull')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, priority, title FROM feed WHERE (priority, id) > (2, 3) ORDER BY priority ASC NULLS LAST, id ASC"
+   },
+   {
+    "sql": "SELECT idx, (a, b) < (c, d) AS lt_res, (a, b) = (c, d) AS eq_res, (a, b) IS DISTINCT FROM (c, d) AS dist_res FROM (VALUES (1, 1, NULL::integer, 2, 1), (2, 1, NULL::integer, 1, 2), (3, 1, NULL::integer, 1, NULL::integer), (4, 1, 2, 1, 2), (5, NULL::integer, 1, NULL::integer, 2)) AS v(idx, a, b, c, d) ORDER BY idx"
+   }
+  ]
+ },
+ {
+  "name": "update_from_values_and_simultaneous_column_swap",
+  "service": "postgres",
+  "expect": "UPDATE SET a = b, b = a evaluates RHS simultaneously from old values, UPDATE ... FROM leaves unmatched rows untouched, while scalar subquery UPDATE overwrites unmatched rows with NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE pairs (id INTEGER PRIMARY KEY, a INTEGER NOT NULL, b INTEGER NOT NULL, tag TEXT)"
+   },
+   {
+    "sql": "INSERT INTO pairs (id, a, b, tag) VALUES (1, 10, 20, 'init1'), (2, 30, 40, 'init2'), (3, 50, 60, 'init3'), (4, 70, 80, 'init4')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH swapped AS (UPDATE pairs SET a = b, b = a WHERE id <= 2 RETURNING id, a, b) SELECT id, a, b FROM swapped ORDER BY id"
+   },
+   {
+    "sql": "UPDATE pairs p SET tag = v.new_tag, a = p.a + v.delta FROM (VALUES (2, 'hit', 10), (3, 'hit', 20), (99, 'miss', 5)) AS v(id, new_tag, delta) WHERE p.id = v.id"
+   },
+   {
+    "sql": "UPDATE pairs SET tag = (SELECT v.lbl FROM (VALUES (1, 'one')) AS v(id, lbl) WHERE v.id = pairs.id) WHERE id IN (1, 2)"
+   },
+   {
+    "sql": "SELECT id, a, b, tag FROM pairs ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "on_conflict_same_row_twice_vs_do_nothing",
+  "service": "postgres",
+  "expect": "INSERT ... ON CONFLICT DO UPDATE rejects affecting the same conflict key twice in one command (21000) for both existing and new keys, while DO NOTHING silently keeps the first row.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE counters (k TEXT PRIMARY KEY, n INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO counters (k, n) VALUES ('x', 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT sp1"
+   },
+   {
+    "sql": "INSERT INTO counters (k, n) VALUES ('x', 10), ('x', 20) ON CONFLICT (k) DO UPDATE SET n = counters.n + EXCLUDED.n"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "sql": "INSERT INTO counters (k, n) VALUES ('y', 10), ('y', 20) ON CONFLICT (k) DO UPDATE SET n = counters.n + EXCLUDED.n"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "sql": "WITH ins AS (INSERT INTO counters (k, n) VALUES ('x', 10), ('y', 10), ('y', 20), ('z', 30) ON CONFLICT (k) DO NOTHING RETURNING k, n) SELECT k, n FROM ins ORDER BY k"
+   },
+   {
+    "sql": "SELECT k, n FROM counters ORDER BY k"
+   }
+  ]
+ },
+ {
+  "name": "set_ops_except_all_intersect_all_precedence",
+  "service": "postgres",
+  "expect": "EXCEPT ALL and INTERSECT ALL preserve multiset multiplicities matching NULL with NULL, and INTERSECT binds tighter than UNION.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE bag_a (v INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE bag_b (v INTEGER)"
+   },
+   {
+    "sql": "CREATE TABLE bag_c (v INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO bag_a (v) VALUES (1), (1), (1), (2), (NULL), (NULL)"
+   },
+   {
+    "sql": "INSERT INTO bag_b (v) VALUES (1), (2), (2), (NULL)"
+   },
+   {
+    "sql": "INSERT INTO bag_c (v) VALUES (1), (3), (NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT v FROM bag_a EXCEPT ALL SELECT v FROM bag_b ORDER BY v ASC NULLS LAST"
+   },
+   {
+    "sql": "SELECT v FROM bag_a INTERSECT ALL SELECT v FROM bag_b ORDER BY v ASC NULLS LAST"
+   },
+   {
+    "sql": "SELECT v FROM bag_c UNION SELECT v FROM bag_a INTERSECT SELECT v FROM bag_b ORDER BY v ASC NULLS LAST"
+   }
+  ]
+ },
+ {
+  "name": "view_star_expansion_freeze_and_alter_drop_column",
+  "service": "postgres",
+  "expect": "CREATE VIEW freezes SELECT * columns before ALTER TABLE ADD COLUMN, blocks ALTER TABLE DROP COLUMN (2BP01), rejects dropping view columns via CREATE OR REPLACE VIEW (42P16), and allows appending columns.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price NUMERIC(8,2) NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO products (id, name, price) VALUES (1, 'pen', 2.50), (2, 'pad', 5.00)"
+   },
+   {
+    "sql": "CREATE VIEW v_products AS SELECT * FROM products"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE products ADD COLUMN cost NUMERIC(8,2) NOT NULL DEFAULT 1.50"
+   },
+   {
+    "sql": "SELECT * FROM v_products ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE products DROP COLUMN price"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW v_products AS SELECT id, name FROM products"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW v_products AS SELECT id, name, price, (price * 2) AS doubled FROM products"
+   },
+   {
+    "sql": "SELECT id, name, price, doubled FROM v_products ORDER BY id"
+   },
+   {
+    "sql": "DROP VIEW v_products"
+   },
+   {
+    "sql": "ALTER TABLE products DROP COLUMN price"
+   },
+   {
+    "sql": "SELECT id, name FROM products ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "transactional_ddl_savepoint_and_release_semantics",
+  "service": "postgres",
+  "expect": "DDL (ALTER TABLE, DROP TABLE, DROP SEQUENCE) is fully transactional across savepoints and rollbacks, and RELEASE SAVEPOINT destroys nested inner savepoints (3B001).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE base (id INTEGER PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE SEQUENCE s_ddl START WITH 5"
+   },
+   {
+    "sql": "INSERT INTO base (id, v) VALUES (1, 'orig')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT sp_outer"
+   },
+   {
+    "sql": "ALTER TABLE base ADD COLUMN extra INTEGER NOT NULL DEFAULT 42"
+   },
+   {
+    "sql": "DROP SEQUENCE s_ddl"
+   },
+   {
+    "sql": "SAVEPOINT sp_inner"
+   },
+   {
+    "sql": "DROP TABLE base"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_inner"
+   },
+   {
+    "sql": "SELECT id, v, extra FROM base ORDER BY id"
+   },
+   {
+    "sql": "RELEASE SAVEPOINT sp_outer"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_inner"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT * FROM base ORDER BY id"
+   },
+   {
+    "sql": "SELECT nextval('s_ddl') AS seq_alive"
+   }
+  ]
+ },
+ {
+  "name": "aborted_transaction_25p02_recovery",
+  "service": "postgres",
+  "expect": "After a constraint error inside a transaction, PostgreSQL rejects all subsequent commands with 25P02 until ROLLBACK, discarding earlier uncommitted writes in the same transaction.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO notes (id, body) VALUES (1, 'committed')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO notes (id, body) VALUES (2, 'uncommitted')"
+   },
+   {
+    "sql": "INSERT INTO notes (id, body) VALUES (3, NULL)"
+   },
+   {
+    "sql": "SELECT id, body FROM notes ORDER BY id"
+   },
+   {
+    "sql": "SELECT 1 AS ping"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, body FROM notes ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_vs_nulls_not_distinct_and_check",
+  "service": "postgres",
+  "expect": "Standard UNIQUE allows multiple NULLs, UNIQUE NULLS NOT DISTINCT rejects a second NULL (23505), and CHECK passes NULL while rejecting FALSE (23514).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tokens (id INTEGER PRIMARY KEY, opt_code TEXT UNIQUE, strict_code TEXT UNIQUE NULLS NOT DISTINCT, score INTEGER CHECK (score > 0))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO tokens (id, opt_code, strict_code, score) VALUES (1, NULL, NULL, NULL), (2, NULL, 'S1', 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO tokens (id, opt_code, strict_code, score) VALUES (3, NULL, NULL, 5)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO tokens (id, opt_code, strict_code, score) VALUES (4, 'C1', 'S2', 0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, opt_code, strict_code, score FROM tokens ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "varchar_trailing_spaces_explicit_cast_and_utf8",
+  "service": "postgres",
+  "expect": "VARCHAR(5) silently truncates excess trailing spaces on INSERT to length 5, rejects non-space overflow (22001) unless explicitly cast, treats trailing spaces as significant in equality, and counts UTF-8 characters not bytes.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE codes (id INTEGER PRIMARY KEY, code VARCHAR(5) NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO codes (id, code) VALUES (%s, %s)",
+    "params": [
+     1,
+     "abc   "
+    ]
+   },
+   {
+    "sql": "INSERT INTO codes (id, code) VALUES (2, 'abcdef'::varchar(5))"
+   },
+   {
+    "sql": "INSERT INTO codes (id, code) VALUES (%s, %s)",
+    "params": [
+     3,
+     "ééééé"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO codes (id, code) VALUES (%s, %s)",
+    "params": [
+     4,
+     "abc  d"
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, code, LENGTH(code) AS char_len, OCTET_LENGTH(code) AS byte_len, (code = 'abc') AS eq_trimmed FROM codes ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "integer_division_modulo_overflow_and_sum_types",
+  "service": "postgres",
+  "expect": "Integer division truncates toward zero with dividend-sign modulo, SMALLINT and INTEGER arithmetic overflow with 22003, and SUM widens SMALLINT/INTEGER to BIGINT and BIGINT to NUMERIC.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nums (id INTEGER PRIMARY KEY, s SMALLINT NOT NULL, i INTEGER NOT NULL, b BIGINT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO nums (id, s, i, b) VALUES (1, 32767, 2147483647, 9000000000000000000), (2, 10, 10, 9000000000000000000), (3, 5, 5, -1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT (-7 / 2) AS div_neg, (-7 % 2) AS mod_neg_lhs, (7 % -2) AS mod_neg_rhs, (-7 / -2) AS div_both_neg, (-7 % -2) AS mod_both_neg"
+   },
+   {
+    "sql": "SELECT SUM(s) AS sum_s, SUM(i) AS sum_i, SUM(b) AS sum_b FROM nums"
+   },
+   {
+    "sql": "SELECT s + 1::smallint FROM nums WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT i + 1 FROM nums WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT s + 1 AS promoted_int FROM nums WHERE id = 1"
+   }
+  ]
+ },
+ {
+  "name": "array_any_all_nulls_empty_and_agg_order",
+  "service": "postgres",
+  "expect": "= ANY short-circuits TRUE over NULL while <> ALL yields NULL on mismatch with NULL and TRUE on empty arrays; array_agg retains NULLs while string_agg skips them.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, grp TEXT NOT NULL, val INTEGER, tag TEXT)"
+   },
+   {
+    "sql": "INSERT INTO items (id, grp, val, tag) VALUES (1, 'g1', 10, 'x'), (2, 'g1', 20, NULL), (3, 'g1', NULL, 'z'), (4, 'g2', NULL, NULL), (5, 'g2', 30, 'm')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, val, (val = ANY(ARRAY[10, NULL])) AS eq_any_null, (val <> ALL(ARRAY[10, NULL])) AS neq_all_null, (val = ANY(ARRAY[]::integer[])) AS eq_any_empty, (val <> ALL(ARRAY[]::integer[])) AS neq_all_empty FROM items ORDER BY id"
+   },
+   {
+    "sql": "SELECT grp, array_agg(val ORDER BY id DESC) AS vals, string_agg(tag, '|' ORDER BY id ASC) AS tags FROM items GROUP BY grp ORDER BY grp"
+   }
+  ]
+ },
+ {
+  "name": "not_in_null_trap_vs_not_exists_and_left_join",
+  "service": "postgres",
+  "expect": "A single NULL in a subquery makes NOT IN return zero rows, whereas NOT EXISTS and filtered NOT IN return all unmatched parent rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE parents (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO parents (id, name) VALUES (1, 'p1'), (2, 'p2'), (3, 'p3')"
+   },
+   {
+    "sql": "INSERT INTO children (id, parent_id) VALUES (10, 1), (20, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM parents WHERE id NOT IN (SELECT parent_id FROM children) ORDER BY id"
+   },
+   {
+    "sql": "SELECT p.id FROM parents p WHERE NOT EXISTS (SELECT 1 FROM children c WHERE c.parent_id = p.id) ORDER BY p.id"
+   },
+   {
+    "sql": "SELECT id FROM parents WHERE id IN (SELECT parent_id FROM children) ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM parents WHERE id NOT IN (SELECT parent_id FROM children WHERE parent_id IS NOT NULL) ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "recursive_cte_cyclic_graph_union_vs_tree_rollup",
+  "service": "postgres",
+  "expect": "WITH RECURSIVE using UNION deduplicates visited states and terminates on a cyclic graph, while UNION ALL accumulates depth, path, and weight over an acyclic filter.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE edges (src INTEGER NOT NULL, dst INTEGER NOT NULL, weight INTEGER NOT NULL, PRIMARY KEY (src, dst))"
+   },
+   {
+    "sql": "INSERT INTO edges (src, dst, weight) VALUES (1, 2, 5), (2, 3, 7), (3, 1, 9), (2, 4, 3), (4, 5, 4)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH RECURSIVE reach(node) AS (SELECT 1 UNION SELECT e.dst FROM edges e JOIN reach r ON e.src = r.node) SELECT node FROM reach ORDER BY node"
+   },
+   {
+    "sql": "WITH RECURSIVE paths(node, depth, total_w, trail) AS (SELECT 1, 0, 0, '1'::text UNION ALL SELECT e.dst, p.depth + 1, p.total_w + e.weight, p.trail || '->' || e.dst::text FROM edges e JOIN paths p ON e.src = p.node WHERE e.dst > e.src) SELECT node, depth, total_w, trail FROM paths ORDER BY depth ASC, node ASC, trail ASC"
+   }
+  ]
+ },
+ {
+  "name": "window_frames_default_range_rows_and_groups",
+  "service": "postgres",
+  "expect": "Default ORDER BY window frame is RANGE (summing ties together and making LAST_VALUE return current row), distinct from ROWS, value-distance RANGE, and peer-group GROUPS frames.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE scores (id INTEGER PRIMARY KEY, bucket INTEGER NOT NULL, pts INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO scores (id, bucket, pts) VALUES (1, 10, 1), (2, 10, 2), (3, 20, 4), (4, 20, 8), (5, 25, 16), (6, 40, 32)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, bucket, pts, SUM(pts) OVER (ORDER BY bucket) AS default_range_sum, SUM(pts) OVER (ORDER BY bucket, id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS rows_sum, SUM(pts) OVER (ORDER BY bucket RANGE BETWEEN 5 PRECEDING AND 5 FOLLOWING) AS range_sum, SUM(pts) OVER (ORDER BY bucket GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS groups_sum, LAST_VALUE(id) OVER (ORDER BY bucket, id) AS default_last_id, LAST_VALUE(id) OVER (ORDER BY bucket, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS full_last_id FROM scores ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "window_filter_aggregates_bool_and_avg_type",
+  "service": "postgres",
+  "expect": "BOOL_AND and BOOL_OR ignore NULLs (returning NULL only on all-NULL groups), AVG(INTEGER) returns exact NUMERIC, and FILTER works inside both grouped and window aggregates.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE checks (id INTEGER PRIMARY KEY, suite TEXT NOT NULL, passed BOOLEAN, ms INTEGER)"
+   },
+   {
+    "sql": "INSERT INTO checks (id, suite, passed, ms) VALUES (1, 'a', true, 10), (2, 'a', NULL, 20), (3, 'a', true, 31), (4, 'b', false, 15), (5, 'b', NULL, NULL), (6, 'c', NULL, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT suite, COUNT(*) AS n, COUNT(passed) AS n_bool, BOOL_AND(passed) AS all_ok, BOOL_OR(passed) AS any_ok, AVG(ms) AS avg_ms, COUNT(*) FILTER (WHERE passed IS TRUE) AS pass_cnt FROM checks GROUP BY suite ORDER BY suite"
+   },
+   {
+    "sql": "SELECT id, suite, COUNT(*) FILTER (WHERE passed IS NOT FALSE) OVER (PARTITION BY suite ORDER BY id) AS running_non_fail, SUM(ms) FILTER (WHERE passed IS TRUE) OVER (PARTITION BY suite) AS suite_pass_ms FROM checks ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "full_outer_join_on_vs_where_and_null_join",
+  "service": "postgres",
+  "expect": "FULL OUTER JOIN retains rows failing an ON predicate with NULL counterparts and skips NULL=NULL matches unless joined with IS NOT DISTINCT FROM.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE left_t (id INTEGER PRIMARY KEY, tag TEXT, active BOOLEAN NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE right_t (id INTEGER PRIMARY KEY, tag TEXT, flag BOOLEAN NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO left_t (id, tag, active) VALUES (1, 'k1', true), (2, 'k2', true), (3, NULL, false)"
+   },
+   {
+    "sql": "INSERT INTO right_t (id, tag, flag) VALUES (10, 'k1', true), (20, 'k2', false), (30, NULL, true), (40, 'k4', true)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT l.id AS lid, r.id AS rid, l.tag AS ltag, r.tag AS rtag FROM left_t l FULL OUTER JOIN right_t r ON l.tag = r.tag AND r.flag IS TRUE ORDER BY lid ASC NULLS LAST, rid ASC NULLS LAST"
+   },
+   {
+    "sql": "SELECT l.id AS lid, r.id AS rid, l.tag AS ltag, r.tag AS rtag FROM left_t l FULL OUTER JOIN right_t r ON l.tag IS NOT DISTINCT FROM r.tag ORDER BY lid ASC NULLS LAST, rid ASC NULLS LAST"
+   }
+  ]
+ },
+ {
+  "name": "empty_table_aggregates_and_having_without_group_by",
+  "service": "postgres",
+  "expect": "Aggregating an empty table without GROUP BY produces one row (filtered by HAVING without GROUP BY), whereas GROUP BY produces zero rows even with COALESCE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE orders (id INTEGER PRIMARY KEY, region TEXT NOT NULL, amount NUMERIC(10,2))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT COUNT(*) AS c, SUM(amount) AS s, COALESCE(SUM(amount), 0.00) AS cs FROM orders"
+   },
+   {
+    "sql": "SELECT region, COUNT(*) AS c, COALESCE(SUM(amount), 0.00) AS cs FROM orders GROUP BY region ORDER BY region"
+   },
+   {
+    "sql": "SELECT COUNT(*) AS c FROM orders HAVING COUNT(*) = 0"
+   },
+   {
+    "sql": "SELECT COUNT(*) AS c FROM orders HAVING COUNT(*) > 0"
+   },
+   {
+    "sql": "SELECT COUNT(*) AS c FROM orders WHERE amount > 10 HAVING COUNT(*) = 0"
+   }
+  ]
+ },
+ {
+  "name": "order_by_alias_vs_expression_and_group_by_scoping",
+  "service": "postgres",
+  "expect": "ORDER BY bare identifier resolves to output alias while ORDER BY expression resolves to input column; GROUP BY prefers input column over conflicting alias (42803) but uses non-conflicting aliases.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE coords (id INTEGER PRIMARY KEY, a INTEGER NOT NULL, b INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO coords (id, a, b) VALUES (1, 10, 300), (2, 20, 200), (3, 30, 100)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, a AS b, b AS a FROM coords ORDER BY a"
+   },
+   {
+    "sql": "SELECT id, a AS b, b AS a FROM coords ORDER BY a + 0"
+   },
+   {
+    "sql": "SELECT a + b AS total, COUNT(*) AS cnt FROM coords GROUP BY total ORDER BY total"
+   },
+   {
+    "sql": "SELECT b AS a, COUNT(*) AS cnt FROM coords GROUP BY a ORDER BY a"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "boolean_three_valued_logic_and_strict_typing",
+  "service": "postgres",
+  "expect": "BOOLEAN orders false < true < NULL, IS NOT TRUE / IS NOT FALSE evaluate to TRUE on NULL, AND/OR short-circuit with false/true over NULL, and boolean = integer fails (42883).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE flags (id INTEGER PRIMARY KEY, active BOOLEAN)"
+   },
+   {
+    "sql": "INSERT INTO flags (id, active) VALUES (1, true), (2, false), (3, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, active, (active IS TRUE) AS is_t, (active IS NOT TRUE) AS is_nt, (active IS FALSE) AS is_f, (active IS NOT FALSE) AS is_nf, (active IS UNKNOWN) AS is_u, (NOT active) AS neg, (active AND false) AS and_f, (active OR true) AS or_t FROM flags ORDER BY active ASC, id ASC"
+   },
+   {
+    "sql": "SELECT id FROM flags WHERE active = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, active::integer AS as_int FROM flags ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "uuid_canonical_normalization_fk_and_ordering",
+  "service": "postgres",
+  "expect": "UUID accepts uppercase, hyphenless, and braced literals, normalizes to lowercase hyphenated form, enforces semantic uniqueness (23505) and FK matches across formats, and rejects bad syntax (22P02).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tenants (id UUID PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE api_keys (id UUID PRIMARY KEY, tenant_id UUID NOT NULL REFERENCES tenants(id), label TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO tenants (id, name) VALUES (%s, %s)",
+    "params": [
+     "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11",
+     "acme"
+    ]
+   },
+   {
+    "sql": "INSERT INTO tenants (id, name) VALUES (%s, %s)",
+    "params": [
+     "00eebc999c0b4ef8bb6d6bb9bd380a02",
+     "beta"
+    ]
+   },
+   {
+    "sql": "INSERT INTO api_keys (id, tenant_id, label) VALUES ('11111111-2222-3333-4444-555555555555', '{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11}', 'primary')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO tenants (id, name) VALUES ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'dup')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO tenants (id, name) VALUES ('not-a-uuid', 'bad')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT t.id, t.name, k.id AS key_id, k.label FROM tenants t LEFT JOIN api_keys k ON k.tenant_id = t.id ORDER BY t.id ASC, k.id ASC NULLS LAST"
+   }
+  ]
+ },
+ {
+  "name": "date_leap_year_month_clamp_and_time_24",
+  "service": "postgres",
+  "expect": "Adding INTERVAL '1 month' to Jan 31 clamps to Feb 29/28 as TIMESTAMP, TIME '24:00:00' is valid and greater than 23:59:59, and non-leap Feb 29 or 24:00:01 fail with 22008.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE schedules (id INTEGER PRIMARY KEY, start_date DATE NOT NULL, cutoff TIME NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO schedules (id, start_date, cutoff) VALUES (1, '2024-01-31', '24:00:00'), (2, '2024-02-29', '00:00:00'), (3, '2023-01-31', '23:59:59')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, start_date + INTERVAL '1 month' AS plus_month, start_date + 1 AS plus_day, cutoff, (cutoff > TIME '23:59:59') AS is_after_235959, (cutoff = TIME '00:00:00') AS eq_midnight, (TIME '24:00:00' - cutoff) AS until_24 FROM schedules ORDER BY id"
+   },
+   {
+    "sql": "SELECT DATE '2023-02-29'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT TIME '24:00:01'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "foreign_key_cascade_set_null_and_restrict",
+  "service": "postgres",
+  "expect": "Single-column FKs enforce NO ACTION (23503), ON DELETE CASCADE, and ON DELETE SET NULL across three tables while allowing NULL FK values and savepoint recovery.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE depts (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE emps (id INTEGER PRIMARY KEY, dept_id INTEGER REFERENCES depts(id) ON DELETE SET NULL, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE audits (id INTEGER PRIMARY KEY, dept_id INTEGER NOT NULL REFERENCES depts(id) ON DELETE CASCADE, emp_id INTEGER REFERENCES emps(id))"
+   },
+   {
+    "sql": "INSERT INTO depts (id, name) VALUES (1, 'core'), (2, 'edge')"
+   },
+   {
+    "sql": "INSERT INTO emps (id, dept_id, name) VALUES (1, 1, 'ada'), (2, 2, 'lin'), (3, NULL, 'sam')"
+   },
+   {
+    "sql": "INSERT INTO audits (id, dept_id, emp_id) VALUES (10, 1, 1), (20, 2, 2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT s1"
+   },
+   {
+    "sql": "DELETE FROM emps WHERE id = 1"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s1"
+   },
+   {
+    "sql": "DELETE FROM depts WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, dept_id, name FROM emps ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, dept_id, emp_id FROM audits ORDER BY id"
+   },
+   {
+    "sql": "DELETE FROM emps WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, dept_id, name FROM emps ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "alter_table_add_not_null_and_drop_readd_column",
+  "service": "postgres",
+  "expect": "ALTER TABLE ADD COLUMN NOT NULL without DEFAULT fails (23502) on populated table, with DEFAULT backfills existing rows, and dropping then re-adding the column name with a new type starts fresh with NULLs.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE configs (id INTEGER PRIMARY KEY, k TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO configs (id, k) VALUES (1, 'a'), (2, 'b')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE configs ADD COLUMN bad INTEGER NOT NULL"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE configs ADD COLUMN retries INTEGER NOT NULL DEFAULT 3"
+   },
+   {
+    "sql": "CREATE INDEX configs_retries_idx ON configs (retries)"
+   },
+   {
+    "sql": "INSERT INTO configs (id, k) VALUES (3, 'c')"
+   },
+   {
+    "sql": "ALTER TABLE configs DROP COLUMN retries"
+   },
+   {
+    "sql": "ALTER TABLE configs ADD COLUMN retries TEXT"
+   },
+   {
+    "sql": "UPDATE configs SET retries = 'high' WHERE id = 2"
+   },
+   {
+    "sql": "SELECT id, k, retries FROM configs ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "case_coalesce_nullif_short_circuit_and_types",
+  "service": "postgres",
+  "expect": "COALESCE and CASE short-circuit column division by zero when earlier arguments match, NULLIF turns zero denominators into NULL, unguarded division fails (22012), and COALESCE widens mixed types to NUMERIC.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ratios (id INTEGER PRIMARY KEY, cached INTEGER, num INTEGER NOT NULL, denom INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO ratios (id, cached, num, denom) VALUES (1, 99, 100, 0), (2, NULL, 100, 4), (3, NULL, 100, 0)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, COALESCE(cached, CASE WHEN denom <> 0 THEN num / denom ELSE -1 END) AS safe_val, num / NULLIF(denom, 0) AS nullif_div, COALESCE(cached, 100 / denom) AS short_circuit_val FROM ratios WHERE id IN (1, 2) ORDER BY id"
+   },
+   {
+    "sql": "SELECT COALESCE(cached, 100 / denom) FROM ratios WHERE id = 3"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT COALESCE(NULL::smallint, 5::integer, 2.5::numeric) AS widened, NULLIF(5, 5) AS eq_null, NULLIF(5, 6) AS neq_val, NULLIF(NULL::integer, 5) AS null_first"
+   }
+  ]
+ },
+ {
+  "name": "writable_cte_three_table_pipeline",
+  "service": "postgres",
+  "expect": "Chained DELETE, INSERT, and UPDATE CTEs move rows atomically across three tables while the outer SELECT still observes the pre-delete snapshot of inbox.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE inbox (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, processed BOOLEAN NOT NULL DEFAULT false)"
+   },
+   {
+    "sql": "CREATE TABLE archive (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE stats (bucket TEXT PRIMARY KEY, moved_count INTEGER NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO inbox (id, payload, processed) VALUES (1, 'p1', true), (2, 'p2', false), (3, 'p3', true), (4, 'p4', false)"
+   },
+   {
+    "sql": "INSERT INTO stats (bucket, moved_count) VALUES ('done', 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH moved AS (DELETE FROM inbox WHERE processed RETURNING id, payload), archived AS (INSERT INTO archive (id, payload) SELECT id, payload FROM moved RETURNING id), updated AS (UPDATE stats SET moved_count = moved_count + (SELECT COUNT(*) FROM moved) WHERE bucket = 'done' RETURNING bucket, moved_count) SELECT 'archived' AS phase, a.id AS val FROM archived a UNION ALL SELECT 'inbox_snapshot' AS phase, i.id AS val FROM inbox i UNION ALL SELECT 'stat_after' AS phase, u.moved_count AS val FROM updated u ORDER BY phase ASC, val ASC"
+   },
+   {
+    "sql": "SELECT 'archive' AS tbl, COUNT(*)::integer AS cnt FROM archive UNION ALL SELECT 'inbox' AS tbl, COUNT(*)::integer AS cnt FROM inbox UNION ALL SELECT 'stats' AS tbl, moved_count AS cnt FROM stats ORDER BY tbl"
+   }
+  ]
+ },
+ {
+  "name": "like_case_sensitivity_ilike_and_escape",
+  "service": "postgres",
+  "expect": "PostgreSQL LIKE is case-sensitive (unlike SQLite), ILIKE is case-insensitive, ESCAPE matches literal percent and underscore, and NULL inputs propagate NULL through LIKE and NOT LIKE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE docs (id INTEGER PRIMARY KEY, title TEXT)"
+   },
+   {
+    "sql": "INSERT INTO docs (id, title) VALUES (1, '50% off_now'), (2, '500 offXnow'), (3, 'Alpha_Beta'), (4, 'alpha_beta'), (5, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, title FROM docs WHERE title LIKE %s ORDER BY id",
+    "params": [
+     "alpha%"
+    ]
+   },
+   {
+    "sql": "SELECT id, title FROM docs WHERE title ILIKE %s ORDER BY id",
+    "params": [
+     "alpha%"
+    ]
+   },
+   {
+    "sql": "SELECT id, title FROM docs WHERE title LIKE %s ESCAPE '!' ORDER BY id",
+    "params": [
+     "50!% off!_now"
+    ]
+   },
+   {
+    "sql": "SELECT id, (title LIKE '%') AS any_match, (title NOT LIKE 'Z%') AS not_z FROM docs ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "correlated_scalar_subquery_cardinality_and_values",
+  "service": "postgres",
+  "expect": "Scalar subquery returns NULL on zero rows, raises 21000 when returning multiple rows (unlike SQLite which picks the first), and pairs with VALUES and EXISTS.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE payments (id INTEGER PRIMARY KEY, cust_id INTEGER NOT NULL REFERENCES customers(id), amt NUMERIC(8,2) NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO customers (id, name) VALUES (1, 'alice'), (2, 'bob'), (3, 'cara')"
+   },
+   {
+    "sql": "INSERT INTO payments (id, cust_id, amt) VALUES (10, 1, 25.00), (11, 1, 40.00), (12, 2, 15.50)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT c.id, c.name, (SELECT p.amt FROM payments p WHERE p.cust_id = c.id) AS single_amt FROM customers c WHERE c.id IN (2, 3) ORDER BY c.id"
+   },
+   {
+    "sql": "SELECT c.id, (SELECT p.amt FROM payments p WHERE p.cust_id = c.id) AS single_amt FROM customers c ORDER BY c.id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT v.tier, c.id, (SELECT MAX(p.amt) FROM payments p WHERE p.cust_id = c.id) AS max_amt FROM (VALUES ('vip', 1), ('std', 2), ('new', 3)) AS v(tier, cid) JOIN customers c ON c.id = v.cid WHERE EXISTS (SELECT 1 FROM payments p WHERE p.cust_id = c.id) OR v.tier = 'new' ORDER BY c.id"
+   }
+  ]
+ },
+ {
+  "name": "sql_commit_rollback_statements_and_truncate_continue",
+  "service": "postgres",
+  "expect": "Explicit SQL COMMIT and ROLLBACK control transaction state, rolled-back BIGSERIAL values leave gaps, plain TRUNCATE defaults to CONTINUE IDENTITY, and TRUNCATE RESTART IDENTITY resets to 1.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE batch_jobs (id BIGSERIAL PRIMARY KEY, label TEXT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO batch_jobs (label) VALUES ('j1'), ('j2')"
+   },
+   {
+    "sql": "COMMIT"
+   },
+   {
+    "sql": "INSERT INTO batch_jobs (label) VALUES ('j3')"
+   },
+   {
+    "sql": "ROLLBACK"
+   },
+   {
+    "sql": "SELECT id, label FROM batch_jobs ORDER BY id"
+   },
+   {
+    "sql": "TRUNCATE batch_jobs"
+   },
+   {
+    "sql": "INSERT INTO batch_jobs (label) VALUES ('j4') RETURNING id, label"
+   },
+   {
+    "sql": "COMMIT"
+   },
+   {
+    "sql": "SELECT id, label, currval(pg_get_serial_sequence('batch_jobs', 'id')) AS seq_cur FROM batch_jobs ORDER BY id"
+   },
+   {
+    "sql": "TRUNCATE batch_jobs RESTART IDENTITY"
+   },
+   {
+    "sql": "INSERT INTO batch_jobs (label) VALUES ('j5') RETURNING id, label"
+   },
+   {
+    "commit": true
+   }
+  ]
+ }
+]

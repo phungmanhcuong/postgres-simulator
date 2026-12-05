@@ -11,8 +11,14 @@ The engine was corrected on each file after its first run on it, except the held
 
 | File | Scenarios | Statements | First run: scenarios | First run: outcome | First run: result | Now: scenarios | Now: outcome | Now: result |
 |---|---|---|---|---|---|---|---|---|
-| Base set (hand-written; the engine was built on it) | 13 | 188 | - | - | - | 11 of 13 | 100.0% | 98.9% |
-| Round 1 (written by Gemini) | 40 | 391 | 16 of 40 | 90.3% | 86.4% | 30 of 40 | 95.7% | 94.6% |
-| Held-out (written by Gemini, scored once) | 40 | 383 | 12 of 40 | 81.7% | 78.8% | 12 of 40 | 81.7% | 78.8% |
+| Base set (hand-written; the engine was built on it) | 13 | 188 | - | - | - | 13 of 13 | 100.0% | 100.0% |
+| 0.2.0 information_schema (hand-written) | 1 | 16 | - | - | - | 1 of 1 | 100.0% | 100.0% |
+| 0.2.0 features (hand-written; first run = before the features existed) | 20 | 298 | 1 of 20 | 59.4% | 55.0% | 19 of 20 | 100.0% | 99.7% |
+| Round 1 (written by Gemini) | 40 | 391 | 16 of 40 | 90.3% | 86.4% | 38 of 40 | 99.2% | 99.2% |
+| 0.2.0 round a (written by Gemini) | 40 | 451 | 29 of 40 | 95.1% | 93.3% | 40 of 40 | 100.0% | 100.0% |
+| 0.2.0 round b (written by Gemini) | 39 | 358 | 14 of 39 | 84.4% | 80.7% | 26 of 39 | 94.7% | 93.6% |
+| Held-out of 0.1.0 (first run = its one held-out score; corrected for 0.2.0) | 40 | 383 | 12 of 40 | 81.7% | 78.9% | 33 of 40 | 93.0% | 92.4% |
+| Held-out for 0.2.0 (written by Gemini, scored once) | 40 | 357 | 29 of 40 | 93.6% | 92.4% | 29 of 40 | 93.6% | 92.4% |
+| 0.2.0 JSON (hand-written) | 3 | 53 | - | - | - | 2 of 3 | 100.0% | 98.1% |
 
 No other emulator is compared here: the usual alternatives are SQLite as it is, or a real PostgreSQL container.

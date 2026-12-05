@@ -13,9 +13,34 @@
    "held_out": false,
    "scenarios": 13,
    "steps": 188,
-   "agree": 11,
+   "agree": 13,
    "outcome": 1.0,
-   "values": 0.9894
+   "values": 1.0
+  },
+  {
+   "file": "catalog_0_2.json",
+   "label": "0.2.0 information_schema (hand-written)",
+   "held_out": false,
+   "scenarios": 1,
+   "steps": 16,
+   "agree": 1,
+   "outcome": 1.0,
+   "values": 1.0
+  },
+  {
+   "file": "features_0_2.json",
+   "label": "0.2.0 features (hand-written; first run = before the features existed)",
+   "held_out": false,
+   "scenarios": 20,
+   "steps": 298,
+   "agree": 19,
+   "outcome": 1.0,
+   "values": 0.9966,
+   "first": {
+    "agree": 1,
+    "outcome": 0.594,
+    "values": 0.55
+   }
   },
   {
    "file": "gemini_r1.json",
@@ -23,9 +48,9 @@
    "held_out": false,
    "scenarios": 40,
    "steps": 391,
-   "agree": 30,
-   "outcome": 0.9565,
-   "values": 0.9463,
+   "agree": 38,
+   "outcome": 0.9923,
+   "values": 0.9923,
    "first": {
     "agree": 16,
     "outcome": 0.903,
@@ -33,19 +58,74 @@
    }
   },
   {
+   "file": "gemini_r2a.json",
+   "label": "0.2.0 round a (written by Gemini)",
+   "held_out": false,
+   "scenarios": 40,
+   "steps": 451,
+   "agree": 40,
+   "outcome": 1.0,
+   "values": 1.0,
+   "first": {
+    "agree": 29,
+    "outcome": 0.951,
+    "values": 0.933
+   }
+  },
+  {
+   "file": "gemini_r2b.json",
+   "label": "0.2.0 round b (written by Gemini)",
+   "held_out": false,
+   "scenarios": 39,
+   "steps": 358,
+   "agree": 26,
+   "outcome": 0.9469,
+   "values": 0.9358,
+   "first": {
+    "agree": 14,
+    "outcome": 0.844,
+    "values": 0.807
+   }
+  },
+  {
    "file": "holdout_a.json",
-   "label": "Held-out (written by Gemini, scored once)",
-   "held_out": true,
+   "label": "Held-out of 0.1.0 (first run = its one held-out score; corrected for 0.2.0)",
+   "held_out": false,
    "scenarios": 40,
    "steps": 383,
-   "agree": 12,
-   "outcome": 0.8172,
-   "values": 0.7885,
+   "agree": 33,
+   "outcome": 0.9295,
+   "values": 0.9243,
    "first": {
     "agree": 12,
     "outcome": 0.817,
     "values": 0.789
    }
+  },
+  {
+   "file": "holdout_b.json",
+   "label": "Held-out for 0.2.0 (written by Gemini, scored once)",
+   "held_out": true,
+   "scenarios": 40,
+   "steps": 357,
+   "agree": 29,
+   "outcome": 0.9356,
+   "values": 0.9244,
+   "first": {
+    "agree": 29,
+    "outcome": 0.936,
+    "values": 0.924
+   }
+  },
+  {
+   "file": "jsonb_0_2.json",
+   "label": "0.2.0 JSON (hand-written)",
+   "held_out": false,
+   "scenarios": 3,
+   "steps": 53,
+   "agree": 2,
+   "outcome": 1.0,
+   "values": 0.9811
   }
  ]
 }

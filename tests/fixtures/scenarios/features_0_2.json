@@ -1,0 +1,1016 @@
+[
+ {
+  "name": "savepoints",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT s1"
+   },
+   {
+    "sql": "INSERT INTO t (g, v) VALUES ('z', 9)"
+   },
+   {
+    "sql": "SAVEPOINT s2"
+   },
+   {
+    "sql": "INSERT INTO t (id, g) VALUES (1, 'dup')"
+   },
+   {
+    "sql": "SELECT count(*) FROM t"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s2"
+   },
+   {
+    "sql": "SELECT count(*) FROM t"
+   },
+   {
+    "sql": "RELEASE SAVEPOINT s2"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s2"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SAVEPOINT a"
+   },
+   {
+    "sql": "DELETE FROM t"
+   },
+   {
+    "sql": "ROLLBACK TO a"
+   },
+   {
+    "sql": "SELECT count(*) FROM t"
+   },
+   {
+    "sql": "RELEASE a"
+   },
+   {
+    "sql": "RELEASE a"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ROLLBACK TO nosuch"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM t"
+   }
+  ]
+ },
+ {
+  "name": "savepoint_ddl",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT s"
+   },
+   {
+    "sql": "CREATE TABLE u (x INT)"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN extra INT"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s"
+   },
+   {
+    "sql": "SELECT * FROM u"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s"
+   },
+   {
+    "sql": "SELECT extra FROM t"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s"
+   },
+   {
+    "sql": "INSERT INTO t (g) VALUES ('k') RETURNING id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, g FROM t"
+   }
+  ]
+ },
+ {
+  "name": "values_alias",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT x, y FROM (VALUES (1, 'a'), (2, 'b')) AS v(x, y) ORDER BY x DESC"
+   },
+   {
+    "sql": "UPDATE t SET price = n.p FROM (VALUES (1, 9.99), (3, 0.01)) AS n(id, p) WHERE t.id = n.id"
+   },
+   {
+    "sql": "SELECT id, price FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT t.id, n.label FROM t JOIN (VALUES ('a', 'first'), ('b', 'second')) AS n(g, label) ON n.g = t.g ORDER BY t.id"
+   },
+   {
+    "sql": "SELECT * FROM (VALUES (1), (2), (3)) AS q(n) WHERE n > 1 ORDER BY n"
+   },
+   {
+    "sql": "SELECT column1, column2 FROM (VALUES (1, 'x'), (2, 'y')) AS v ORDER BY 1"
+   }
+  ]
+ },
+ {
+  "name": "update_from_delete_using",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "sql": "CREATE TABLE d (g TEXT, delta INT)"
+   },
+   {
+    "sql": "INSERT INTO d VALUES ('a', 10), ('b', 20), ('q', 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE t SET v = t.v + d.delta FROM d WHERE d.g = t.g RETURNING t.id, t.v"
+   },
+   {
+    "sql": "UPDATE t SET v = 0 FROM d WHERE d.g = 'nomatch'"
+   },
+   {
+    "sql": "DELETE FROM t USING d WHERE d.g = t.g AND d.delta > 15 RETURNING t.id"
+   },
+   {
+    "sql": "SELECT id, g, v FROM t ORDER BY id"
+   },
+   {
+    "sql": "DELETE FROM d USING t"
+   },
+   {
+    "sql": "SELECT count(*) FROM d"
+   }
+  ]
+ },
+ {
+  "name": "writable_cte",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "sql": "CREATE TABLE archive (id INT, g TEXT, v INT)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH moved AS (DELETE FROM t WHERE g = 'a' RETURNING id, g, v) INSERT INTO archive SELECT id, g, v FROM moved"
+   },
+   {
+    "sql": "SELECT * FROM archive ORDER BY id"
+   },
+   {
+    "sql": "SELECT count(*) FROM t"
+   },
+   {
+    "sql": "WITH ins AS (INSERT INTO t (g, v) VALUES ('n', 7), ('n', 8) RETURNING id, v) SELECT count(*), sum(v) FROM ins"
+   },
+   {
+    "sql": "WITH upd AS (UPDATE t SET v = v * 2 WHERE g = 'b' RETURNING id, v) SELECT id, v FROM upd ORDER BY id"
+   },
+   {
+    "sql": "WITH del AS (DELETE FROM t WHERE v > 100 RETURNING *) SELECT count(*) FROM del"
+   },
+   {
+    "sql": "WITH x AS (INSERT INTO archive VALUES (99, 'w', 1)) SELECT 1"
+   },
+   {
+    "sql": "SELECT count(*) FROM archive"
+   },
+   {
+    "sql": "WITH bad AS (DELETE FROM t RETURNING nosuch) SELECT 1"
+   }
+  ]
+ },
+ {
+  "name": "except_intersect_all",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT g FROM t EXCEPT ALL SELECT 'a' ORDER BY g"
+   },
+   {
+    "sql": "SELECT g FROM t INTERSECT ALL SELECT g FROM t WHERE v = 2 ORDER BY g"
+   },
+   {
+    "sql": "SELECT v FROM t EXCEPT ALL SELECT v FROM t WHERE id > 3 ORDER BY v"
+   },
+   {
+    "sql": "SELECT g, v FROM t INTERSECT ALL SELECT g, v FROM t ORDER BY g, v"
+   },
+   {
+    "sql": "SELECT g FROM t EXCEPT SELECT 'a' ORDER BY g"
+   },
+   {
+    "sql": "SELECT v FROM t UNION ALL SELECT v FROM t ORDER BY v LIMIT 3"
+   }
+  ]
+ },
+ {
+  "name": "identity",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE e (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, kind TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE f (id INT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, kind TEXT)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO e (kind) VALUES ('a'), ('b') RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO e (id, kind) VALUES (10, 'x')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO e (id, kind) OVERRIDING SYSTEM VALUE VALUES (10, 'x') RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO e (kind) VALUES ('c') RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO f (id, kind) VALUES (5, 'x') RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO f (kind) VALUES ('y') RETURNING id"
+   },
+   {
+    "sql": "UPDATE e SET id = 99 WHERE kind = 'c'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO e (id, kind) VALUES (DEFAULT, 'd') RETURNING id"
+   }
+  ]
+ },
+ {
+  "name": "views",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE VIEW big AS SELECT id, g, v * 2 AS dbl FROM t WHERE v >= 2"
+   },
+   {
+    "sql": "SELECT * FROM big ORDER BY id"
+   },
+   {
+    "sql": "SELECT g, sum(dbl) FROM big GROUP BY g ORDER BY g"
+   },
+   {
+    "sql": "CREATE VIEW big AS SELECT 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW big AS SELECT id, g, v * 2 AS dbl FROM t WHERE v >= 3"
+   },
+   {
+    "sql": "SELECT count(*) FROM big"
+   },
+   {
+    "sql": "INSERT INTO t (g, v) VALUES ('n', 50)"
+   },
+   {
+    "sql": "SELECT count(*) FROM big"
+   },
+   {
+    "sql": "DROP TABLE t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DROP VIEW big"
+   },
+   {
+    "sql": "SELECT * FROM big"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DROP VIEW big"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DROP VIEW IF EXISTS big"
+   },
+   {
+    "sql": "DROP TABLE big"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT b.dbl, t.v FROM big b JOIN t ON t.id = b.id ORDER BY b.id"
+   }
+  ]
+ },
+ {
+  "name": "strict_types",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT CASE WHEN v > 2 THEN v ELSE g END FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CASE WHEN v > 2 THEN v ELSE 0.5 END FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT CASE WHEN v > 2 THEN 'big' ELSE g END FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT CASE WHEN v > 2 THEN v ELSE '7' END FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT CASE WHEN v > 2 THEN v ELSE 'x' END FROM t ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT (SELECT v FROM t)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT (SELECT v FROM t WHERE id = 1), (SELECT v FROM t WHERE id = 100)"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE v = (SELECT v FROM t WHERE g = 'a')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, (SELECT max(v) FROM t x WHERE x.g = t.g) FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT g FROM t UNION SELECT v FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT COALESCE(g, v) FROM t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT g || v FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT v + '1' FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT g + 1 FROM t"
+   }
+  ]
+ },
+ {
+  "name": "rollup",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT g, sum(v) FROM t GROUP BY ROLLUP (g) ORDER BY g"
+   },
+   {
+    "sql": "SELECT g, v, count(*) FROM t GROUP BY ROLLUP (g, v) ORDER BY g, v"
+   },
+   {
+    "sql": "SELECT g, count(*), sum(price) FROM t WHERE g IS NOT NULL GROUP BY ROLLUP (g) ORDER BY g NULLS FIRST"
+   },
+   {
+    "sql": "SELECT g, sum(v) FROM t GROUP BY ROLLUP (g) HAVING sum(v) > 4 ORDER BY g"
+   }
+  ]
+ },
+ {
+  "name": "sequences",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT nextval('t_id_seq')"
+   },
+   {
+    "sql": "SELECT currval('t_id_seq')"
+   },
+   {
+    "sql": "INSERT INTO t (g) VALUES ('a') RETURNING id"
+   },
+   {
+    "sql": "SELECT setval('t_id_seq', 10)"
+   },
+   {
+    "sql": "INSERT INTO t (g) VALUES ('b') RETURNING id"
+   },
+   {
+    "sql": "SELECT pg_get_serial_sequence('t', 'id')"
+   },
+   {
+    "sql": "INSERT INTO t (id, g) VALUES (50, 'c')"
+   },
+   {
+    "sql": "SELECT setval(pg_get_serial_sequence('t', 'id'), (SELECT max(id) FROM t))"
+   },
+   {
+    "sql": "INSERT INTO t (g) VALUES ('d') RETURNING id"
+   },
+   {
+    "sql": "SELECT setval('t_id_seq', 5, false)"
+   },
+   {
+    "sql": "INSERT INTO t (g) VALUES ('e') RETURNING id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT nextval('nosuch_seq')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE SEQUENCE s START 100 INCREMENT 5"
+   },
+   {
+    "sql": "SELECT nextval('s'), nextval('s')"
+   },
+   {
+    "sql": "SELECT currval('s')"
+   },
+   {
+    "sql": "DROP SEQUENCE s"
+   },
+   {
+    "sql": "SELECT nextval('s')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT lastval()"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "TRUNCATE t RESTART IDENTITY"
+   },
+   {
+    "sql": "INSERT INTO t (g) VALUES ('f') RETURNING id"
+   }
+  ]
+ },
+ {
+  "name": "generate_series",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT * FROM generate_series(1, 4)"
+   },
+   {
+    "sql": "SELECT g FROM generate_series(1, 10, 3) AS g"
+   },
+   {
+    "sql": "SELECT generate_series(1, 3)"
+   },
+   {
+    "sql": "SELECT n, n * n FROM generate_series(3, 1, -1) AS s(n)"
+   },
+   {
+    "sql": "SELECT count(*) FROM generate_series(5, 1)"
+   },
+   {
+    "sql": "SELECT sum(i) FROM generate_series(1, 100) AS i"
+   },
+   {
+    "sql": "SELECT * FROM generate_series(1, 3, 0)"
+   }
+  ]
+ },
+ {
+  "name": "array_agg",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT array_agg(v ORDER BY v) FROM t"
+   },
+   {
+    "sql": "SELECT g, array_agg(id ORDER BY id DESC) FROM t GROUP BY g ORDER BY g"
+   },
+   {
+    "sql": "SELECT array_agg(g ORDER BY id) FROM t"
+   },
+   {
+    "sql": "SELECT array_agg(v) FROM t WHERE false"
+   },
+   {
+    "sql": "SELECT array_agg(price ORDER BY id) FROM t WHERE g = 'a'"
+   },
+   {
+    "sql": "SELECT ARRAY[1, 2, 3]"
+   },
+   {
+    "sql": "SELECT string_agg(g, '-' ORDER BY id) FROM t"
+   },
+   {
+    "sql": "SELECT array_length(array_agg(v), 1) FROM t"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE v = ANY(ARRAY[1, 5]) ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE g <> ALL(ARRAY['a', 'b']) ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "uuid",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE u (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO u (id, name) VALUES ('A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11', 'x') RETURNING id"
+   },
+   {
+    "sql": "INSERT INTO u (id, name) VALUES ('a0eebc999c0b4ef8bb6d6bb9bd380a11', 'dup')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO u (id, name) VALUES ('not-a-uuid', 'y')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO u (name) VALUES ('gen')"
+   },
+   {
+    "sql": "SELECT count(*), count(DISTINCT id) FROM u"
+   },
+   {
+    "sql": "SELECT name FROM u WHERE id = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'"
+   },
+   {
+    "sql": "SELECT length(gen_random_uuid()::text)"
+   },
+   {
+    "sql": "SELECT id::text FROM u WHERE name = 'x'"
+   }
+  ]
+ },
+ {
+  "name": "row_values",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM t WHERE (v, id) > (2, 3) ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE (g, v) IN (('a', 1), ('b', 2)) ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE (g, v) = ('a', 3)"
+   },
+   {
+    "sql": "SELECT (1, 2) < (1, 3), (1, NULL) = (1, NULL), (1, NULL) = (2, NULL), ROW(1, 'a') = ROW(1, 'a')"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE (v, id) < (2, 5) ORDER BY v DESC, id DESC LIMIT 2"
+   }
+  ]
+ },
+ {
+  "name": "numeric_exact",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE m (id INT PRIMARY KEY, a NUMERIC(12,2), b NUMERIC, q INT)"
+   },
+   {
+    "sql": "INSERT INTO m VALUES (1, 0.10, 0.1, 3), (2, 0.20, 0.2, 7), (3, 1234567.89, 1e-10, 0), (4, 2.675, 1.005, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT a FROM m ORDER BY id"
+   },
+   {
+    "sql": "SELECT sum(a), sum(b) FROM m WHERE id <= 2"
+   },
+   {
+    "sql": "SELECT a * q, a / 3, a + b FROM m ORDER BY id"
+   },
+   {
+    "sql": "SELECT round(a * 1.15, 2), round(b, 2), trunc(a, 1) FROM m ORDER BY id"
+   },
+   {
+    "sql": "SELECT avg(a), avg(q) FROM m"
+   },
+   {
+    "sql": "SELECT 0.1 + 0.2 = 0.3, 0.1::float8 + 0.2::float8 = 0.3::float8"
+   },
+   {
+    "sql": "SELECT a / q FROM m WHERE id = 3"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT round(2.5), round(3.5), round(-2.5), round(2.5::float8), round(0.125, 2)"
+   },
+   {
+    "sql": "SELECT 10 / 4, 10 / 4.0, 10 % 4, 10.0 / 4, 1 / 3.0"
+   },
+   {
+    "sql": "SELECT sum(a * q) FROM m"
+   },
+   {
+    "sql": "SELECT a::int, b::text FROM m WHERE id = 4"
+   },
+   {
+    "sql": "SELECT 1e3, 1.50 * 2, 100 * 1.1, 2 ^ 10, 9 ^ 0.5"
+   }
+  ]
+ },
+ {
+  "name": "explicit_tx",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE k (id INT PRIMARY KEY)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "BEGIN"
+   },
+   {
+    "sql": "INSERT INTO k VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO k VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO k VALUES (2)"
+   },
+   {
+    "sql": "SELEC 1"
+   },
+   {
+    "sql": "COMMIT"
+   },
+   {
+    "sql": "SELECT count(*) FROM k"
+   },
+   {
+    "sql": "BEGIN"
+   },
+   {
+    "sql": "INSERT INTO k VALUES (3)"
+   },
+   {
+    "sql": "ROLLBACK"
+   },
+   {
+    "sql": "SELECT count(*) FROM k"
+   },
+   {
+    "sql": "INSERT INTO k VALUES (4)"
+   },
+   {
+    "sql": "COMMIT"
+   },
+   {
+    "sql": "SELECT count(*) FROM k"
+   },
+   {
+    "sql": "END"
+   },
+   {
+    "sql": "START TRANSACTION"
+   },
+   {
+    "sql": "INSERT INTO k VALUES (5)"
+   },
+   {
+    "sql": "ABORT"
+   },
+   {
+    "sql": "SELECT count(*) FROM k"
+   }
+  ]
+ },
+ {
+  "name": "gaps_from_holdout",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id SERIAL PRIMARY KEY, g TEXT, v INT, price NUMERIC(10,2))"
+   },
+   {
+    "sql": "INSERT INTO t (g, v, price) VALUES ('a', 1, 1.50), ('a', 3, 2.25), ('b', 2, 10.00), (NULL, 5, NULL), ('b', 2, 0.05)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT DISTINCT ON (g) g, v FROM t ORDER BY g, v DESC"
+   },
+   {
+    "sql": "SELECT DISTINCT ON (g) g, v FROM t ORDER BY v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT DISTINCT ON (g) g, id FROM t"
+   },
+   {
+    "sql": "ALTER TABLE t DROP COLUMN v"
+   },
+   {
+    "sql": "SELECT * FROM t ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO t (g, price) VALUES ('p', 123456789.999)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (g, price) VALUES ('p', 99999999.995)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (g, price) VALUES ('p', 1.005), ('p', 1.015), ('p', -1.005) RETURNING price"
+   },
+   {
+    "sql": "SELECT price FROM t WHERE g = 'p' ORDER BY id"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX one_b ON t (g) WHERE price > 5"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM t WHERE id = 5"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX one_b ON t (g) WHERE price > 5"
+   },
+   {
+    "sql": "INSERT INTO t (g, price) VALUES ('b', 6)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t (g, price) VALUES ('b', 4) RETURNING id"
+   }
+  ]
+ },
+ {
+  "name": "upsert_more",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE kv (k TEXT PRIMARY KEY, v INT NOT NULL DEFAULT 0, n INT)"
+   },
+   {
+    "sql": "INSERT INTO kv VALUES ('a', 1, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 5), ('b', 6) ON CONFLICT (k) DO UPDATE SET v = kv.v + EXCLUDED.v RETURNING k, v"
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 5), ('a', 6) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 9) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v WHERE kv.v > 100 RETURNING k"
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('c', 1) ON CONFLICT (n) DO NOTHING"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('a', 1) ON CONFLICT ON CONSTRAINT kv_pkey DO NOTHING"
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES ('z', NULL) ON CONFLICT (k) DO NOTHING"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT k, v, n FROM kv ORDER BY k"
+   }
+  ]
+ },
+ {
+  "name": "dates_intervals",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ev (id INT PRIMARY KEY, d DATE, ts TIMESTAMP, tz TIMESTAMPTZ)"
+   },
+   {
+    "sql": "INSERT INTO ev VALUES (1, '2024-01-31', '2024-01-31 23:30:00', '2024-01-31 23:30:00+00'), (2, '2024-02-29', '2024-02-29 00:00:00', '2024-03-01 05:00:00+08')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT d + INTERVAL '1 month', d - INTERVAL '1 day', d + 30 FROM ev ORDER BY id"
+   },
+   {
+    "sql": "SELECT date_trunc('month', ts), date_trunc('hour', ts) FROM ev ORDER BY id"
+   },
+   {
+    "sql": "SELECT EXTRACT(dow FROM d), EXTRACT(epoch FROM ts), EXTRACT(year FROM d) FROM ev ORDER BY id"
+   },
+   {
+    "sql": "SELECT d - DATE '2024-01-01', ts - TIMESTAMP '2024-01-01 00:00:00' FROM ev ORDER BY id"
+   },
+   {
+    "sql": "SELECT to_char(ts, 'YYYY-MM-DD HH24:MI:SS'), to_char(d, 'Mon DD, YYYY') FROM ev ORDER BY id"
+   },
+   {
+    "sql": "SELECT tz AT TIME ZONE 'UTC' FROM ev ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM ev WHERE ts BETWEEN '2024-01-31' AND '2024-02-01' ORDER BY id"
+   },
+   {
+    "sql": "SELECT '2024-02-30'::date"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT age(DATE '2024-03-31', DATE '2024-01-31'), DATE '2024-01-31' + INTERVAL '1 month'"
+   },
+   {
+    "sql": "SELECT ts::date, d::timestamp, ts::time FROM ev ORDER BY id"
+   }
+  ]
+ }
+]

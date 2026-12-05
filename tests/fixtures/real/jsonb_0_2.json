@@ -1,0 +1,871 @@
+[
+ {
+  "name": "jsonb_store_and_read",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "id",
+     "doc",
+     "raw"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "a": 1,
+       "b": 2,
+       "n": {
+        "k": true,
+        "z": null
+       },
+       "tags": [
+        "x",
+        "y"
+       ],
+       "price": {
+        "$float": 1.5
+       }
+      },
+      {
+       "b": 2,
+       "a": 1
+      }
+     ],
+     [
+      2,
+      {
+       "a": "str",
+       "a2": 10,
+       "tags": []
+      },
+      null
+     ],
+     [
+      3,
+      [
+       1,
+       2,
+       {
+        "q": "w"
+       }
+      ],
+      [
+       1,
+       2
+      ]
+     ],
+     [
+      4,
+      "just text",
+      3
+     ],
+     [
+      5,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "doc",
+     "raw"
+    ],
+    "rows": [
+     [
+      "{\"a\": 1, \"b\": 2, \"n\": {\"k\": true, \"z\": null}, \"tags\": [\"x\", \"y\"], \"price\": 1.50}",
+      "{\"b\":2,  \"a\":1}"
+     ],
+     [
+      "{\"a\": \"str\", \"a2\": 10, \"tags\": []}",
+      null
+     ],
+     [
+      "[1, 2, {\"q\": \"w\"}]",
+      "[1,2]"
+     ],
+     [
+      "\"just text\"",
+      "3"
+     ],
+     [
+      "null",
+      "null"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "?column?",
+     "?column?",
+     "?column?",
+     "?column?",
+     "?column?",
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      1,
+      "1",
+      "x",
+      "y",
+      "true",
+      null,
+      null
+     ],
+     [
+      "str",
+      "str",
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      "w",
+      {
+       "q": "w"
+      },
+      "1"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "operator does not exist: text = integer"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      "1.50",
+      {
+       "$dec": "3.00"
+      },
+      {
+       "$float": 1.5
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "jsonb_typeof",
+     "jsonb_typeof"
+    ],
+    "rows": [
+     [
+      "object",
+      "number"
+     ],
+     [
+      "object",
+      "string"
+     ],
+     [
+      "array",
+      null
+     ],
+     [
+      "string",
+      null
+     ],
+     [
+      "null",
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      true,
+      "x",
+      null
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "jsonb_operators",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "id"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "a": 9,
+       "b": 2,
+       "c": 3,
+       "n": {
+        "k": true,
+        "z": null
+       },
+       "tags": [
+        "x",
+        "y"
+       ],
+       "price": {
+        "$float": 1.5
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "a2": 10,
+       "tags": []
+      },
+      {
+       "a": "str",
+       "a2": 10,
+       "tags": []
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_set",
+     "jsonb_set",
+     "jsonb_set"
+    ],
+    "rows": [
+     [
+      {
+       "a": 100,
+       "b": 2,
+       "n": {
+        "k": true,
+        "z": null
+       },
+       "tags": [
+        "x",
+        "y"
+       ],
+       "price": {
+        "$float": 1.5
+       }
+      },
+      {
+       "a": 1,
+       "b": 2,
+       "n": {
+        "k": true,
+        "z": null,
+        "new": "v"
+       },
+       "tags": [
+        "x",
+        "y"
+       ],
+       "price": {
+        "$float": 1.5
+       }
+      },
+      {
+       "a": 1,
+       "b": 2,
+       "n": {
+        "k": true,
+        "z": null
+       },
+       "tags": [
+        "x",
+        "y"
+       ],
+       "price": {
+        "$float": 1.5
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_array_length",
+     "jsonb_array_length"
+    ],
+    "rows": [
+     [
+      3,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "cannot get array length of a non-array"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "doc"
+    ],
+    "rows": [
+     [
+      {
+       "a": "str",
+       "a2": 10,
+       "seen": true,
+       "tags": []
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      "str!"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb",
+     "json"
+    ],
+    "rows": [
+     [
+      {
+       "a": 2,
+       "b": 3,
+       "bb": 0
+      },
+      {
+       "a": 2
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type json"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "doc"
+    ],
+    "rows": [
+     [
+      {
+       "k": [
+        1,
+        {
+         "$float": 2.5
+        },
+        "s",
+        null,
+        false
+       ]
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type json"
+   }
+  ]
+ },
+ {
+  "name": "jsonb_build_and_agg",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "jsonb_build_object"
+    ],
+    "rows": [
+     [
+      {
+       "d": "2024-01-02",
+       "id": 1,
+       "ok": true,
+       "qty": 2,
+       "name": "a",
+       "price": {
+        "$float": 1.5
+       }
+      }
+     ],
+     [
+      {
+       "d": null,
+       "id": 2,
+       "ok": false,
+       "qty": null,
+       "name": "b",
+       "price": {
+        "$float": 10.0
+       }
+      }
+     ],
+     [
+      {
+       "d": "2024-03-04",
+       "id": 3,
+       "ok": null,
+       "qty": 5,
+       "name": "c",
+       "price": {
+        "$float": 0.25
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "json_build_object"
+    ],
+    "rows": [
+     [
+      {
+       "id": 1,
+       "n": "a"
+      }
+     ],
+     [
+      {
+       "id": 2,
+       "n": "b"
+      }
+     ],
+     [
+      {
+       "id": 3,
+       "n": "c"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_agg",
+     "jsonb_agg"
+    ],
+    "rows": [
+     [
+      [
+       "a",
+       "b",
+       "c"
+      ],
+      [
+       5,
+       null,
+       2
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_agg"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_agg"
+    ],
+    "rows": [
+     [
+      [
+       {
+        "n": "a",
+        "q": 2
+       },
+       {
+        "n": "b",
+        "q": null
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "to_jsonb",
+     "to_jsonb",
+     "to_jsonb",
+     "to_jsonb"
+    ],
+    "rows": [
+     [
+      "a",
+      2,
+      {
+       "$float": 1.5
+      },
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "row_to_json"
+    ],
+    "rows": [
+     [
+      {
+       "id": 1,
+       "name": "a",
+       "qty": 2,
+       "price": {
+        "$float": 1.5
+       },
+       "ok": true,
+       "d": "2024-01-02"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_build_array"
+    ],
+    "rows": [
+     [
+      [
+       1,
+       "a",
+       null,
+       true,
+       {
+        "$float": 2.5
+       }
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "jsonb_object_agg"
+    ],
+    "rows": [
+     [
+      {
+       "a": 2,
+       "b": null,
+       "c": 5
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "argument list must have even number of elements"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "coalesce"
+    ],
+    "rows": [
+     [
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "pg_typeof"
+    ],
+    "rows": [
+     [
+      "1",
+      "jsonb"
+     ]
+    ]
+   }
+  ]
+ }
+]

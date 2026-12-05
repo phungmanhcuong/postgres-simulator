@@ -6,9 +6,11 @@ import sqllab
 from conftest import load, replay, scenario_files
 
 # share of scenarios that must agree, per recording file (measured; raise when a fix raises it)
-FLOORS = {"base.json": 0.84, "gemini_r1.json": 0.72,
-          # the held-out file was scored once with the engine frozen; its misses are listed in docs/limits.md, not fixed
-          "holdout_a.json": 0.28}
+FLOORS = {"base.json": 0.92, "gemini_r1.json": 0.9, "features_0_2.json": 0.9, "jsonb_0_2.json": 0.6, "catalog_0_2.json": 1.0,
+          "gemini_r2a.json": 0.95, "gemini_r2b.json": 0.6,
+          # the held-out file of 0.1.0 was corrected for 0.2.0; the one of 0.2.0 was scored once with the engine frozen:
+          # its misses are listed in docs/limits.md, not fixed
+          "holdout_a.json": 0.8, "holdout_b.json": 0.7}
 
 
 @pytest.mark.parametrize("name", scenario_files())
