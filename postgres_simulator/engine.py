@@ -1506,6 +1506,7 @@ class Database:
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
         tree = _unlateral(tree)
+        tree = _array_quantifiers(tree)
         if tree.find(exp.Lateral) is not None:
             raise errors.NotSimulated("LATERAL is not simulated")
         for j in tree.find_all(exp.Join):        # PostgreSQL runs a FULL JOIN only on equality conditions
@@ -2222,6 +2223,42 @@ class Database:
             names.append(colname(s))
             kinds.append(typer.of(s))
         return names, kinds
+
+
+def _array_quantifiers(tree):
+    """x op ANY(ARRAY[a, b]) is (x op a) OR (x op b); ALL is the same with AND (PostgreSQL's NULL rules come with it);
+    over an empty array ANY is false and ALL is true."""
+    def quantified(node):
+        q = node.expression
+        if isinstance(q, exp.Any):
+            kind, inner = "ANY", q.this
+        elif isinstance(q, exp.Anonymous) and q.name.upper() in ("ANY", "ALL") and len(q.expressions) == 1:
+            kind, inner = q.name.upper(), q.expressions[0]
+        elif isinstance(q, exp.All):
+            kind, inner = "ALL", q.this
+        else:
+            return None
+        while isinstance(inner, (exp.Paren, exp.Cast)):
+            inner = inner.this
+        if not isinstance(inner, exp.Array):
+            return None
+        return kind, list(inner.expressions)
+
+    def change(node):
+        if isinstance(node, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
+            found = quantified(node)
+            if found is not None:
+                kind, items = found
+                if not items:
+                    return exp.Boolean(this=kind == "ALL")
+                parts = [type(node)(this=node.this.copy(), expression=x.copy()) for x in items]
+                joined = parts[0]
+                for x in parts[1:]:
+                    joined = (exp.Or if kind == "ANY" else exp.And)(this=joined, expression=x)
+                return exp.Paren(this=joined)
+        return node
+
+    return tree.transform(change)
 
 
 def _unlateral(tree):
