@@ -10,7 +10,7 @@ FLOORS = {"base.json": 0.92, "gemini_r1.json": 0.9, "features_0_2.json": 0.9, "j
           "gemini_r2a.json": 0.95, "gemini_r2b.json": 0.6,
           # the held-out file of 0.1.0 was corrected for 0.2.0; the one of 0.2.0 was scored once with the engine frozen:
           # its misses are listed in docs/limits.md, not fixed
-          "holdout_a.json": 0.8, "holdout_b.json": 0.7}
+          "holdout_a.json": 0.85, "holdout_b.json": 1.0}
 
 
 @pytest.mark.parametrize("name", scenario_files())
