@@ -32,7 +32,7 @@ ADDED = [
      r"RANDOM_NORMAL|DATE_ADD|DATE_SUBTRACT)\s*\(", 16, lambda m: _missing(m.group(1).lower())),
     (r"\bSYSTEM_USER\b", 16, lambda m: errors.UndefinedColumn('column "system_user" does not exist')),
     (r"\bMERGE\b[^;]*\bWHEN\s+NOT\s+MATCHED\s+BY\b", 17, lambda m: _syntax("BY")),
-    (r"\bMERGE\b[^;]*\bRETURNING\b", 17, lambda m: _syntax("RETURNING")),
+
     (r"\bJSON_(VALUE|QUERY|EXISTS)\s*\([^;]*\bRETURNING\b", 17, lambda m: _syntax("RETURNING")),
     (r"\bJSON_TABLE\s*\(", 17, lambda m: _syntax("COLUMNS")),
     (r"\b(JSON_VALUE|JSON_QUERY|JSON_EXISTS|JSON_SCALAR|JSON_SERIALIZE|TO_BIN|TO_OCT|UUID_EXTRACT_VERSION|"
@@ -74,6 +74,17 @@ def gate(text: str, version: int, missing=None):
                 raise errors.UndefinedFunction("function generate_series(timestamp with time zone, timestamp with time "
                                                "zone, interval, unknown) does not exist")
     found = []
+    if version < 17 and re.match(r"\s*(WITH\b.*?\(\s*)?MERGE\b", words, re.I | re.S):
+        depth = 0                                   # RETURNING of the MERGE itself, not one inside a call
+        start = re.search(r"\bMERGE\b", words, re.I).start()
+        for m in re.finditer(r"[()]|\bRETURNING\b", words[start:], re.I):
+            if m.group(0) == "(":
+                depth += 1
+            elif m.group(0) == ")":
+                depth -= 1
+            elif depth <= (1 if re.match(r"\s*WITH\b", words, re.I) else 0) and depth >= 0:
+                found.append(_syntax("RETURNING"))
+                break
     for pattern, first, error in ADDED:
         if version < first:
             m = re.search(pattern, words, re.I | re.S)
@@ -84,8 +95,7 @@ def gate(text: str, version: int, missing=None):
     for e in found:
         if isinstance(e, errors.SyntaxError):
             raise e
-    if found:
-        raise found[0]
+    return found[0] if found else None          # raised by the caller after the parser's own checks
 
 
 def gate_tree(tree, version: int):

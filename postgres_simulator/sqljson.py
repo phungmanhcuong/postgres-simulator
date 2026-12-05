@@ -639,6 +639,9 @@ def build_object(opts, *args):
     for i in range(0, len(args), 2):
         k, v = args[i], args[i + 1]
         if k is None:
+            if returning_kind(opts, "json") == "jsonb":       # built as jsonb_build_object would build it
+                raise errors.InvalidParameterValue(f"argument {i + 1}: key must not be null") if hasattr(
+                    errors, "InvalidParameterValue") else errors.Error(f"argument {i + 1}: key must not be null", "22023")
             raise errors.Error("null value not allowed for object key", "22004")
         value = _load(v) if v is not None else None
         if value is None and opts.get("absent"):

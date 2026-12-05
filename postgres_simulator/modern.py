@@ -46,6 +46,8 @@ def prepare(text: str, version: int) -> str:
     edit(r"\bIS\s+(NOT\s+)?JSON(\s+(?:VALUE|ARRAY|OBJECT|SCALAR))?\s+WITHOUT\s+UNIQUE(\s+KEYS)?\b",
          lambda m: m.group(0)[:m.group(0).upper().index("WITHOUT")].rstrip())
     edit(r"\bto_timestamp\s*\((?=[^()]*(?:\([^()]*\)[^()]*)*,)", lambda m: "pg_to_timestamp_fmt(")
+    edit(r"\(\s*pg_input_error_info\s*\(([^()]*)\)\s*\)\s*\.\s*(\w+)",
+         lambda m: f"pg_input_error_field({text[m.start(1):m.end(1)]}, '{m.group(2).lower()}')")
     if version >= 16:
         text = re.sub(r"'\+infinity'", "'infinity'", text)
     else:
@@ -334,8 +336,17 @@ def install(fn, version=17):
     fn("pg_json_value", 7, json_value)
     fn("pg_json_query", 4, json_query)
     fn("pg_json_exists", 2, json_exists)
-    fn("pg_erf", 1, lambda x: None if x is None else math.erf(x))
-    fn("pg_erfc", 1, lambda x: None if x is None else math.erfc(x))
+    fn("pg_erf", 1, lambda x: None if x is None else "NaN" if x == "NaN" else math.erf(float(x)))
+    fn("pg_erfc", 1, lambda x: None if x is None else "NaN" if x == "NaN" else math.erfc(float(x)))
+
+    def interval_arith(a, b, sign):
+        if a is None or b is None:
+            return None
+        out = float(a) + sign * float(b)
+        if out != out:                                  # infinity minus infinity
+            raise errors.Error("interval out of range", "22008")
+        return out
+    fn("pg_interval_arith", 3, interval_arith)
     fn("pg_random_normal", 2, lambda m, s: None if m is None or s is None else random.gauss(m, s), deterministic=False)
     fn("pg_random_between", 2, random_between, deterministic=False)
     fn("pg_to_base", 3, to_base)
@@ -502,6 +513,17 @@ def rewrite(tree, version: int, probe):
                 out = exp.Boolean(this=ok)
                 out.meta["pgname"] = name
                 return out
+            if name == "pg_input_error_field" and len(args) == 3:
+                value, typename = _constant(args[0]), _constant(args[1])
+                if value is None or typename is None:
+                    raise errors.NotSimulated("pg_input_error_info of a non-constant is not simulated")
+                ok, err = probe(f"SELECT {exp.Literal.string(value).sql()}::{typename}")
+                field = args[2].name
+                found = None if ok else {"message": str(err), "sql_error_code": err.sqlstate}.get(field)
+                out = exp.Literal.string(found) if found is not None else exp.null()
+                out = exp.Cast(this=out, to=exp.DataType.build("TEXT"))
+                out.meta["pgname"] = field
+                return out
             if name == "date_subtract" and len(args) in (2, 3):
                 return _zoned(args[0], args[1], args[2] if len(args) == 3 else exp.Literal.string("UTC"), exp.Sub, name)
         if isinstance(node, exp.DateAdd) and node.args.get("unit") is None and version >= 16:   # the session's zone
@@ -511,6 +533,20 @@ def rewrite(tree, version: int, probe):
             return _zoned(node.this, node.expression, exp.Literal.string(node.args["unit"].name), exp.Add, "date_add")
         if isinstance(node, exp.Anonymous) and node.name.lower() == "pg_to_timestamp_fmt":
             return _call("pg_to_timestamp_fmt", *node.expressions, kind="timestamptz", pgname="to_timestamp")
+        both_intervals = isinstance(node.parent, (exp.Add, exp.Sub)) and all(
+            isinstance(x, exp.Interval) or (isinstance(x, exp.Cast) and x.to.is_type("interval"))
+            for x in (node.parent.this, node.parent.expression))
+        if isinstance(node, exp.Interval) and isinstance(node.this, exp.Literal) and (both_intervals or (
+                not isinstance(node.parent, (exp.Add, exp.Sub, exp.GenerateSeries, exp.ExplodingGenerateSeries,
+                                             exp.DateAdd)) and not (isinstance(node.parent, exp.Anonymous) and
+                                                                    node.parent.name.lower().startswith("date_")))):
+            spec = node.this.name + (" " + node.args["unit"].name if node.args.get("unit") is not None else "")
+            if re.fullmatch(r"\s*[+-]?infinity\s*", spec, re.I) and version < 17:
+                raise errors.InvalidDatetimeFormat(f'invalid input syntax for type interval: "{spec.strip()}"')
+            seconds = interval_seconds(spec)                 # INTERVAL '...' on its own is its seconds
+            out = exp.Literal.number(seconds if abs(seconds) != float("inf") else ("-9e999" if seconds < 0 else "9e999"))
+            out.meta["pgtype"], out.meta["pgname"] = ("interval", None), "interval"
+            return out
         if isinstance(node, exp.Cast) and node.to.is_type("interval") and isinstance(node.this, exp.Literal) and \
                 node.this.is_string:
             if isinstance(node.parent, (exp.Add, exp.Sub, exp.GenerateSeries, exp.ExplodingGenerateSeries, exp.DateAdd)):
@@ -656,7 +692,7 @@ def interval_seconds(text: str) -> float:
         total += -part if m.group(1) == "-" else part
     if re.search(r"\bago\b", t):
         total = -total
-    if re.fullmatch(r"[+-]?infinity", t):
+    if re.fullmatch(r"\+?infinity|-infinity", t.strip()):
         return float("-inf") if t.startswith("-") else float("inf")
     return total
 

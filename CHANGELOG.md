@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- From the 0.3.0 held-out file, each from its recording of PostgreSQL 15, 16 and 17: syntax errors (also those of a
+  version without the syntax) come before "current transaction is aborted", as PostgreSQL parses first; a subquery
+  without an alias on 15 is reported before an unknown function; `MERGE ... RETURNING` is refused before 17 only for
+  the MERGE's own RETURNING, not one inside `JSON_OBJECT`; `INTERVAL 'infinity'` (typed literal), infinite interval
+  arithmetic and `infinity - infinity` (22008); `(pg_input_error_info(...)).sql_error_code`; `pg_input_is_valid` of
+  a value only the driver refuses; a float `NaN` result; `JSON_OBJECT(NULL VALUE ... RETURNING jsonb)` is 22023;
+  `to_bin` in `MERGE ... RETURNING`.
+
 ## [0.3.0] - 2026-12-06
 
 Found by CI after the held-out run (the held-out numbers are those of the frozen engine, 82856cf): time zones need

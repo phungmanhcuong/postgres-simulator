@@ -602,7 +602,9 @@ def install(db, fail, version=17):
     fn("pg_to_smallint", 1, lambda v: to_int(v, 15))
     fn("pg_to_numeric", 1, to_numeric)
     def to_float(v):
-        if isinstance(v, str) and v.strip().lower() in ("infinity", "+infinity", "-infinity", "inf", "+inf", "-inf", "nan"):
+        if isinstance(v, str) and v.strip().lower() == "nan":
+            return "NaN"                                  # SQLite keeps no NaN; the text stands for it
+        if isinstance(v, str) and v.strip().lower() in ("infinity", "+infinity", "-infinity", "inf", "+inf", "-inf"):
             return float(v.strip().lower().replace("infinity", "inf"))
         return None if v is None else float(to_numeric(v))
     fn("pg_to_float", 1, to_float)

@@ -566,9 +566,12 @@ class Database:
                                                         "transaction block")
                 self.begin()
                 versions.explain(head, self.version)
+            missing = None
+            if self.state == "failed":            # the parser runs first: its errors come before 25P02
+                versions.gate(text, self.version, sqljson.gate(text, self.version))
             if self.state != "failed":
                 self.begin()                      # a refused statement still opens (and then fails) the transaction
-                versions.gate(text, self.version, sqljson.gate(text, self.version))
+                missing = versions.gate(text, self.version, sqljson.gate(text, self.version))
                 text = versions.literals(text, self.version)
                 text = sqljson.prepare(text, self.version)
                 text = modern.prepare(text, self.version)
@@ -608,6 +611,11 @@ class Database:
                 if "number of provided arguments" in str(e):
                     raise errors.UndefinedFunction("function with these argument types does not exist") from None
                 raise errors.SyntaxError(self._syntax(text, e)) from None
+            for sub in [s for t_ in trees for s in t_.find_all(exp.Subquery, exp.Values)]:
+                in_using = isinstance(sub.parent, exp.Delete) and sub.arg_key == "using"
+                if (isinstance(sub.parent, (exp.From, exp.Join)) or in_using) and not sub.alias and self.version < 16:
+                    raise errors.SyntaxError(("VALUES" if isinstance(sub, exp.Values) else "subquery") +
+                                             " in FROM must have an alias")
             if self.state == "failed" and not isinstance(trees[0] if trees else None, (exp.Rollback, exp.Commit)):
                 raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
                                                     "transaction block")
@@ -621,6 +629,8 @@ class Database:
                         raise errors.SyntaxError(("VALUES" if isinstance(sub, exp.Values) else "subquery") +
                                                  " in FROM must have an alias")
                     sub.set("alias", exp.TableAlias(this=exp.to_identifier("unnamed_subquery")))
+            if missing is not None:                 # an unknown function, after the parser's own errors
+                raise missing
             versions.gate_tree(tree, self.version)
             tree = modern.rewrite(tree, self.version, self._probe)
             tree = self._enum_casts(tree)
@@ -732,9 +742,11 @@ class Database:
     def _probe(self, sql: str) -> tuple:
         """(ok, error) of a statement on a new, empty database of the same version: pg_input_is_valid."""
         try:
-            Database(str(self.version)).execute(sql)
+            names, rows, _ = Database(str(self.version)).execute(sql)
             return True, None
         except errors.Error as e:
+            if getattr(e, "client", False):           # refused by the driver, not by the server
+                return True, None
             return False, e
 
     @staticmethod
@@ -1667,11 +1679,12 @@ class Database:
                 if col is not None and col.declared.startswith("ENUM:"):
                     node.set("expressions", [call("pg_enum", x.copy(), exp.Literal.string(col.declared[5:]))
                                              if isinstance(x, exp.Literal) and x.is_string else x for x in node.expressions])
-            if isinstance(node, exp.Anonymous) and node.name == "pg_to_base_typed":
+            if isinstance(node, exp.Anonymous) and node.name.lower() == "pg_to_base_typed":
                 arg, base = node.expressions
                 bits = width(arg) if typer.of(arg)[0] == INT else 31
+                label = node.meta.get("pgname") or ("to_bin" if base.name == "2" else "to_oct")
                 if bits == 15:
-                    raise errors.Error(f"function {node.meta.get('pgname')}(smallint) is not unique", "42725")
+                    raise errors.Error(f"function {label}(smallint) is not unique", "42725")
                 out = call("pg_to_base", arg, base, exp.Literal.number(64 if bits == 63 else 32))
                 out.meta.update(node.meta)
                 return out
@@ -1751,7 +1764,7 @@ class Database:
                     if isinstance(other, exp.Interval):          # interval arithmetic in seconds
                         spec = other.this.name + (" " + other.args["unit"].name if other.args.get("unit") else "")
                         other = exp.Literal.number(modern.interval_seconds(spec))
-                    return (exp.Add if isinstance(node, exp.Add) else exp.Sub)(this=node.this, expression=other)
+                    return call("pg_interval_arith", node.this, other, exp.Literal.number(1 if isinstance(node, exp.Add) else -1))
                 if ka in (TS, TSTZ) and kb in (TS, TSTZ, DATE) and isinstance(node, exp.Sub):
                     return call("pg_ts_diff", node.this, node.expression)
                 if ka == TIME and kb == TIME and isinstance(node, exp.Sub):          # TIME - TIME is an interval
@@ -3081,6 +3094,8 @@ def convert(v, kind, scale):
         dt = datetime.datetime.fromisoformat(text) if len(text) > 10 else datetime.datetime.combine(
             datetime.date.fromisoformat(text), datetime.time())
         return dt.replace(tzinfo=datetime.timezone.utc) if kind == TSTZ else dt
+    if kind == FLOAT and v == "NaN":
+        return float("nan")
     if kind == INTERVAL:
         if isinstance(v, str):            # an interval literal that reached the output as its text
             v = modern.interval_seconds(v)
