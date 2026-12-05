@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import json
 import re
 from decimal import Decimal
 
@@ -106,21 +107,44 @@ def install(db, fail):
         except ValueError:
             raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"') from None
 
-    def to_timestamp(v):
+    def to_timestamp(v, zoned=False):
         if v is None:
             return None
         text = str(v).strip()
-        m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?", text)
+        m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?"
+                         r"\s*(Z|UTC|[+-]\d{1,2}(?::?\d{2})?)?", text)
         if not m:
-            raise errors.InvalidDatetimeFormat(f'invalid input syntax for type timestamp: "{v}"')
+            raise errors.InvalidDatetimeFormat(f'invalid input syntax for type timestamp{" with time zone" if zoned else ""}: "{v}"')
         try:
-            y, mo, d, h, mi, s, frac = m.groups()
+            y, mo, d, h, mi, s, frac, zone = m.groups()
             next_day = int(h or 0) == 24 and not int(mi or 0) and not int(s or 0)       # 24:00:00 is the next midnight
             dt = datetime.datetime(int(y), int(mo), int(d), 0 if next_day else int(h or 0), int(mi or 0), int(s or 0),
                                    int(round(float(frac or 0) * 1e6))) + datetime.timedelta(days=1 if next_day else 0)
+            if zoned and zone and zone not in ("Z", "UTC"):          # stored in UTC, the session's time zone
+                sign = -1 if zone[0] == "-" else 1
+                parts = zone[1:].replace(":", "")
+                hours, minutes = (int(parts[:-2]), int(parts[-2:])) if len(parts) > 2 else (int(parts), 0)
+                dt -= sign * datetime.timedelta(hours=hours, minutes=minutes)
         except ValueError:
             raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"') from None
         return _text(dt)
+
+    def at_time_zone(v, zone, kind):
+        if v is None or zone is None:
+            return None
+        import zoneinfo
+        try:
+            tz = datetime.timezone.utc if str(zone).upper() in ("UTC", "Z", "GMT") else zoneinfo.ZoneInfo(str(zone))
+        except Exception:
+            raise errors.Error(f'time zone "{zone}" not recognized', "22023") from None
+        dt = _stamp(to_timestamp(v))
+        if kind == "timestamptz":                               # the wall clock of that zone
+            return _text(dt.replace(tzinfo=datetime.timezone.utc).astimezone(tz).replace(tzinfo=None))
+        return _text(dt.replace(tzinfo=tz).astimezone(datetime.timezone.utc).replace(tzinfo=None))
+
+    fn("pg_at_time_zone", 3, at_time_zone)
+    fn("pg_to_timestamptz", 1, lambda v: to_timestamp(v, True))
+    fn("pg_num15", 1, lambda v: float(format(v, ".15g")) if isinstance(v, float) else v)
 
     def to_text(v, kind):
         if v is None:
@@ -251,13 +275,13 @@ def install(db, fail):
     def round_(v, n=0):
         if v is None or n is None:
             return None
-        d = Decimal(str(v)).quantize(Decimal(1).scaleb(-int(n)), rounding=HALF_UP)
+        d = Decimal(format(v, ".15g") if isinstance(v, float) else str(v)).quantize(Decimal(1).scaleb(-int(n)), rounding=HALF_UP)
         return float(d) if int(n) > 0 else int(d)
 
     def trunc(v, n=0):
         if v is None:
             return None
-        d = Decimal(str(v)).quantize(Decimal(1).scaleb(-int(n or 0)), rounding=decimal.ROUND_DOWN)
+        d = Decimal(format(v, ".15g") if isinstance(v, float) else str(v)).quantize(Decimal(1).scaleb(-int(n or 0)), rounding=decimal.ROUND_DOWN)
         return float(d) if n else int(d)
 
     def greatest(*a):
@@ -290,7 +314,30 @@ def install(db, fail):
         return (parts[n - 1] if 0 < n <= len(parts) else parts[n] if -len(parts) <= n < 0 else "")
 
     def strftime(v, fmt):
-        return None if v is None or fmt is None else _stamp(v).strftime(fmt)
+        if v is None or fmt is None:
+            return None
+        dt = _stamp(v)
+        words = {"Month": dt.strftime("%B").ljust(9), "MONTH": dt.strftime("%B").upper().ljust(9), "Mon": dt.strftime("%b"),
+                 "MON": dt.strftime("%b").upper(), "Day": dt.strftime("%A").ljust(9), "Dy": dt.strftime("%a"),
+                 "DY": dt.strftime("%a").upper(), "DDD": f"{dt.timetuple().tm_yday:03d}", "Q": str((dt.month - 1) // 3 + 1)}
+        fmt = re.sub(r"(?<![%A-Za-z])(Month|MONTH|Mon|MON|Day|Dy|DY|DDD|Q)(?![A-Za-z])", lambda m: words[m.group(1)].replace("%", "%%"), fmt)
+        return dt.strftime(fmt)
+
+    def to_time(v):
+        if v is None:
+            return None
+        text = str(v).strip()
+        m = re.search(r"(\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?", text)
+        if not m:
+            if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", text):
+                return "00:00:00"
+            raise errors.InvalidDatetimeFormat(f'invalid input syntax for type time: "{v}"')
+        h, mi, sec, frac = m.groups()
+        if int(h) > 24 or int(mi) > 59 or int(sec or 0) > 59:
+            raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"')
+        return f"{int(h):02d}:{mi}:{sec or '00'}" + (frac.rstrip("0") if frac and frac.strip(".0") else "")
+
+    fn("pg_to_time", 1, to_time)
 
     def left(s, n):
         return None if s is None or n is None else (str(s)[:int(n)] if int(n) >= 0 else str(s)[:int(n)] if int(n) else "")
@@ -406,6 +453,63 @@ def install(db, fail):
         return p
 
     fn("pg_like_pattern", 1, like_pattern)
+
+    def series_step(step):
+        if step == 0:
+            raise errors.Error("step size cannot equal zero", "22023")
+        return step
+
+    fn("pg_series_step", 1, series_step)
+
+    def to_uuid(v):
+        if v is None:
+            return None
+        text = str(v).strip().lower()
+        if text.startswith("{") and text.endswith("}"):
+            text = text[1:-1]
+        digits = text.replace("-", "")
+        if not re.fullmatch(r"[0-9a-f]{32}", digits):
+            raise errors.InvalidTextRepresentation(f'invalid input syntax for type uuid: "{v}"')
+        return "-".join((digits[:8], digits[8:12], digits[12:16], digits[16:20], digits[20:]))
+
+    fn("pg_uuid", 1, to_uuid)
+
+    class Scalar:
+        """The one value of a subquery used as an expression; a second row is an error in PostgreSQL."""
+
+        def __init__(self):
+            self.count, self.value = 0, None
+
+        def step(self, value):
+            self.count += 1
+            if self.count > 1:
+                fail(errors.Error("more than one row returned by a subquery used as an expression", "21000"))
+            self.value = value
+
+        def finalize(self):
+            return self.value
+
+    db.create_aggregate("pg_scalar", 1, Scalar)
+
+    class ArrayAgg:
+        def __init__(self):
+            self.rows, self.way = [], 0
+
+        def step(self, value, key=None, way=0):
+            self.way = way
+            self.rows.append((key, value))
+
+        def finalize(self):
+            if not self.rows:
+                return None
+            rows = self.rows
+            if self.way:
+                rows = sorted(rows, key=lambda r: (r[0] is None, r[0]), reverse=self.way < 0)
+            return json.dumps([v for _, v in rows])
+
+    db.create_aggregate("pg_array_agg", 3, ArrayAgg)
+    db.create_function("pg_array", -1, lambda *items: json.dumps(list(items)), deterministic=True)
+    fn("pg_array_length", 1, lambda a: None if a is None else (len(json.loads(a)) or None))
 
     class BoolAgg:
         def __init__(self):

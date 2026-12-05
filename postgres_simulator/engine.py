@@ -10,8 +10,10 @@ from __future__ import annotations
 import copy
 import datetime
 import decimal
+import json
 import re
 import sqlite3
+import uuid
 from decimal import Decimal
 from typing import Optional
 
@@ -22,12 +24,18 @@ from . import errors, functions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
+UUID, TIME = "uuid", "time"
+CATEGORY = {INT: "number", NUM: "number", FLOAT: "number", TEXT: "string", BOOL: "boolean", DATE: "datetime", TS: "datetime",
+            TSTZ: "datetime", INTERVAL: "interval", UUID: "uuid", TIME: "time"}
+TYPENAME = {INT: "integer", NUM: "numeric", FLOAT: "double precision", TEXT: "text", BOOL: "boolean", DATE: "date",
+            TS: "timestamp without time zone", TSTZ: "timestamp with time zone", INTERVAL: "interval", UUID: "uuid",
+            TIME: "time without time zone"}
 KINDS = {"INT": INT, "INTEGER": INT, "BIGINT": INT, "SMALLINT": INT, "SERIAL": INT, "BIGSERIAL": INT, "SMALLSERIAL": INT,
          "TINYINT": INT, "DECIMAL": NUM, "NUMERIC": NUM, "FLOAT": FLOAT, "DOUBLE": FLOAT, "REAL": FLOAT, "BOOLEAN": BOOL,
          "TEXT": TEXT, "VARCHAR": TEXT, "CHAR": TEXT, "NCHAR": TEXT, "NVARCHAR": TEXT, "BPCHAR": TEXT, "DATE": DATE,
-         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": TEXT, "NAME": TEXT}
+         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME}
 AFFINITY = {INT: "INTEGER", NUM: "NUMERIC", FLOAT: "REAL", BOOL: "INTEGER", TEXT: "TEXT", DATE: "TEXT", TS: "TEXT",
-            TSTZ: "TEXT"}
+            TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT"}
 
 
 class Column:
@@ -82,6 +90,8 @@ class Typer:
             if e.is_string:
                 return TEXT, None
             text = e.name
+            if "e" in text.lower():
+                return NUM, max(0, -Decimal(text).as_tuple().exponent)
             return (NUM, len(text.split(".")[1])) if "." in text else (INT, None)
         if isinstance(e, exp.Boolean):
             return BOOL, None
@@ -109,6 +119,8 @@ class Typer:
             if FLOAT in (ka, kb):
                 return FLOAT, None
             if NUM in (ka, kb):
+                if not isinstance(e, exp.Div) and ((ka == NUM and sa is None) or (kb == NUM and sb is None)):
+                    return NUM, None
                 sa, sb = sa or 0, sb or 0
                 if isinstance(e, exp.Div):
                     return NUM, -max(1, sa, sb)        # negative: the scale depends on the size of the quotient
@@ -117,7 +129,7 @@ class Typer:
                 return INT, None
             return ka or kb, None
         if isinstance(e, exp.Pow):
-            return FLOAT, None
+            return (NUM, 16) if NUM in (self.of(e.this)[0], self.of(e.expression)[0]) else (FLOAT, None)
         if isinstance(e, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE, exp.And, exp.Or, exp.Not, exp.Like, exp.ILike,
                           exp.In, exp.Between, exp.Is, exp.Exists, exp.RegexpLike, exp.RegexpILike, exp.NullSafeEQ,
                           exp.NullSafeNEQ, exp.LogicalAnd, exp.LogicalOr, exp.SimilarTo)):
@@ -150,6 +162,11 @@ class Typer:
         if isinstance(e, exp.Case):
             results = [self.of(i.args.get("true")) for i in e.args.get("ifs") or []] + [self.of(e.args.get("default"))]
             known = [o for o in results if o[0]]
+            for wide in (FLOAT, NUM):
+                wider = [o for o in known if o[0] == wide]
+                if wider and all(o[0] in (INT, NUM, FLOAT) for o in known):
+                    scales = {o[1] for o in known}
+                    return wide, (scales.pop() if len(scales) == 1 and wide == NUM else None)
             return known[0] if known else (None, None)
         if isinstance(e, exp.If):
             return self.of(e.args.get("true"))
@@ -181,14 +198,33 @@ class Typer:
             if name in ("reverse", "replace", "lpad", "rpad", "btrim", "ltrim", "rtrim", "md5", "to_char", "format",
                         "concat_ws", "string_agg", "translate"):
                 return TEXT, None
-            if name in ("strpos", "char_length", "octet_length", "ascii"):
+            if name in ("strpos", "char_length", "octet_length", "ascii", "nextval", "currval", "setval", "lastval",
+                        "array_length", "cardinality"):
                 return INT, None
+            if name == "pg_get_serial_sequence":
+                return TEXT, None
+            if name == "gen_random_uuid":
+                return UUID, None
             if name in ("bool_and", "bool_or", "every", "starts_with"):
                 return BOOL, None
             if name in ("now", "current_timestamp"):
                 return TSTZ, None
         if isinstance(e, (exp.CurrentDate,)):
             return DATE, None
+        if isinstance(e, exp.Uuid):
+            return UUID, None
+        if isinstance(e, exp.ArraySize):
+            return INT, None
+        if isinstance(e, exp.AtTimeZone):
+            return (TS if self.of(e.this)[0] == TSTZ else TSTZ), None
+        if isinstance(e, exp.ArrayAgg):
+            k, s = self.of(e.this)
+            return f"array:{k}", s
+        if isinstance(e, exp.Array):
+            kinds = [self.of(i) for i in e.expressions]
+            known = [k for k in kinds if k[0]]
+            best = next((k for k in known if k[0] == NUM), known[0] if known else (None, None))
+            return f"array:{best[0]}", best[1]
         if isinstance(e, exp.Subquery) and isinstance(e.this, exp.Select) and e.this.selects:
             return self.of(e.this.selects[0])
         return None, None
@@ -213,7 +249,12 @@ def colname(e) -> str:
         return colname(e.this)
     if isinstance(e, exp.Anonymous):
         return e.name.lower()
-    names = {exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
+    if isinstance(e, exp.Case) and isinstance(e.args.get("default"), exp.Column):
+        return e.args["default"].name
+    if isinstance(e, exp.Subquery) and isinstance(e.this, exp.Select) and len(e.this.selects) == 1:
+        return colname(e.this.selects[0])
+    names = {exp.Uuid: "gen_random_uuid", exp.ArrayAgg: "array_agg", exp.Array: "array", exp.ArraySize: "array_length",
+             exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
              exp.Upper: "upper", exp.Lower: "lower", exp.Length: "length", exp.Round: "round", exp.Abs: "abs",
              exp.Greatest: "greatest", exp.Least: "least", exp.GroupConcat: "string_agg", exp.TimeToStr: "to_char",
              exp.ToChar: "to_char", exp.Extract: "extract", exp.TimestampTrunc: "date_trunc", exp.DateTrunc: "date_trunc",
@@ -276,19 +317,88 @@ class Database:
         self.schema: dict = {}          # table -> {column: Column}
         self.meta: dict = {}            # table -> {"pk": [...], "unique": {...}, "fks": [...]}
         self.saved = None
-        self.sequences: dict = {}       # table -> last value of its SERIAL sequence (never rolled back)
+        self.sequences: dict = {}       # table or sequence name -> last value (never rolled back)
+        self.seqdefs: dict = {}         # CREATE SEQUENCE name -> increment
+        self.called: set = set()        # sequences that nextval was called on in this session
+        self.lastval = None
+        self.views: dict = {}           # name -> the SELECT of the view
+        self.savepoints: list = []      # (name, internal name, snapshot)
+        self._sp = 0
+        self._overriding = False
+        self._raw = None
         self.state = "idle"             # idle | open | failed
         self.autocommit = False
+        self._session_functions()
+
+    def _session_functions(self):
+        def guard(f):
+            def wrapped(*args):
+                try:
+                    return f(*args)
+                except errors.Error as e:
+                    self._fail(e)
+            return wrapped
+
+        def currval(name):
+            key = self._seq(name)
+            if key not in self.called:
+                raise errors.Error(f'currval of sequence "{name}" is not yet defined in this session', "55000")
+            return self.sequences[key]
+
+        def setval(name, value, called=1):
+            key = self._seq(name)
+            self.sequences[key] = value if called else value - self.seqdefs.get(key, 1)
+            return value
+
+        def lastval():
+            if self.lastval is None:
+                raise errors.Error("lastval is not yet defined in this session", "55000")
+            return self.lastval
+
+        def serial_sequence(table, column):
+            if table not in self.schema:
+                raise errors.UndefinedTable(f'relation "{table}" does not exist')
+            return f"public.{table}_{column}_seq" if self.meta[table].get("serial") == column else None
+
+        f = self.db.create_function
+        f("nextval", 1, guard(lambda name: self._nextval(self._seq(name))))
+        f("currval", 1, guard(currval))
+        f("setval", 2, guard(setval))
+        f("setval", 3, guard(setval))
+        f("lastval", 0, guard(lastval))
+        f("pg_get_serial_sequence", 2, guard(serial_sequence))
+        f("gen_random_uuid", 0, lambda: str(uuid.uuid4()))
+
+    def _seq(self, name) -> str:
+        name = str(name).split(".")[-1].strip('"')
+        if name in self.seqdefs:
+            return name
+        for table, m in self.meta.items():
+            if m.get("serial") and f"{table}_{m['serial']}_seq" == name:
+                return table
+        raise errors.UndefinedTable(f'relation "{name}" does not exist')
+
+    def _nextval(self, key: str) -> int:
+        self.sequences[key] = self.sequences.get(key, 0) + self.seqdefs.get(key, 1)
+        self.called.add(key)
+        self.lastval, self.lastkey = self.sequences[key], key
+        return self.sequences[key]
+
+    def _snapshot(self):
+        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs))
+
+    def _restore(self, snapshot):
+        self.schema, self.meta, self.views, self.seqdefs = copy.deepcopy(snapshot)
 
     def _fail(self, exc: errors.Error):
         self.pending = exc
         raise functions.Raised(str(exc))
 
     # -- transactions
-    def begin(self):
-        if self.state == "idle" and not self.autocommit:
+    def begin(self, explicit: bool = False):
+        if self.state == "idle" and (explicit or not self.autocommit):
             self.db.execute("BEGIN")
-            self.saved = (copy.deepcopy(self.schema), copy.deepcopy(self.meta))
+            self.saved = self._snapshot()
             self.state = "open"
 
     def commit(self):
@@ -296,19 +406,65 @@ class Database:
             return self.rollback()
         if self.state == "open":
             self.db.execute("COMMIT")
-        self.state = "idle"
+        self.state, self.savepoints = "idle", []
 
     def rollback(self):
         if self.state in ("open", "failed"):
             self.db.execute("ROLLBACK")
-            self.schema, self.meta = self.saved
-        self.state = "idle"
+            self._restore(self.saved)
+        self.state, self.savepoints = "idle", []
+
+    def _savepoint(self, verb: str, name: str) -> tuple:
+        aborted = errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
+                                                "transaction block")
+        if self.state == "idle" and self.autocommit:
+            words = {"SAVEPOINT": "SAVEPOINT", "RELEASE": "RELEASE SAVEPOINT", "ROLLBACK": "ROLLBACK TO SAVEPOINT"}[verb]
+            raise errors.Error(f"{words} can only be used in transaction blocks", "25P01")
+        if self.state == "failed" and verb != "ROLLBACK":
+            raise aborted
+        self.begin()
+        found = [i for i, s in enumerate(self.savepoints) if s[0] == name]
+        if verb == "SAVEPOINT":
+            self._sp += 1
+            self.db.execute(f'SAVEPOINT "sp{self._sp}"')
+            self.savepoints.append((name, f"sp{self._sp}", self._snapshot()))
+            return None, [], -1
+        if not found:
+            raise errors.Error(f'savepoint "{name}" does not exist', "3B001")
+        index = found[-1]
+        if verb == "RELEASE":
+            self.db.execute(f'RELEASE "{self.savepoints[index][1]}"')
+            del self.savepoints[index:]
+        else:
+            self.db.execute(f'ROLLBACK TO "{self.savepoints[index][1]}"')
+            self._restore(self.savepoints[index][2])
+            del self.savepoints[index + 1:]
+            self.state = "open"
+        return None, [], -1
 
     # -- statements
     def execute(self, sql: str, params=None) -> tuple:
         """(columns or None, rows, rowcount)"""
         try:
             text = bind(sql, params)
+            head = text.strip().rstrip(";").strip()
+            m = re.fullmatch(r'(?is)(SAVEPOINT|RELEASE(?:\s+SAVEPOINT)?|ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?)'
+                             r'\s+"?(\w+)"?', head)
+            if m:
+                return self._savepoint(m.group(1).split()[0].upper(), m.group(2).lower())
+            if re.fullmatch(r"(?is)(START\s+TRANSACTION|BEGIN(\s+(WORK|TRANSACTION))?)(\s+ISOLATION\s+LEVEL(\s+\w+){1,2}|\s+READ\s+\w+)*",
+                            head):
+                self.begin(explicit=True)
+                return None, [], -1
+            if re.fullmatch(r"(?is)(END|COMMIT)(\s+(WORK|TRANSACTION))?", head):
+                self.commit()
+                return None, [], -1
+            if re.fullmatch(r"(?is)(ABORT|ROLLBACK)(\s+(WORK|TRANSACTION))?", head):
+                self.rollback()
+                return None, [], -1
+            self._overriding = re.search(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", text) is not None
+            if self._overriding:
+                text = re.sub(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", "", text)
             try:
                 trees = [t for t in sqlglot.parse(text, read="postgres") if t is not None]
             except sqlglot.errors.SqlglotError as e:
@@ -361,6 +517,8 @@ class Database:
                 elif users:
                     raise errors.FeatureNotSupported("cannot truncate a table referenced in a foreign key constraint")
                 self._sqlite(f'DELETE FROM "{name}"')
+                if str(tree.args.get("identity") or "").upper() == "RESTART":
+                    self.sequences[name] = 0
             return None, [], -1
         if isinstance(tree, (exp.Select, exp.SetOperation, exp.Insert, exp.Update, exp.Delete, exp.With, exp.Subquery, exp.Values)):
             return self._dml(tree)
@@ -393,9 +551,31 @@ class Database:
             if unique:
                 self.meta[table]["unique"][tuple(cols)] = name
             return None, [], -1
+        if kind == "VIEW" and isinstance(tree.this, exp.Table) and tree.args.get("expression") is not None:
+            name = tree.this.name
+            if name in self.schema or (name in self.views and not tree.args.get("replace")):
+                raise errors.DuplicateTable(f'relation "{name}" already exists')
+            self._dml(tree.args["expression"].copy())             # the query must be valid now
+            self.views[name] = tree.args["expression"].copy()
+            return None, [], -1
+        if kind == "SEQUENCE" and isinstance(tree.this, exp.Table):
+            name = tree.this.name
+            if name in self.seqdefs or name in self.schema or name in self.views:
+                if tree.args.get("exists"):
+                    return None, [], -1
+                raise errors.DuplicateTable(f'relation "{name}" already exists')
+            props = tree.find(exp.SequenceProperties)
+            number = lambda key, default: int(props.args[key].sql()) if props is not None and props.args.get(key) is not None else default  # noqa: E731
+            step = number("increment", 1)
+            self.seqdefs[name] = step
+            self.sequences[name] = number("start", 1 if step > 0 else -1) - step
+            self.called.discard(name)
+            return None, [], -1
         if kind != "TABLE" or not isinstance(tree.this, exp.Schema):
             raise errors.NotSimulated(f"CREATE {kind or 'statement'} of this form is not simulated")
         name = tree.this.this.name
+        if name in self.views or name in self.seqdefs:
+            raise errors.DuplicateTable(f'relation "{name}" already exists')
         if name in self.schema:
             if tree.args.get("exists"):
                 return None, [], -1
@@ -423,6 +603,10 @@ class Database:
                         text += " UNIQUE"
                     elif isinstance(k, exp.DefaultColumnConstraint):
                         text += " DEFAULT (" + self._expr(k.this, {}) + ")"
+                    elif isinstance(k, exp.GeneratedAsIdentityColumnConstraint):
+                        serial = True
+                        meta["serial"] = item.name
+                        meta["identity"] = "always" if k.this else "default"
                     elif isinstance(k, exp.CheckColumnConstraint):
                         text += f' CONSTRAINT "{name}_{item.name}_check" CHECK (' + self._expr(k.this, {name: cols}) + ")"
                     elif isinstance(k, exp.Reference):
@@ -528,14 +712,27 @@ class Database:
     def _drop(self, tree: exp.Drop) -> tuple:
         kind = (tree.args.get("kind") or "").upper()
         name = (tree.this or (tree.args.get("tables") or [None])[0]).name
+        if kind in ("VIEW", "SEQUENCE"):
+            store = self.views if kind == "VIEW" else self.seqdefs
+            if name not in store:
+                if tree.args.get("exists"):
+                    return None, [], -1
+                raise errors.UndefinedTable(f'{kind.lower()} "{name}" does not exist')
+            del store[name]
+            if kind == "SEQUENCE" and getattr(self, "lastkey", None) == name:
+                self.lastval = None
+            return None, [], -1
         if kind == "TABLE":
             if name not in self.schema:
                 if tree.args.get("exists"):
                     return None, [], -1
                 raise errors.UndefinedTable(f'table "{name}" does not exist')
             users = [t for t, m in self.meta.items() if t != name and name in m.get("fks", [])]
-            if users and not tree.args.get("cascade"):
+            views = [v for v, q in self.views.items() if any(x.name == name for x in q.find_all(exp.Table))]
+            if (users or views) and not tree.args.get("cascade"):
                 raise errors.Error(f"cannot drop table {name} because other objects depend on it", "2BP01")
+            for v in views:
+                del self.views[v]
             self._sqlite("PRAGMA foreign_keys = OFF") if self.state == "idle" else None
             self._sqlite(f'DROP TABLE "{name}"')
             del self.schema[name], self.meta[name]
@@ -651,7 +848,6 @@ class Database:
                         node.set(key, call("pg_to_int" if theirs == INT else "pg_to_numeric", side))
                     elif mine == DATE and theirs in (TS, TSTZ):
                         node.set(key, call("pg_to_timestamp", side))
-                return node
             if isinstance(node, (exp.Add, exp.Sub)):
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
                 if ka in (TS, TSTZ) and kb in (TS, TSTZ, DATE) and isinstance(node, exp.Sub):
@@ -666,9 +862,77 @@ class Database:
                     return call("pg_date_add", node.this, amount)
                 if ka == DATE and kb == DATE and isinstance(node, exp.Sub):
                     return call("pg_date_diff", node.this, node.expression)
+            if isinstance(node, exp.Uuid):
+                return call("gen_random_uuid")
+            if isinstance(node, exp.ArrayAgg):
+                inner = node.this
+                ordered = isinstance(inner, exp.Order)
+                key, way = exp.Null(), 0
+                if ordered:
+                    first = inner.expressions[0]
+                    key, way = first.this, (-1 if first.args.get("desc") else 1)
+                return call("pg_array_agg", inner.this if ordered else inner, key, exp.Literal.number(way))
+            if isinstance(node, exp.Array):
+                holder = node.parent
+                while isinstance(holder, exp.Paren):
+                    holder = holder.parent
+                if not isinstance(holder, (exp.Any, exp.All)) and not (
+                        isinstance(holder, exp.Anonymous) and holder.name.upper() in ("ALL", "ANY", "SOME")):
+                    return call("pg_array", *node.expressions)
+            if isinstance(node, exp.Anonymous) and node.name.lower() in ("array_length", "cardinality"):
+                return call("pg_array_length", node.expressions[0])
+            if isinstance(node, exp.ArraySize):
+                return call("pg_array_length", node.this)
+            if isinstance(node, exp.AtTimeZone):
+                return call("pg_at_time_zone", node.this, node.args["zone"], text_of(typer.of(node.this)[0]))
+            if isinstance(node, (exp.EQ, exp.NEQ, exp.LT, exp.GT, exp.LTE, exp.GTE)):
+                sides = (node.this, node.expression)
+                if all(typer.of(x)[0] in (NUM, INT) for x in sides) and any(typer.of(x)[0] == NUM for x in sides):
+                    for key, x in (("this", node.this), ("expression", node.expression)):
+                        if isinstance(x, (exp.Add, exp.Sub, exp.Mul, exp.Paren, exp.Anonymous)) and typer.of(x)[0] == NUM:
+                            node.set(key, call("pg_num15", x))
+            if isinstance(node, exp.Anonymous) and node.name.upper() == "ROW":
+                return exp.Tuple(expressions=list(node.expressions))
+            if isinstance(node, exp.In) and isinstance(node.this, exp.Tuple) and node.expressions \
+                    and all(isinstance(x, exp.Tuple) for x in node.expressions):
+                tests = [exp.EQ(this=node.this.copy(), expression=x) for x in node.expressions]
+                both = tests[0]
+                for extra in tests[1:]:
+                    both = exp.Or(this=both, expression=extra)
+                return exp.Paren(this=both)
+            if isinstance(node, (exp.EQ, exp.NEQ, exp.LT, exp.GT, exp.LTE, exp.GTE)):
+                for side, other in (("this", "expression"), ("expression", "this")):
+                    a, b = node.args.get(side), node.args.get(other)
+                    if isinstance(a, exp.Column) and typer.of(a)[0] == UUID and isinstance(b, exp.Literal) and b.is_string:
+                        node.set(other, call("pg_uuid", b))
+            if isinstance(node, exp.NEQ) and (isinstance(node.expression, exp.All) or (
+                    isinstance(node.expression, exp.Anonymous) and node.expression.name.upper() == "ALL")):
+                inner = node.expression.this if isinstance(node.expression, exp.All) else node.expression.expressions[0]
+                while isinstance(inner, exp.Paren):
+                    inner = inner.this
+                if isinstance(inner, exp.Array):
+                    return exp.Not(this=exp.In(this=node.this, expressions=list(inner.expressions)))
+            if isinstance(node, exp.Subquery) and not node.alias and isinstance(node.this, exp.Select) \
+                    and len(node.this.selects) == 1 and node.parent is not None and not isinstance(
+                        node.parent, (exp.From, exp.Join, exp.In, exp.Exists, exp.SetOperation, exp.CTE, exp.Insert, exp.With,
+                                      exp.Subquery, exp.Any, exp.All, exp.Create, exp.Table, exp.Lateral, exp.Values)):
+                inner = node.this
+                first = inner.selects[0]
+                limit = inner.args.get("limit")
+                one_row = (limit is not None and limit.expression.name == "1") or (
+                    inner.args.get("group") is None and first.find(exp.AggFunc) is not None)
+                if not one_row and not isinstance(first, exp.Star):
+                    inner.set("expressions", [exp.alias_(first.this if isinstance(first, exp.Alias) else first, "_v")])
+                    holder = exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier("_q")))
+                    return exp.Subquery(this=exp.Select(expressions=[call("pg_scalar", exp.column("_v"))],
+                                                        from_=exp.From(this=holder)))
             if isinstance(node, (exp.Cast, exp.TryCast)):
                 col = datatype(node.to)
                 source, _ = typer.of(node.this)
+                if col.kind == UUID:
+                    return call("pg_uuid", node.this)
+                if col.kind == TIME:
+                    return call("pg_to_time", node.this)
                 if col.kind == INT:
                     name = {"BIGINT": "pg_to_bigint", "SMALLINT": "pg_to_smallint"}.get(col.declared, "pg_to_int")
                     return call(name + ("_n" if source == NUM and name == "pg_to_int" else ""), node.this)
@@ -682,7 +946,7 @@ class Database:
                 if col.kind == DATE:
                     return call("pg_to_date", node.this)
                 if col.kind in (TS, TSTZ):
-                    return call("pg_to_timestamp", node.this)
+                    return call("pg_to_timestamptz" if col.kind == TSTZ else "pg_to_timestamp", node.this)
                 if col.kind == TEXT:
                     as_text = call("pg_to_text", node.this, text_of(source))
                     if col.length is not None:              # a cast to varchar(n) cuts the value off without an error
@@ -763,6 +1027,18 @@ class Database:
         for conflict in tree.find_all(exp.OnConflict):
             conflict.set("conflict_keys", [k.this if isinstance(k, exp.Ordered) else k
                                            for k in conflict.args.get("conflict_keys") or []])
+            named = conflict.args.get("constraint")
+            if named is not None:
+                keys = None
+                for table, m in self.meta.items():
+                    if named.name == f"{table}_pkey":
+                        keys = m.get("pk")
+                    for cols, label in m.get("unique", {}).items():
+                        keys = list(cols) if label == named.name else keys
+                if not keys:
+                    raise errors.Error(f'constraint "{named.name}" for table does not exist', "42704")
+                conflict.set("constraint", None)
+                conflict.set("conflict_keys", [exp.to_identifier(k) for k in keys])
 
         def walk(node):
             """Children first, so that a rewritten node can sit inside another one; the PostgreSQL type of every node
@@ -833,6 +1109,8 @@ class Database:
             return errors.AmbiguousColumn(f'column reference "{msg.split(": ")[-1]}" is ambiguous')
         if "syntax error" in msg or "incomplete input" in msg:
             return errors.SyntaxError("syntax error " + msg.split(":")[0])
+        if "ON CONFLICT clause does not match" in msg:
+            return errors.Error("there is no unique or exclusion constraint matching the ON CONFLICT specification", "42P10")
         if "datatype mismatch" in msg:
             return errors.DatatypeMismatch(msg)
         if "misuse of aggregate" in msg:
@@ -845,11 +1123,219 @@ class Database:
 
     def _dml(self, tree) -> tuple:
         for t in tree.find_all(exp.Table):
-            if t.name and t.name not in self.schema and not any(t.name == c.alias for c in tree.find_all(exp.CTE)):
+            if t.name and t.name not in self.schema and t.name not in self.views \
+                    and not any(t.name == c.alias for c in tree.find_all(exp.CTE)):
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
         if tree.find(exp.Lateral) is not None:
             raise errors.NotSimulated("LATERAL is not simulated")
+        temporary = self._writable_ctes(tree)
+        try:
+            return self._dml_main(tree)
+        finally:
+            for name in temporary:
+                self.db.execute(f'DROP TABLE IF EXISTS "{name}"')
+                self.schema.pop(name, None)
+
+    def _writable_ctes(self, tree) -> list:
+        """INSERT, UPDATE and DELETE inside WITH run first, in order; what they RETURN is a table for the rest of the
+        statement. (PostgreSQL runs them on one snapshot: here a later part sees the changes of an earlier one.)"""
+        made = []
+        w = tree.args.get("with_")
+        if w is None:
+            return made
+        try:
+            for cte in list(w.expressions):
+                if not isinstance(cte.this, (exp.Insert, exp.Update, exp.Delete)):
+                    continue
+                name = cte.alias
+                if name in self.schema:
+                    raise errors.NotSimulated(f'a data-modifying WITH query named like the table "{name}" is not simulated')
+                self._raw = None
+                self._dml(cte.this.copy())
+                cte.pop()
+                if self._raw is None:
+                    continue
+                names, kinds, rows = self._raw
+                self.db.execute(f'CREATE TEMP TABLE "{name}" (' + ", ".join(f'"{n}"' for n in names) + ")")
+                self.db.executemany(f'INSERT INTO "{name}" VALUES (' + ", ".join("?" for _ in names) + ")", rows)
+                self.schema[name] = {n: Column(k, s) for n, (k, s) in zip(names, kinds)}
+                made.append(name)
+            if not w.expressions:
+                tree.set("with_", None)
+        except Exception:
+            for name in made:
+                self.db.execute(f'DROP TABLE IF EXISTS "{name}"')
+                self.schema.pop(name, None)
+            raise
+        return made
+
+    def _normalize(self, tree):
+        """Forms that the engine below does not have, written with forms it has."""
+        for _ in range(20):                                   # a view is the query it stands for
+            hits = [t for t in tree.find_all(exp.Table) if t.name in self.views and t.name not in self.schema]
+            if not hits:
+                break
+            for t in hits:
+                if isinstance(t.parent, (exp.Insert, exp.Update, exp.Delete, exp.Schema)):
+                    raise errors.NotSimulated("writing through a view is not simulated")
+                t.replace(exp.Subquery(this=self.views[t.name].copy(),
+                                       alias=exp.TableAlias(this=exp.to_identifier(t.alias or t.name))))
+        for v in list(tree.find_all(exp.Values)):             # (VALUES ...) AS v(a, b)
+            alias = v.args.get("alias")
+            if alias is None or isinstance(v.parent, exp.Insert):
+                continue
+            names = [c.name for c in alias.columns]
+            names += [f"column{i + 1}" for i in range(len(names), len(v.expressions[0].expressions))]
+            query = None
+            for r, row in enumerate(v.expressions):
+                one = exp.Select(expressions=[exp.alias_(c.copy(), n) if r == 0 else c.copy()
+                                              for c, n in zip(row.expressions, names)])
+                query = one if query is None else exp.Union(this=query, expression=one, distinct=False)
+            v.replace(exp.Subquery(this=query, alias=exp.TableAlias(this=exp.to_identifier(alias.name))))
+        for g in list(tree.find_all(exp.ExplodingGenerateSeries, exp.GenerateSeries)):
+            start, end, step = g.args["start"], g.args["end"], g.args.get("step")
+            if any(x is not None and x.find(exp.Cast, exp.Interval, exp.Column) is not None for x in (start, end, step)):
+                raise errors.NotSimulated("generate_series over dates or columns is not simulated")
+            holder, column, name = g.parent, "generate_series", "generate_series"
+            if isinstance(holder, exp.Table):
+                alias = holder.args.get("alias")
+                if alias is not None:
+                    name = alias.name
+                    column = alias.columns[0].name if alias.columns else alias.name
+            elif isinstance(holder, exp.Alias) and isinstance(holder.parent, exp.Select) and not holder.parent.args.get("from_"):
+                column = holder.alias
+            elif not (isinstance(holder, exp.Select) and not holder.args.get("from_")):
+                raise errors.NotSimulated("generate_series in this position is not simulated")
+            a, b, s = start.sql(dialect="postgres"), end.sql(dialect="postgres"), step.sql(dialect="postgres") if step else "1"
+            series = sqlglot.parse_one(
+                f"WITH RECURSIVE _gs AS (SELECT {a} AS n, {b} AS e, {s} AS st WHERE pg_series_step({s}) IS NOT NULL AND "
+                f"(({s} > 0 AND {a} <= {b}) OR ({s} < 0 AND {a} >= {b})) UNION ALL SELECT n + st, e, st FROM _gs WHERE "
+                f"(st > 0 AND n + st <= e) OR (st < 0 AND n + st >= e)) SELECT n AS {column} FROM _gs", read="postgres")
+            series = exp.Subquery(this=series, alias=exp.TableAlias(this=exp.to_identifier(name)))
+            if isinstance(holder, exp.Table):
+                holder.replace(series)
+            else:
+                select = holder if isinstance(holder, exp.Select) else holder.parent
+                (g if isinstance(holder, exp.Select) else holder).replace(exp.column(column))
+                select.set("from_", exp.From(this=series))
+        return tree
+
+    def _check_types(self, tree, sources: dict):
+        """Type errors that PostgreSQL reports before it runs the statement."""
+        typer = Typer(self.schema, sources)
+
+        def unknown(e) -> bool:                               # an untyped string literal or NULL takes the other type
+            while isinstance(e, exp.Paren):
+                e = e.this
+            return e is None or isinstance(e, exp.Null) or (isinstance(e, exp.Literal) and e.is_string)
+
+        def match(items: list, what: str):
+            known = [(i, typer.of(i)[0]) for i in items if not unknown(i)]
+            known = [(i, k) for i, k in known if k in CATEGORY]
+            for (_, ka), (_, kb) in zip(known, known[1:]):
+                if CATEGORY[ka] != CATEGORY[kb]:
+                    raise errors.DatatypeMismatch(f"{what} types {TYPENAME[ka]} and {TYPENAME[kb]} cannot be matched")
+            if known and CATEGORY[known[0][1]] == "number":
+                for i in items:
+                    if isinstance(i, exp.Literal) and i.is_string:
+                        text = i.name.strip()
+                        if not re.fullmatch(r"[+-]?\d+" if known[0][1] == INT else r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", text):
+                            raise errors.InvalidTextRepresentation(
+                                f'invalid input syntax for type {TYPENAME[known[0][1]]}: "{i.name}"')
+                        i.replace(exp.Literal.number(text))
+
+        for case in list(tree.find_all(exp.Case)):
+            results = [i.args.get("true") for i in case.args.get("ifs") or []]
+            match(([case.args["default"]] if case.args.get("default") is not None else []) + results, "CASE")
+        for c in list(tree.find_all(exp.Coalesce)):
+            match([c.this] + list(c.expressions), "COALESCE")
+        for where in tree.find_all(exp.Where):
+            cond = where.this
+            kind = typer.of(cond)[0] if isinstance(cond, (exp.Column, exp.Literal)) and not unknown(cond) else None
+            if kind in CATEGORY and kind != BOOL:
+                raise errors.DatatypeMismatch(f"argument of WHERE must be type boolean, not type {TYPENAME[kind]}")
+
+    def _tail(self, target, sources: dict) -> str:
+        """ORDER BY, LIMIT and OFFSET of a statement as text for the engine."""
+        probe = exp.select("*").from_("pg_body_here")
+        for key in ("order", "limit", "offset"):
+            if target.args.get(key) is not None:
+                probe.set(key, target.args[key].copy())
+        return self._to_sqlite(probe, sources).split("pg_body_here", 1)[1].lstrip('"')
+
+    def _compose(self, tree, target, sources: dict, outputs) -> str:
+        group = target.args.get("group") if isinstance(target, exp.Select) else None
+        rollup = [x for x in (group.expressions if group is not None else []) if isinstance(x, exp.Rollup)]
+        if group is not None and (group.args.get("cube") or group.args.get("grouping_sets") or group.find(exp.Cube, exp.GroupingSets)):
+            raise errors.NotSimulated("CUBE and GROUPING SETS are not simulated")
+        if rollup:
+            if len(group.expressions) != 1 or tree is not target:
+                raise errors.NotSimulated("ROLLUP together with other grouping columns or WITH is not simulated")
+            keys, branches = list(rollup[0].expressions), []
+            for i in range(len(keys) + 1):                    # one grouping per prefix of the list
+                b = target.copy()
+                for key in ("order", "limit", "offset"):
+                    b.set(key, None)
+                b.set("group", exp.Group(expressions=[k.copy() for k in keys[:i]]) if i else None)
+                gone = {k.sql() for k in keys[i:]}
+                for part in list(b.selects) + ([b.args["having"]] if b.args.get("having") is not None else []):
+                    for c in list(part.find_all(exp.Column)):
+                        if c.sql() in gone and c.find_ancestor(exp.AggFunc) is None:
+                            c.replace(exp.alias_(exp.Null(), c.name) if isinstance(c.parent, exp.Select) else exp.Null())
+                branches.append(self._to_sqlite(b, sources))
+            if len(keys) > 1:                                 # among equal sort keys: the order PostgreSQL 16 was seen to give
+                branches = branches[::-1]
+            return "SELECT * FROM (" + " UNION ALL ".join(branches) + ")" + self._tail(target, sources)
+        distinct = target.args.get("distinct") if isinstance(target, exp.Select) else None
+        if distinct is not None and distinct.args.get("on") is not None and tree is target \
+                and not any(isinstance(s, exp.Star) or s.find(exp.Star) is not None for s in target.selects):
+            on = distinct.args["on"]
+            on = list(on.expressions) if isinstance(on, exp.Tuple) else [on]
+            order = target.args.get("order")
+            ordered = list(order.expressions) if order is not None else []
+            aliases = {s.alias: s.this for s in target.selects if isinstance(s, exp.Alias)}
+            lead = {(aliases.get(o.this.name, o.this) if isinstance(o.this, exp.Column) else o.this).sql() for o in ordered[:len(on)]}
+            if ordered and lead != {(aliases.get(o.name, o) if isinstance(o, exp.Column) else o).sql() for o in on}:
+                raise errors.Error("SELECT DISTINCT ON expressions must match initial ORDER BY expressions", "42P10")
+            b = target.copy()
+            for key in ("distinct", "order", "limit", "offset"):
+                b.set(key, None)
+            plain = [exp.Ordered(this=(aliases.get(o.this.name, o.this) if isinstance(o.this, exp.Column) and not o.this.table
+                                       else o.this).copy(), desc=o.args.get("desc"), nulls_first=o.args.get("nulls_first"))
+                     for o in ordered]
+            b.set("expressions", [exp.alias_((s.this if isinstance(s, exp.Alias) else s).copy(), f"pg_c{i}")
+                                  for i, s in enumerate(target.selects)])
+            window = {"order": exp.Order(expressions=[o.copy() for o in plain])} if plain else {}
+            b.append("expressions", exp.alias_(exp.Window(this=exp.RowNumber(), partition_by=[o.copy() for o in on], **window), "pg_rn"))
+            b.append("expressions", exp.alias_(exp.Window(this=exp.RowNumber(), **{k: v.copy() for k, v in window.items()}), "pg_pos"))
+            cols = ", ".join(f"pg_c{i}" for i in range(len(target.selects)))
+            rest = exp.Select()
+            for key in ("limit", "offset"):
+                if target.args.get(key) is not None:
+                    rest.set(key, target.args[key].copy())
+            return (f"SELECT {cols} FROM ({self._to_sqlite(b, sources)}) WHERE pg_rn = 1 ORDER BY pg_pos"
+                    + self._tail(rest, sources))
+        if isinstance(target, (exp.Except, exp.Intersect)) and target.args.get("distinct") is False:
+            if tree is not target:
+                raise errors.NotSimulated("EXCEPT ALL / INTERSECT ALL together with WITH is not simulated")
+            names = outputs[0]
+            if len(set(names)) != len(names) or "?column?" in names:
+                names = [f"c{i}" for i in range(len(names))]
+            cols = ", ".join(f'"{n}"' for n in names)
+            sides = []
+            for side in (target.this, target.expression):
+                while isinstance(side, exp.Subquery):
+                    side = side.this
+                sides.append(self._to_sqlite(side, sources))
+            op = "EXCEPT" if isinstance(target, exp.Except) else "INTERSECT"
+            numbered = f"SELECT {cols}, row_number() OVER (PARTITION BY {cols}) AS pg_rn FROM"
+            return (f"SELECT * FROM (WITH pg_a({cols}) AS ({sides[0]}), pg_b({cols}) AS ({sides[1]}) SELECT {cols} FROM "
+                    f"({numbered} pg_a {op} {numbered} pg_b))" + self._tail(target, sources))
+        return self._to_sqlite(tree, sources)
+
+    def _dml_main(self, tree) -> tuple:
+        tree = self._normalize(tree)
         sources = self._sources(tree)
         outputs = None
         target = tree.this if isinstance(tree, exp.With) else tree
@@ -888,15 +1374,26 @@ class Database:
                         if not k:
                             cols[colname(s)].kind = None
                     ctes[cte.alias] = cols
-            for sub in tree.find_all(exp.Subquery):
-                if sub.alias and isinstance(sub.this, exp.Select):
+            for sub in reversed(list(tree.find_all(exp.Subquery))):       # the innermost first
+                body = sub.this
+                while isinstance(body, (exp.SetOperation, exp.Subquery)):
+                    body = body.this
+                if sub.alias and isinstance(body, exp.Select):
                     typer = Typer(self.schema, {**sources, **ctes})
-                    ctes[sub.alias] = {colname(s): Column(*typer.of(s)) for s in sub.this.selects}
+                    cols = {}
+                    for s in body.selects:
+                        if isinstance(s, exp.Star):
+                            for alias in self._scope(body):
+                                source = {**sources, **ctes}.get(alias)
+                                cols.update(self.schema.get(source, {}) if isinstance(source, str) else (source or {}))
+                        else:
+                            cols[colname(s)] = Column(*typer.of(s))
+                    ctes[sub.alias] = cols
             for t in tree.find_all(exp.Table):
                 if t.name in ctes and t.alias:
                     ctes[t.alias] = ctes[t.name]
             sources = {**sources, **ctes}
-            outputs = self._outputs(select.selects, sources)
+            outputs = self._outputs(select.selects, sources, self._scope(select))
             branches = [b for b in target.find_all(exp.Select) if isinstance(b.parent, exp.SetOperation)
                         or (isinstance(b.parent, exp.Subquery) and isinstance(b.parent.parent, exp.SetOperation))] \
                 if isinstance(target, exp.SetOperation) else []
@@ -905,7 +1402,13 @@ class Database:
                 if len(kinds) != len(outputs[1]):
                     continue
                 merged = []
-                for (ka, sa), (kb, sb) in zip(outputs[1], kinds):
+                for n, ((ka, sa), (kb, sb)) in enumerate(zip(outputs[1], kinds)):
+                    mine, other = (select.selects[n], branch.selects[n]) if len(select.selects) == len(branch.selects) == len(kinds) \
+                        else (None, None)
+                    literal_side = any(isinstance(x, exp.Literal) and x.is_string for x in (mine, other))
+                    if ka in CATEGORY and kb in CATEGORY and CATEGORY[ka] != CATEGORY[kb] and not literal_side:
+                        op = type(branch.parent if isinstance(branch.parent, exp.SetOperation) else branch.parent.parent).__name__
+                        raise errors.DatatypeMismatch(f"{op.upper()} types {TYPENAME[ka]} and {TYPENAME[kb]} cannot be matched")
                     if NUM in (ka, kb) and {ka, kb} <= {NUM, INT, None}:
                         scales = [s for k, s in ((ka, sa), (kb, sb)) if k == NUM and s is not None and s >= 0]
                         merged.append((NUM, max(scales) if scales else None))
@@ -934,7 +1437,8 @@ class Database:
             returning = target.args.get("returning")
             if returning is not None:
                 outputs = self._outputs(returning.expressions, {table: table, **sources})
-        sql = self._to_sqlite(tree, sources)
+        self._check_types(tree, sources)
+        sql = self._compose(tree, target, sources, outputs)
         cur = self._sqlite(sql)
         try:
             raw = cur.fetchall() if outputs is not None else []
@@ -943,12 +1447,23 @@ class Database:
         if outputs is None:
             return None, [], cur.rowcount
         names, kinds = outputs
+        self._raw = (names, kinds, raw)
         rows = [tuple(convert(v, k, s) for v, (k, s) in zip(row, kinds)) for row in raw]
         if isinstance(target, exp.Select) and not isinstance(tree, (exp.Insert, exp.Update, exp.Delete)):
             return names, rows, len(rows)
         return names, rows, len(rows)
 
+    @staticmethod
+    def _scope(select) -> list:
+        """The names of the tables of a SELECT's own FROM, in order."""
+        items = [select.args["from_"].this] if select.args.get("from_") is not None else []
+        items += [j.this for j in select.args.get("joins") or []]
+        return [i.alias_or_name for i in items]
+
     def _check_grouping(self, select: exp.Select):
+        group = select.args.get("group")
+        if group is not None and group.find(exp.Rollup, exp.Cube, exp.GroupingSets) is not None:
+            return
         """PostgreSQL refuses a column that is neither grouped nor inside an aggregate (unless the primary key of its
         table is grouped) and an aggregate in WHERE; SQLite would pick a value."""
         where = select.args.get("where")
@@ -1025,35 +1540,62 @@ class Database:
             if isinstance(cell, exp.Literal) and not cell.is_string:
                 if col.kind == BOOL:
                     raise errors.DatatypeMismatch(f'column "{name}" is of type boolean but expression is of type integer')
+                digits = [int(x) for x in re.findall(r"\d+", col.sqltype)]
+                if col.kind == NUM and digits:
+                    scale = digits[1] if len(digits) > 1 else 0
+                    value = Decimal(cell.name).quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
+                    if abs(value) >= 10 ** (digits[0] - scale):
+                        raise errors.NumericValueOutOfRange("numeric field overflow")
+                bits = {"SMALLINT": 15, "SMALLSERIAL": 15, "INT": 31, "INTEGER": 31, "SERIAL": 31, "BIGINT": 63,
+                        "BIGSERIAL": 63}.get(col.declared)
+                if bits and "." not in cell.name and "e" not in cell.name.lower() and int(cell.name) >= 2 ** bits:
+                    raise errors.NumericValueOutOfRange({15: "smallint", 31: "integer", 63: "bigint"}[bits] + " out of range")
                 continue
             if isinstance(cell, exp.Boolean):
                 if col.kind in (INT, NUM, FLOAT):
                     raise errors.DatatypeMismatch(f'column "{name}" is of type {col.sqltype.lower()} but expression is of '
                                                   "type boolean")
                 continue
-            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ) and col.sqltype:
+            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME) and col.sqltype:
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
 
     def _next_serial(self, insert, table: str):
         """A SERIAL column takes the next value of its sequence for every row that does not give one; the sequence
         moves also when the insert fails afterwards, and explicit values do not move it."""
         serial = self.meta[table].get("serial")
-        if not isinstance(insert, exp.Insert) or not serial or not isinstance(insert.this, exp.Schema):
+        always = self.meta[table].get("identity") == "always"
+        if isinstance(insert, exp.Update) and serial and always:
+            if any(isinstance(s, exp.EQ) and s.this.name == serial for s in insert.expressions):
+                raise errors.Error(f'column "{serial}" can only be updated to DEFAULT', "428C9")
+        if not isinstance(insert, exp.Insert) or not serial:
             return
         values = insert.args.get("expression")
-        if serial in [c.name for c in insert.this.expressions] or not isinstance(values, exp.Values):
+        if not isinstance(values, exp.Values):
+            return
+        listed = [c.name for c in insert.this.expressions] if isinstance(insert.this, exp.Schema) else list(self.schema[table])
+        if serial in listed:
+            at = listed.index(serial)
+            for row in values.expressions:
+                cells = row.expressions if isinstance(row, exp.Tuple) else [row]
+                if at >= len(cells):
+                    continue
+                if isinstance(cells[at], exp.Var) and cells[at].name.upper() == "DEFAULT":
+                    cells[at].replace(exp.Literal.number(self._nextval(table)))
+                elif always and not self._overriding:
+                    raise errors.Error(f'cannot insert a non-DEFAULT value into column "{serial}"', "428C9")
+            return
+        if not isinstance(insert.this, exp.Schema):
             return
         insert.this.append("expressions", exp.to_identifier(serial))
         for row in values.expressions:
-            self.sequences[table] = self.sequences.get(table, 0) + 1
-            row.append("expressions", exp.Literal.number(self.sequences[table]))
+            row.append("expressions", exp.Literal.number(self._nextval(table)))
 
-    def _outputs(self, selects: list, sources: dict) -> tuple:
+    def _outputs(self, selects: list, sources: dict, scope: Optional[list] = None) -> tuple:
         typer = Typer(self.schema, sources)
         names, kinds = [], []
         for s in selects:
             if isinstance(s, exp.Star) or (isinstance(s, exp.Column) and isinstance(s.this, exp.Star)):
-                wanted = [s.table] if isinstance(s, exp.Column) and s.table else list(sources)
+                wanted = [s.table] if isinstance(s, exp.Column) and s.table else (scope if scope else list(sources))
                 for alias in wanted:
                     source = sources.get(alias)
                     cols = self.schema.get(source, {}) if isinstance(source, str) else (source or {})
@@ -1067,6 +1609,13 @@ class Database:
 
 
 def convert(v, kind, scale):
+    if v is not None and isinstance(kind, str) and kind.startswith("array:"):
+        inner = kind[6:]
+        return [convert(x, None if inner == "None" else inner, scale) for x in json.loads(v)]
+    if v is not None and kind == UUID:
+        return uuid.UUID(str(v))
+    if v is not None and kind == TIME:
+        return datetime.time.fromisoformat(str(v))
     """A SQLite value as the Python value a PostgreSQL driver returns for the column's type."""
     if v is None:
         return None
@@ -1075,7 +1624,7 @@ def convert(v, kind, scale):
     if kind == INT:
         return int(Decimal(repr(v)).quantize(Decimal(1), rounding=decimal.ROUND_HALF_UP)) if isinstance(v, float) else int(v)
     if kind == NUM:
-        d = Decimal(str(v)) if not isinstance(v, float) else Decimal(repr(v))
+        d = Decimal(str(v)) if not isinstance(v, float) else Decimal(format(v, ".15g"))
         if scale is not None and scale < 0:
             # a quotient or an average: PostgreSQL keeps at least 16 significant digits, so the scale grows as the
             # value gets smaller; the float SQLite computed is turned back into the exact fraction first
