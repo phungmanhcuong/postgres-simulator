@@ -507,6 +507,9 @@ class Database:
             if len(trees) != 1:
                 raise errors.SyntaxError("cannot run several statements in one call" if trees else "syntax error at end of input")
             tree = trees[0]
+            for ident in tree.find_all(exp.Identifier):       # PostgreSQL folds a name without quotes to lower case
+                if not ident.args.get("quoted") and ident.name != ident.name.lower():
+                    ident.set("this", ident.name.lower())
             if isinstance(tree, (exp.Command, exp.Alias, exp.Column)) and not isinstance(tree, exp.Transaction):
                 raise errors.SyntaxError(f'syntax error at or near "{text.split()[0]}"')
             if isinstance(tree, exp.Transaction):
