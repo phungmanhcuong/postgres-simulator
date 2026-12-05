@@ -51,6 +51,9 @@ class Column:
 
 def datatype(node: exp.DataType) -> Column:
     name = node.this.name if isinstance(node.this, exp.DataType.Type) else str(node.this)
+    if name.upper() == "USERDEFINED" and node.args.get("kind") is not None:      # an enum type, checked by the engine
+        label = node.args["kind"].name.lower()
+        return Column(TEXT, None, None, "ENUM:" + label, label)
     kind = KINDS.get(name.upper())
     if kind is None:
         raise errors.NotSimulated(f"column type {node.sql(dialect='postgres')} is not simulated")
@@ -279,6 +282,8 @@ def colname(e) -> str:
         inner = colname(e.this)
         if inner != "?column?" and isinstance(e.this, (exp.Column, exp.Cast, exp.Func)):
             return inner
+        if str(e.to.this.name).upper() == "USERDEFINED" and e.to.args.get("kind") is not None:
+            return e.to.args["kind"].name.lower()
         return {"INT": "int4", "INTEGER": "int4", "BIGINT": "int8", "DECIMAL": "numeric", "DOUBLE": "float8",
                 "FLOAT": "float4", "BOOLEAN": "bool", "VARCHAR": "varchar", "TEXT": "text", "DATE": "date",
                 "TIMESTAMP": "timestamp", "TIMESTAMPTZ": "timestamptz", "JSON": "json", "JSONB": "jsonb", "UUID": "uuid",
@@ -374,6 +379,9 @@ class Database:
         self.called: set = set()        # sequences that nextval was called on in this session
         self.lastval = None
         self.views: dict = {}           # name -> the SELECT of the view
+        self._nnd_index = False         # the CREATE UNIQUE INDEX being run says NULLS NOT DISTINCT
+        self.enums: dict = {}           # enum type -> its labels in order
+        self.enum_tx = {"created": set(), "added": set()}       # in the open transaction
         self.view_columns: dict = {}    # name -> (column names, types)
         self.savepoints: list = []      # (name, internal name, snapshot)
         self.restarted: dict = {}       # sequences restarted by TRUNCATE in this transaction -> their value before
@@ -424,6 +432,7 @@ class Database:
         f("lastval", 0, guard(lastval))
         f("pg_get_serial_sequence", 2, guard(serial_sequence))
         f("gen_random_uuid", 0, lambda: str(uuid.uuid4()))
+        f("pg_enum", 2, guard(self._enum_value))
         f("current_schema", 0, lambda: "public")
         f("current_database", 0, lambda: "postgres")
         f("to_regclass", 1, lambda n: n if str(n).split(".")[-1] in self.schema or str(n).split(".")[-1] in self.views else None)
@@ -445,10 +454,10 @@ class Database:
         return self.sequences[key]
 
     def _snapshot(self):
-        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs, self.view_columns))
+        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums))
 
     def _restore(self, snapshot):
-        self.schema, self.meta, self.views, self.seqdefs, self.view_columns = copy.deepcopy(snapshot)
+        self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums = copy.deepcopy(snapshot)
 
     def _fail(self, exc: errors.Error):
         self.pending = exc
@@ -460,6 +469,7 @@ class Database:
             self.db.execute("BEGIN")
             self.saved = self._snapshot()
             self.state = "open"
+            self.enum_tx = {"created": set(), "added": set()}
 
     def commit(self):
         if self.state == "failed":
@@ -530,10 +540,36 @@ class Database:
                                                         "transaction block")
                 self.begin()
                 return [shown.group(1).lower()], [(versions.show(shown.group(1), self.version),)], 1
+            if re.match(r"(?is)\s*EXPLAIN\b", head):
+                if self.state == "failed":
+                    raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
+                                                        "transaction block")
+                self.begin()
+                versions.explain(head, self.version)
             if self.state != "failed":
                 versions.gate(text, self.version)
                 text = versions.literals(text, self.version)
                 text = modern.prepare(text, self.version)
+            self._nnd_index = False
+            if self.state != "failed":
+                m = re.fullmatch(r"(?is)ALTER\s+TYPE\s+(\w+)\s+ADD\s+VALUE\s+(IF\s+NOT\s+EXISTS\s+)?'((?:[^']|'')*)'"
+                                 r"(?:\s+(BEFORE|AFTER)\s+'((?:[^']|'')*)')?", head)
+                if m:
+                    self.begin()
+                    return self._alter_type(m.group(1).lower(), m.group(3).replace("''", "'"), bool(m.group(2)),
+                                            m.group(4) or "", (m.group(5) or "").replace("''", "'"))
+                m = re.fullmatch(r"(?is)ALTER\s+TABLE\s+(\w+)\s+ALTER\s+COLUMN\s+(\w+)\s+SET\s+EXPRESSION\s+AS\s+\((.*)\)", head)
+                if m:
+                    self.begin()
+                    return self._set_expression(m.group(1).lower(), m.group(2).lower(), m.group(3))
+                m = re.fullmatch(r"(?is)ALTER\s+TABLE\s+(\w+)\s+ADD\s+(?:CONSTRAINT\s+(\w+)\s+)?PRIMARY\s+KEY\s+USING\s+INDEX\s+(\w+)", head)
+                if m:
+                    self.begin()
+                    return self._pk_using_index(m.group(1).lower(), m.group(3).lower(), (m.group(2) or "").lower())
+                m = re.search(r"(?is)^\s*CREATE\s+UNIQUE\s+INDEX\b.*?(\s+NULLS\s+NOT\s+DISTINCT)\s*(WHERE\b.*)?;?\s*$", text)
+                if m:
+                    self._nnd_index = True
+                    text = text[:m.start(1)] + text[m.end(1):]
             found = re.search(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", text)
             self._overriding = found.group(1).upper() if found else False
             text = re.sub(r"(?i)\bto_char\s*\(", "pg_to_char_raw(", text)     # the format stays PostgreSQL's own
@@ -559,6 +595,7 @@ class Database:
                     sub.set("alias", exp.TableAlias(this=exp.to_identifier("unnamed_subquery")))
             versions.gate_tree(tree, self.version)
             tree = modern.rewrite(tree, self.version, self._probe)
+            tree = self._enum_casts(tree)
             for ident in tree.find_all(exp.Identifier):       # PostgreSQL folds a name without quotes to lower case
                 if not ident.args.get("quoted") and ident.name != ident.name.lower():
                     ident.set("this", ident.name.lower())
@@ -579,6 +616,20 @@ class Database:
             if self.state == "open" and not getattr(e, "client", False):   # a driver-side error leaves the server alone
                 self.state = "failed"
             raise
+
+    def _enum_casts(self, tree):
+        """'x'::mood checks the label; the value stays text, named and typed as the enum."""
+        def change(node):
+            if isinstance(node, exp.Cast) and node.to.this == exp.DataType.Type.USERDEFINED and \
+                    node.to.args.get("kind") is not None:
+                name = node.to.args["kind"].name.lower()
+                if name not in self.enums:
+                    raise errors.Error(f'type "{name}" does not exist', "42704")
+                out = exp.Anonymous(this="pg_enum", expressions=[node.this, exp.Literal.string(name)])
+                out.meta["pgtype"], out.meta["pgname"] = (TEXT, None), name
+                return out
+            return node
+        return tree.transform(change)
 
     def _probe(self, sql: str) -> tuple:
         """(ok, error) of a statement on a new, empty database of the same version: pg_input_is_valid."""
@@ -622,7 +673,249 @@ class Database:
             return None, [], -1
         if isinstance(tree, (exp.Select, exp.SetOperation, exp.Insert, exp.Update, exp.Delete, exp.With, exp.Subquery, exp.Values)):
             return self._dml(tree)
+        if isinstance(tree, exp.Merge):
+            return self._merge(tree)
         raise errors.NotSimulated(f"statement {type(tree).__name__} is not simulated")
+
+    def _enum_column(self, column: str, col) -> str:
+        """An enum column: text ordered by the labels' positions, and only labels of the type."""
+        name = col.sqltype
+        if name not in self.enums:
+            raise errors.Error(f'type "{name}" does not exist', "42704")
+        return f' COLLATE "pg_enum_{name}" CHECK ("{column}" IS NULL OR pg_enum("{column}", \'{name}\') IS NOT NULL)'
+
+    def _enum_cmp(self, name: str, a: str, b: str) -> int:
+        order = self.enums.get(name, [])
+        ia = order.index(a) if a in order else len(order)
+        ib = order.index(b) if b in order else len(order)
+        return (ia > ib) - (ia < ib) or (a > b) - (a < b)
+
+    def _enum_value(self, value, name):
+        """A text as a label of the enum: 22P02 for another text; 55P04 for a label added in the open transaction
+        (allowed from 17 when the type itself was made in it)."""
+        if value is None:
+            return None
+        labels = self.enums.get(name)
+        if labels is None:
+            raise errors.Error(f'type "{name}" does not exist', "42704")
+        if value not in labels:
+            raise errors.InvalidTextRepresentation(f'invalid input value for enum {name}: "{value}"')
+        if (name, value) in self.enum_tx["added"] and not (self.version >= 17 and name in self.enum_tx["created"]):
+            raise errors.Error(f'unsafe use of new value "{value}" of enum type {name}', "55P04")
+        return value
+
+    def _alter_type(self, name: str, label: str, exists: bool, where: str, other: str) -> tuple:
+        """ALTER TYPE ... ADD VALUE [IF NOT EXISTS] 'x' [BEFORE | AFTER 'y']."""
+        if name not in self.enums:
+            raise errors.Error(f'type "{name}" does not exist', "42704")
+        labels = self.enums[name]
+        if label in labels:
+            if exists:
+                return None, [], -1
+            raise errors.Error(f'enum label "{label}" already exists', "42710")
+        if where:
+            if other not in labels:
+                raise errors.InvalidParameterValue(f'"{other}" is not an existing enum label') if hasattr(
+                    errors, "InvalidParameterValue") else errors.Error(f'"{other}" is not an existing enum label', "22023")
+            labels.insert(labels.index(other) + (where.upper() == "AFTER"), label)
+        else:
+            labels.append(label)
+        if self.state == "open":
+            self.enum_tx["added"].add((name, label))
+        return None, [], -1
+
+    def _set_expression(self, table: str, column: str, expression: str) -> tuple:
+        """ALTER TABLE ... ALTER COLUMN ... SET EXPRESSION AS (...) (17): the table is built again with the new
+        expression, which computes the stored values anew."""
+        self._need(table)
+        meta = self.meta[table]
+        if column not in self.schema[table]:
+            raise errors.UndefinedColumn(f'column "{column}" of relation "{table}" does not exist')
+        if column not in meta.get("generated", {}):
+            raise errors.Error(f'column "{column}" of relation "{table}" is not a generated column', "55000")
+        new = sqlglot.parse_one(expression, read="postgres")
+        keep = []
+        for owners, text in meta.get("ddl", []):
+            if owners == [column]:
+                text = re.sub(r"GENERATED ALWAYS AS \(.*\) STORED", lambda _m: "GENERATED ALWAYS AS (" + self._expr(
+                    new, {table: self.schema[table]}) + ") STORED", text, flags=re.S)
+            keep.append((owners, text))
+        meta["generated"][column] = new.sql(dialect="postgres")
+        made = meta["generated"]
+        self._rebuild(table, keep, ", ".join(f'"{c}"' for c in self.schema[table] if c not in made))
+        return None, [], -1
+
+    def _pk_using_index(self, table: str, index: str, constraint: str) -> tuple:
+        """ALTER TABLE ... ADD PRIMARY KEY USING INDEX: from 16 a NULLS NOT DISTINCT index is refused."""
+        self._need(table)
+        meta = self.meta[table]
+        cols = next((list(k) for k, v in meta.get("unique", {}).items() if v == index), None)
+        if cols is None:
+            raise errors.Error(f'index "{index}" does not exist', "42704")
+        if index in meta.get("nnd_indexes", []) and self.version >= 16:
+            raise errors.Error("primary keys cannot use NULLS NOT DISTINCT indexes", "42P16")
+        if meta["pk"]:
+            raise errors.Error(f'multiple primary keys for table "{table}" are not allowed', "42P16")
+        for c in cols:
+            if self._sqlite(f'SELECT 1 FROM "{table}" WHERE "{c}" IS NULL LIMIT 1').fetchall():
+                raise errors.Error(f'column "{c}" of relation "{table}" contains null values', "23502")
+            self.schema[table][c].notnull = True
+        meta["pk"] = cols
+        return None, [], -1
+
+    def _merge(self, tree) -> tuple:
+        """MERGE: one join on the rows as they are decides, for every source row (and, from 17, every target row
+        without a source row), which WHEN clause acts and with which values; then each action runs as the engine's own
+        UPDATE, INSERT or DELETE, in the order of the join."""
+        target = tree.this
+        if not isinstance(target, exp.Table):
+            raise errors.NotSimulated("MERGE into this target is not simulated")
+        name, alias = target.name, target.alias_or_name
+        if name in self.views:
+            if self.version < 17:
+                raise errors.FeatureNotSupported(f'cannot execute MERGE on relation "{name}"')
+            base = self.views[name]
+            base = base if isinstance(base, exp.Expression) else sqlglot.parse_one(str(base), read="postgres")
+            simple = isinstance(base, exp.Select) and not base.args.get("joins") and not base.args.get("where") and \
+                isinstance(base.args.get("from_").this if base.args.get("from_") else None, exp.Table) and \
+                all(isinstance(x, exp.Column) for x in base.selects)
+            if not simple:
+                raise errors.NotSimulated("MERGE into a view that is not a plain column list of one table is not simulated")
+            name = base.args["from_"].this.name
+        self._need(name)
+        source = tree.args["using"]
+        src_alias = source.alias_or_name
+        src_sql = source.sql(dialect="postgres")
+        on_sql = tree.args["on"].sql(dialect="postgres")
+        whens = list(tree.args["whens"].expressions)
+        returning = tree.args.get("returning")
+        rets = list(returning.expressions) if returning is not None else []
+
+        def refs_source(e):
+            return any(c.table == src_alias for c in e.find_all(exp.Column))
+
+        def refs_target(e):
+            return any(c.table == alias or (not c.table and c.name in self.schema[name]) for c in e.find_all(exp.Column))
+
+        for r in rets:
+            plain = r.unnest() if not isinstance(r, exp.Alias) else r.this
+            if not (isinstance(plain, exp.Anonymous) and plain.name.lower() == "merge_action") and refs_source(r) and \
+                    refs_target(r):
+                raise errors.NotSimulated("a MERGE RETURNING expression over both the source and the target is not simulated")
+
+        # the select list of the deciding join: per clause its condition, its SET values or its INSERT values
+        extra, layout = [], []
+        for i, w in enumerate(whens):
+            cond = w.args.get("condition")
+            extra.append(f"CASE WHEN {cond.sql(dialect='postgres')} THEN 1 ELSE 0 END" if cond is not None else "1")
+            then = w.args["then"]
+            values = []
+            if isinstance(then, exp.Update):
+                values = [eq.expression for eq in then.expressions]
+            elif isinstance(then, exp.Insert) and then.args.get("expression") is not None:
+                values = list(then.expression.expressions)
+            layout.append((len(extra) - 1, len(extra), len(values)))
+            extra += [v.sql(dialect="postgres") for v in values]
+        src_rets = [i for i, r in enumerate(rets) if refs_source(r) and not refs_target(r)]
+        extra += [rets[i].sql(dialect="postgres") if not isinstance(rets[i], exp.Alias) else rets[i].this.sql(dialect="postgres")
+                  for i in src_rets]
+        cols = ", ".join(f"{x}" for x in extra)
+        self.schema[name]["rowid"] = Column(INT)
+        try:
+            _, joined, _ = self.execute(f'SELECT "{alias}".rowid, {cols} FROM {src_sql} LEFT JOIN "{name}" AS "{alias}" ON {on_sql}')
+            by_source = self._merge_by_source(name, alias, src_sql, on_sql, whens, extra, layout) if any(
+                w.args.get("source") for w in whens) else []
+            seen = {}
+            plan = []
+            for row in joined:
+                rowid = row[0]
+                kind = "matched" if rowid is not None else "not_matched"
+                for i, w in enumerate(whens):
+                    if bool(w.args.get("matched")) != (kind == "matched") or w.args.get("source"):
+                        continue
+                    flag_at, start, count = layout[i]
+                    if row[1 + flag_at]:
+                        then = w.args["then"]
+                        if not (isinstance(then, exp.Var) and then.name.upper() == "DO NOTHING"):
+                            if rowid is not None:
+                                if rowid in seen:
+                                    raise errors.Error("MERGE command cannot affect row a second time", "21000")
+                                seen[rowid] = True
+                            plan.append((then, rowid, row[1 + start:1 + start + count], row[len(row) - len(src_rets):]))
+                        break
+            for row in by_source:
+                plan.append(row)
+            out_rows, count = [], 0
+            for then, rowid, values, src_values in plan:
+                count += 1
+                action = "DELETE" if isinstance(then, exp.Var) else ("UPDATE" if isinstance(then, exp.Update) else "INSERT")
+                ret_sql = ""
+                tgt_rets = [i for i in range(len(rets)) if i not in src_rets]
+                if rets:
+                    parts = []
+                    for i in tgt_rets:
+                        r = rets[i]
+                        inner = r.this if isinstance(r, exp.Alias) else r
+                        parts.append("NULL" if isinstance(inner, exp.Anonymous) and inner.name.lower() == "merge_action"
+                                     else r.sql(dialect="postgres"))
+                    ret_sql = " RETURNING " + ", ".join(parts) if parts else " RETURNING 1"
+                if action == "DELETE":
+                    names, rows, _ = self.execute(f'DELETE FROM "{name}" AS "{alias}" WHERE "{alias}".rowid = %s{ret_sql}', [rowid])
+                elif action == "UPDATE":
+                    sets = ", ".join(f"{eq.this.sql(dialect='postgres')} = %s" for eq in then.expressions)
+                    names, rows, _ = self.execute(f'UPDATE "{name}" AS "{alias}" SET {sets} WHERE "{alias}".rowid = %s{ret_sql}',
+                                                  list(values) + [rowid])
+                else:
+                    columns = then.this
+                    if isinstance(columns, exp.Tuple) and columns.expressions and columns.expressions[0].name.upper() == "DEFAULT":
+                        names, rows, _ = self.execute(f'INSERT INTO "{name}" AS "{alias}" DEFAULT VALUES{ret_sql}')
+                    else:
+                        listed = f" ({', '.join(c.sql(dialect='postgres') for c in columns.expressions)})" if columns else ""
+                        marks = ", ".join("%s" for _ in values)
+                        names, rows, _ = self.execute(f'INSERT INTO "{name}" AS "{alias}"{listed} VALUES ({marks}){ret_sql}',
+                                                      list(values))
+                if rets:
+                    for got in rows:
+                        line, k = [], 0
+                        for i, r in enumerate(rets):
+                            inner = r.this if isinstance(r, exp.Alias) else r
+                            if i in src_rets:
+                                line.append(src_values[src_rets.index(i)])
+                            elif isinstance(inner, exp.Anonymous) and inner.name.lower() == "merge_action":
+                                line.append(action)
+                                k += 1
+                            else:
+                                line.append(got[k])
+                                k += 1
+                        out_rows.append(tuple(line))
+        finally:
+            self.schema[name].pop("rowid", None)
+        if not rets:
+            return None, [], count
+        return [colname(r) for r in rets], out_rows, len(out_rows)
+
+    def _merge_by_source(self, name, alias, src_sql, on_sql, whens, extra, layout) -> list:
+        """WHEN NOT MATCHED BY SOURCE: the target rows that no source row joins; their clauses see no source."""
+        picked = [(i, w) for i, w in enumerate(whens) if w.args.get("source")]
+        cols = []
+        for i, w in picked:
+            flag_at, start, count = layout[i]
+            cols += [extra[flag_at]] + extra[start:start + count]
+        _, rows, _ = self.execute(f'SELECT "{alias}".rowid{"".join(", " + c for c in cols)} FROM "{name}" AS "{alias}" '
+                                  f'WHERE NOT EXISTS (SELECT 1 FROM {src_sql} WHERE {on_sql})')
+        plan = []
+        for row in rows:
+            k = 1
+            for i, w in picked:
+                _, start, count = layout[i]
+                flag, values = row[k], row[k + 1:k + 1 + count]
+                k += 1 + count
+                if flag:
+                    then = w.args["then"]
+                    if not (isinstance(then, exp.Var) and then.name.upper() == "DO NOTHING"):
+                        plan.append((then, row[0], values, ()))
+                    break
+        return plan
 
     def _need(self, name: str):
         if name not in self.schema:
@@ -631,6 +924,20 @@ class Database:
     # -- DDL
     def _create(self, tree: exp.Create) -> tuple:
         kind = (tree.args.get("kind") or "").upper()
+        if kind == "TYPE" and isinstance(tree.args.get("expression"), exp.DataType) and \
+                tree.args["expression"].is_type("enum"):
+            name = tree.this.name.lower()
+            if name in self.enums or name in self.schema:
+                raise errors.Error(f'type "{name}" already exists', "42710")
+            labels = [x.name for x in tree.args["expression"].expressions]
+            if len(set(labels)) != len(labels):
+                raise errors.Error(f'enum label "{next(x for x in labels if labels.count(x) > 1)}" used more than once',
+                                   "42710")
+            self.enums[name] = labels
+            self.db.create_collation(f"pg_enum_{name}", lambda a, b, n=name: self._enum_cmp(n, a, b))
+            if self.state == "open":
+                self.enum_tx["created"].add(name)
+            return None, [], -1
         if kind == "INDEX":
             index = tree.this
             table = index.args["table"].name
@@ -646,8 +953,13 @@ class Database:
             unique = "UNIQUE " if tree.args.get("unique") else ""
             name = index.name or f"{table}_{'_'.join(cols)}_idx"
             partial = " WHERE " + self._expr(where.this, {table: table}) if where is not None else ""
+            nnd = self._nnd_index and unique
+            listed = ", ".join((f"ifnull(\"{c}\", X'00')" if nnd else f'"{c}"') for c in cols)
             self._sqlite(f'CREATE {unique}INDEX {"IF NOT EXISTS " if tree.args.get("exists") else ""}"{name}" ON "{table}" '
-                         f'({", ".join(chr(34) + c + chr(34) for c in cols)}){partial}')
+                         f'({listed}){partial}')
+            if nnd:                                  # NULLS NOT DISTINCT: NULL equals NULL in this index
+                self.meta[table].setdefault("nnd", []).append((tuple(cols), name))
+                self.meta[table].setdefault("nnd_indexes", []).append(name)
             if unique:
                 self.meta[table]["unique"][tuple(cols)] = name
                 self.meta[table].setdefault("index_names", []).append(name)
@@ -728,7 +1040,9 @@ class Database:
                 if text.endswith(" INTEGER") and any(isinstance(c.kind, exp.DefaultColumnConstraint) for c in cons) and \
                         any(isinstance(c.kind, exp.PrimaryKeyColumnConstraint) for c in cons):
                     text = text[:-len("INTEGER")] + "INT"     # not a rowid alias: SQLite would ignore the DEFAULT
-                if col.kind == TEXT:
+                if col.declared.startswith("ENUM:"):
+                    text += self._enum_column(item.name, col)
+                elif col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 serial = col.declared in ("SERIAL", "BIGSERIAL", "SMALLSERIAL")
                 if serial:
@@ -759,6 +1073,9 @@ class Database:
                         meta["identity"] = "always" if k.this else "default"
                     elif isinstance(k, exp.CheckColumnConstraint):
                         text += f' CONSTRAINT "{name}_{item.name}_check" CHECK (' + self._expr(k.this, {name: cols}) + ")"
+                    elif isinstance(k, exp.ComputedColumnConstraint):        # GENERATED ALWAYS AS (...) STORED
+                        meta.setdefault("generated", {})[item.name] = k.this.sql(dialect="postgres")
+                        text += " GENERATED ALWAYS AS (" + self._expr(k.this, {name: cols}) + ") STORED"
                     elif isinstance(k, exp.Reference):
                         target = k.find(exp.Table).name
                         self._need(target)
@@ -837,7 +1154,13 @@ class Database:
             raise errors.NotSimulated(f'dropping column "{column}" is not simulated for this table')
         if column in meta["pk"] and any(table in m.get("fks", []) for other, m in self.meta.items() if other != table):
             raise errors.Error(f"cannot drop column {column} of table {table} because other objects depend on it", "2BP01")
-        cols = ", ".join(f'"{c}"' for c in self.schema[table] if c != column)
+        made = meta.get("generated", {})
+        cols = ", ".join(f'"{c}"' for c in self.schema[table] if c != column and c not in made)
+        self._rebuild(table, keep, cols)
+
+    def _rebuild(self, table: str, keep: list, cols: str):
+        """Build the table again from its column texts, copying the rows of `cols` and its indexes."""
+        meta = self.meta[table]
         indexes = [r[0] for r in self.db.execute("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type = 'index' "
                                                   "AND sql IS NOT NULL", (table,)).fetchall()]
         self.db.execute('SAVEPOINT "pg_rebuild"')
@@ -860,10 +1183,11 @@ class Database:
         """NUMERIC(p,s) columns store values rounded to their scale: SQLite has no such type, two triggers do it."""
         for when in ("ins", "upd"):
             self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
+        made = self.meta.get(table, {}).get("generated", {})
         sets = ", ".join([f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
-                          if c.kind == NUM and c.scale is not None] +
+                          if c.kind == NUM and c.scale is not None and n not in made] +
                          [f'"{n}" = substr("{n}", 1, {c.length})' for n, c in self.schema.get(table, {}).items()
-                          if c.kind == TEXT and c.length is not None])       # spaces beyond varchar(n) are cut off
+                          if c.kind == TEXT and c.length is not None and n not in made])       # spaces beyond varchar(n) are cut off
         if not sets:
             return
         for when, event in (("ins", "INSERT"), ("upd", "UPDATE")):
@@ -906,6 +1230,17 @@ class Database:
     def _drop(self, tree: exp.Drop) -> tuple:
         kind = (tree.args.get("kind") or "").upper()
         name = (tree.this or (tree.args.get("tables") or [None])[0]).name
+        if kind == "TYPE":
+            name = name.lower()
+            if name not in self.enums:
+                if tree.args.get("exists"):
+                    return None, [], -1
+                raise errors.Error(f'type "{name}" does not exist', "42704")
+            users = [t for t, cols in self.schema.items() if any(c.declared == "ENUM:" + name for c in cols.values())]
+            if users:
+                raise errors.Error(f"cannot drop type {name} because other objects depend on it", "2BP01")
+            del self.enums[name]
+            return None, [], -1
         if kind in ("VIEW", "SEQUENCE"):
             store = self.views if kind == "VIEW" else self.seqdefs
             if name not in store:
@@ -955,7 +1290,9 @@ class Database:
                 col = datatype(action.kind)
                 text = (f'ALTER TABLE "{table}" ADD COLUMN "{action.name}" '
                         f'{"REAL" if col.kind == NUM and col.scale is not None else AFFINITY[col.kind]}')
-                if col.kind == TEXT:
+                if col.declared.startswith("ENUM:"):
+                    text += self._enum_column(action.name, col)
+                elif col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 for c in action.args.get("constraints") or []:
                     if isinstance(c.kind, exp.DefaultColumnConstraint):
@@ -1461,6 +1798,11 @@ class Database:
             raise self._translate(e) from None
 
     def _translate(self, e: sqlite3.Error) -> errors.Error:
+        generated = re.search(r'cannot (INSERT into|UPDATE) generated column "(\w+)"', str(e))
+        if generated:
+            column = generated.group(2)
+            return errors.Error(f'cannot insert a non-DEFAULT value into column "{column}"' if generated.group(1) != "UPDATE"
+                                else f'column "{column}" can only be updated to DEFAULT', "428C9")
         if self.pending is not None:
             exc, self.pending = self.pending, None
             return exc
@@ -1704,9 +2046,12 @@ class Database:
             v.replace(exp.Subquery(this=query, alias=exp.TableAlias(this=exp.to_identifier(alias.name))))
         for g in list(tree.find_all(exp.ExplodingGenerateSeries, exp.GenerateSeries)):
             start, end, step = g.args["start"], g.args["end"], g.args.get("step")
+            dated = None
             if any(x is not None and (x.find(exp.Interval, exp.Column) is not None or any(
                     datatype(c.to).kind != INT for c in x.find_all(exp.Cast))) for x in (start, end, step)):
-                raise errors.NotSimulated("generate_series over dates or columns is not simulated")
+                if any(x is not None and x.find(exp.Column) is not None for x in (start, end, step)) or step is None:
+                    raise errors.NotSimulated("generate_series over columns is not simulated")
+                dated = self._date_series(start, end, step)
             holder, column, name = g.parent, "generate_series", "generate_series"
             if isinstance(holder, exp.Table):
                 alias = holder.args.get("alias")
@@ -1718,6 +2063,22 @@ class Database:
             elif not (isinstance(holder, exp.Select) and not holder.args.get("from_")):
                 raise errors.NotSimulated("generate_series in this position is not simulated")
             a, b, s = start.sql(dialect="postgres"), end.sql(dialect="postgres"), step.sql(dialect="postgres") if step else "1"
+            if dated is not None:
+                kind, values = dated
+                if values:
+                    body = " UNION ALL ".join(f"SELECT CAST({exp.Literal.string(v).sql()} AS {kind})" + (f" AS {column}" if i == 0 else "")
+                                              for i, v in enumerate(values))
+                else:
+                    body = f"SELECT CAST(NULL AS {kind}) AS {column} WHERE false"
+                series = exp.Subquery(this=sqlglot.parse_one(body, read="postgres"),
+                                      alias=exp.TableAlias(this=exp.to_identifier(name)))
+                if isinstance(holder, exp.Table):
+                    holder.replace(series)
+                else:
+                    select = holder if isinstance(holder, exp.Select) else holder.parent
+                    (g if isinstance(holder, exp.Select) else holder).replace(exp.column(column))
+                    select.set("from_", exp.From(this=series))
+                continue
             series = sqlglot.parse_one(
                 f"WITH RECURSIVE _gs AS (SELECT {a} AS n, {b} AS e, {s} AS st WHERE pg_series_step({s}) IS NOT NULL AND "
                 f"(({s} > 0 AND {a} <= {b}) OR ({s} < 0 AND {a} >= {b})) UNION ALL SELECT n + st, e, st FROM _gs WHERE "
@@ -1730,6 +2091,48 @@ class Database:
                 (g if isinstance(holder, exp.Select) else holder).replace(exp.column(column))
                 select.set("from_", exp.From(this=series))
         return tree
+
+    def _date_series(self, start, end, step) -> tuple:
+        """generate_series over constant dates or timestamps with an interval step: (type, values as text)."""
+        names, row, _ = Database(str(self.version)).execute(
+            f"SELECT {start.sql(dialect='postgres')}, {end.sql(dialect='postgres')}")
+        first, last = row[0]
+        inner = step
+        while isinstance(inner, (exp.Cast, exp.Paren)):
+            inner = inner.this
+        if isinstance(inner, exp.Interval):
+            text = inner.this.name + (" " + inner.args["unit"].name if inner.args.get("unit") is not None else "")
+        elif isinstance(inner, exp.Literal) and inner.is_string:
+            text = inner.name
+        else:
+            raise errors.NotSimulated("generate_series with a computed step is not simulated")
+        months, days, seconds = modern.interval_parts(text)
+        if not (months or days or seconds):
+            raise errors.InvalidParameterValue("step size cannot equal zero") if hasattr(errors, "InvalidParameterValue") \
+                else errors.Error("step size cannot equal zero", "22023")
+        zoned = isinstance(first, datetime.datetime) and first.tzinfo is not None
+        kind = "TIMESTAMPTZ" if zoned else "TIMESTAMP"
+        if isinstance(first, datetime.date) and not isinstance(first, datetime.datetime):
+            first = datetime.datetime.combine(first, datetime.time())
+        if isinstance(last, datetime.date) and not isinstance(last, datetime.datetime):
+            last = datetime.datetime.combine(last, datetime.time())
+        first, last = first.replace(tzinfo=None), last.replace(tzinfo=None)
+        forward = (months, days, seconds) > (0, 0, 0)
+        out, n = [], 0
+        while True:
+            total = first.year * 12 + first.month - 1 + n * months
+            year, month = divmod(total, 12)
+            lastday = [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28, 31, 30, 31, 30, 31, 31,
+                       30, 31, 30, 31][month]
+            when = first.replace(year=year, month=month + 1, day=min(first.day, lastday)) + \
+                datetime.timedelta(days=n * days, seconds=n * seconds)
+            if (forward and when > last) or (not forward and when < last):
+                break
+            out.append(when.isoformat(sep=" ") + ("+00" if zoned else ""))
+            n += 1
+            if n > 1_000_000:
+                raise errors.NotSimulated("generate_series of more than a million rows is not simulated")
+        return kind, out
 
     def _check_types(self, tree, sources: dict):
         """Type errors that PostgreSQL reports before it runs the statement."""

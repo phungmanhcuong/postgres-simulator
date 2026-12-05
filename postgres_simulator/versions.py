@@ -30,12 +30,12 @@ ADDED = [
     (r"\b(JSON_ARRAY|JSON_ARRAYAGG|ANY_VALUE|PG_INPUT_IS_VALID|PG_INPUT_ERROR_INFO|ERFC?|ARRAY_SHUFFLE|ARRAY_SAMPLE|"
      r"RANDOM_NORMAL|DATE_ADD|DATE_SUBTRACT)\s*\(", 16, lambda m: _missing(m.group(1).lower())),
     (r"\bSYSTEM_USER\b", 16, lambda m: errors.UndefinedColumn('column "system_user" does not exist')),
+    (r"\bMERGE\b[^;]*\bWHEN\s+NOT\s+MATCHED\s+BY\b", 17, lambda m: _syntax("BY")),
+    (r"\bMERGE\b[^;]*\bRETURNING\b", 17, lambda m: _syntax("RETURNING")),
     (r"\bJSON_(VALUE|QUERY|EXISTS)\s*\([^;]*\bRETURNING\b", 17, lambda m: _syntax("RETURNING")),
     (r"\bJSON_TABLE\s*\(", 17, lambda m: _syntax("COLUMNS")),
     (r"\b(JSON_VALUE|JSON_QUERY|JSON_EXISTS|JSON_SCALAR|JSON_SERIALIZE|TO_BIN|TO_OCT|UUID_EXTRACT_VERSION|"
      r"UUID_EXTRACT_TIMESTAMP|UNICODE_VERSION|MERGE_ACTION)\s*\(", 17, lambda m: _missing(m.group(1).lower())),
-    (r"\bMERGE\b[^;]*\bWHEN\s+NOT\s+MATCHED\s+BY\b", 17, lambda m: _syntax("BY")),
-    (r"\bMERGE\b[^;]*\bRETURNING\b", 17, lambda m: _syntax("RETURNING")),
     (r"\bALTER\s+COLUMN\s+\w+\s+SET\s+EXPRESSION\b", 17, lambda m: _syntax("EXPRESSION")),
 ]
 
@@ -46,9 +46,31 @@ RELEASES = {15: "15.20", 16: "16.16", 17: "17.12"}          # the minor releases
 SETTING_VALUES = {"lc_collate": "en_US.utf8", "lc_ctype": "en_US.utf8", "force_parallel_mode": "off",
                   "debug_parallel_query": "off", "old_snapshot_threshold": "-1", "transaction_timeout": "0"}
 
+def arguments(words: str, start: int) -> int:
+    """How many arguments the call whose "(" is at `start` has."""
+    depth, count, empty = 0, 1, True
+    for ch in words[start:]:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return 0 if empty else count
+        elif ch == "," and depth == 1:
+            count += 1
+        elif not ch.isspace() and depth >= 1:
+            empty = False
+    return count
+
+
 def gate(text: str, version: int):
     """Raise the error the chosen version gives for something it does not have."""
     words = outside(text)
+    if version < 16:
+        for m in re.finditer(r"\bgenerate_series\s*\(", words, re.I):
+            if arguments(words, m.end() - 1) == 4:
+                raise errors.UndefinedFunction("function generate_series(timestamp with time zone, timestamp with time "
+                                               "zone, interval, unknown) does not exist")
     for pattern, first, error in ADDED:
         if version < first:
             m = re.search(pattern, words, re.I | re.S)
@@ -142,3 +164,25 @@ def show(name: str, version: int) -> str:
     if name in SETTINGS:
         raise errors.Error(f'unrecognized configuration parameter "{name}"', "42704")
     raise errors.NotSimulated(f'SHOW {name} is not simulated')
+
+
+def explain(text: str, version: int):
+    """EXPLAIN: the option checks of each version; the plan itself is not simulated."""
+    m = re.match(r"(?is)\s*EXPLAIN\s*\(([^)]*)\)\s*(.*)", text)
+    options = [o.strip().split()[0].lower() for o in m.group(1).split(",") if o.strip()] if m else []
+    query = m.group(2) if m else re.sub(r"(?is)^\s*EXPLAIN(\s+ANALY[SZ]E)?(\s+VERBOSE)?", "", text)
+    known = {"analyze", "verbose", "costs", "settings", "buffers", "wal", "timing", "summary", "format"}
+    known |= {"generic_plan"} if version >= 16 else set()
+    known |= {"memory", "serialize"} if version >= 17 else set()
+    if "generic_plan" not in options or version < 16:
+        p = re.search(r"\$(\d+)", outside(query))
+        if p:
+            raise errors.Error(f"there is no parameter ${p.group(1)}", "42P02")
+    for o in options:
+        if o not in known:
+            raise errors.SyntaxError(f'unrecognized EXPLAIN option "{o}"')
+    if "serialize" in options and "analyze" not in options:
+        raise errors.Error("EXPLAIN option SERIALIZE requires ANALYZE", "22023")
+    if "generic_plan" in options and "analyze" in options:
+        raise errors.Error("EXPLAIN options ANALYZE and GENERIC_PLAN cannot be used together", "22023")
+    raise errors.NotSimulated("the plan of EXPLAIN is not simulated")

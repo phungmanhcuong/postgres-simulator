@@ -263,6 +263,8 @@ def install(db, fail, version=17):
         text = str(v).strip()
         if text.lower() in ("infinity", "-infinity"):
             return text.lower()
+        if text.lower() == "epoch":
+            return "1970-01-01"
         m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})([ T].*)?", text)
         if not m:
             raise errors.InvalidDatetimeFormat(f'invalid input syntax for type date: "{v}"')
@@ -277,6 +279,8 @@ def install(db, fail, version=17):
         text = str(v).strip()
         if text.lower() in ("infinity", "-infinity"):
             return text.lower()
+        if text.lower() == "epoch":
+            return "1970-01-01 00:00:00"
         m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?"
                          r"\s*(Z|UTC|[+-]\d{1,2}(?::?\d{2})?)?", text)
         if not m:
