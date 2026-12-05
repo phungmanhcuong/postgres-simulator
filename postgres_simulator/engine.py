@@ -352,6 +352,7 @@ class Database:
         self.called: set = set()        # sequences that nextval was called on in this session
         self.lastval = None
         self.views: dict = {}           # name -> the SELECT of the view
+        self.view_columns: dict = {}    # name -> (column names, types)
         self.savepoints: list = []      # (name, internal name, snapshot)
         self.restarted: dict = {}       # sequences restarted by TRUNCATE in this transaction -> their value before
         self._sp = 0
@@ -416,10 +417,10 @@ class Database:
         return self.sequences[key]
 
     def _snapshot(self):
-        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs))
+        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs, self.view_columns))
 
     def _restore(self, snapshot):
-        self.schema, self.meta, self.views, self.seqdefs = copy.deepcopy(snapshot)
+        self.schema, self.meta, self.views, self.seqdefs, self.view_columns = copy.deepcopy(snapshot)
 
     def _fail(self, exc: errors.Error):
         self.pending = exc
@@ -494,7 +495,8 @@ class Database:
             if re.fullmatch(r"(?is)(ABORT|ROLLBACK)(\s+(WORK|TRANSACTION))?", head):
                 self.rollback()
                 return None, [], -1
-            self._overriding = re.search(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", text) is not None
+            found = re.search(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", text)
+            self._overriding = found.group(1).upper() if found else False
             if self._overriding:
                 text = re.sub(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", "", text)
             try:
@@ -588,13 +590,49 @@ class Database:
                          f'({", ".join(chr(34) + c + chr(34) for c in cols)}){partial}')
             if unique:
                 self.meta[table]["unique"][tuple(cols)] = name
+                self.meta[table].setdefault("index_names", []).append(name)
             return None, [], -1
-        if kind == "VIEW" and isinstance(tree.this, exp.Table) and tree.args.get("expression") is not None:
-            name = tree.this.name
+        if kind == "VIEW" and isinstance(tree.this, (exp.Table, exp.Schema)) and tree.args.get("expression") is not None:
+            listed = [c.name for c in tree.this.expressions] if isinstance(tree.this, exp.Schema) else []
+            name = (tree.this.this if isinstance(tree.this, exp.Schema) else tree.this).name
             if name in self.schema or (name in self.views and not tree.args.get("replace")):
                 raise errors.DuplicateTable(f'relation "{name}" already exists')
-            self._dml(tree.args["expression"].copy())             # the query must be valid now
-            self.views[name] = tree.args["expression"].copy()
+            query = tree.args["expression"].copy()
+            first = query
+            while isinstance(first, (exp.SetOperation, exp.Subquery)):
+                first = first.this
+            if isinstance(first, exp.Select):                     # SELECT * means the columns of today
+                fixed = []
+                sources = self._sources(query)
+                for s in first.selects:
+                    star = isinstance(s, exp.Star) or (isinstance(s, exp.Column) and isinstance(s.this, exp.Star))
+                    if not star:
+                        fixed.append(s)
+                        continue
+                    for alias in ([s.table] if isinstance(s, exp.Column) and s.table else self._scope(first)):
+                        source = sources.get(alias)
+                        if not isinstance(source, str):
+                            raise errors.NotSimulated("a view with * over a subquery is not simulated")
+                        fixed += [exp.column(c, table=alias) for c in self.schema[source]]
+                first.set("expressions", [exp.alias_(s.this if isinstance(s, exp.Alias) else s, listed[i]) if i < len(listed) else s
+                                          for i, s in enumerate(fixed)])
+            self._raw = None
+            self._dml(query.copy())                               # the query must be valid now
+            names, kinds = (self._raw[0], self._raw[1]) if self._raw else ([], [])
+            old = self.view_columns.get(name)
+            if old is not None:
+                for i, (old_name, old_kind) in enumerate(zip(*old)):
+                    if i >= len(names):
+                        raise errors.Error("cannot drop columns from view", "42P16")
+                    if names[i] != old_name:
+                        raise errors.Error(f'cannot change name of view column "{old_name}" to "{names[i]}"', "42P16")
+                    if kinds[i][0] != old_kind[0] or isinstance(first.selects[i].unalias(), exp.Cast):
+                        was = self.views[name]
+                        while isinstance(was, (exp.SetOperation, exp.Subquery)):
+                            was = was.this
+                        if kinds[i][0] != old_kind[0] or first.selects[i].unalias().sql() != was.selects[i].unalias().sql():
+                            raise errors.Error(f'cannot change data type of view column "{old_name}"', "42P16")
+            self.views[name], self.view_columns[name] = query, (names, kinds)
             return None, [], -1
         if kind == "SEQUENCE" and isinstance(tree.this, exp.Table):
             name = tree.this.name
@@ -790,6 +828,14 @@ class Database:
                 if tree.args.get("exists"):
                     return None, [], -1
                 raise errors.UndefinedTable(f'{kind.lower()} "{name}" does not exist')
+            if kind == "VIEW":
+                users = [v for v, q in self.views.items() if v != name and any(x.name == name for x in q.find_all(exp.Table))]
+                if users and not tree.args.get("cascade"):
+                    raise errors.Error(f"cannot drop view {name} because other objects depend on it", "2BP01")
+                for v in users:
+                    self.views.pop(v, None)
+                    self.view_columns.pop(v, None)
+                self.view_columns.pop(name, None)
             del store[name]
             if kind == "SEQUENCE" and getattr(self, "lastkey", None) == name:
                 self.lastval = None
@@ -805,6 +851,7 @@ class Database:
                 raise errors.Error(f"cannot drop table {name} because other objects depend on it", "2BP01")
             for v in views:
                 del self.views[v]
+                self.view_columns.pop(v, None)
             self._sqlite("PRAGMA foreign_keys = OFF") if self.state == "idle" else None
             self._sqlite(f'DROP TABLE "{name}"')
             del self.schema[name], self.meta[name]
@@ -830,6 +877,9 @@ class Database:
                         text += " DEFAULT (" + self._expr(c.kind.this, {}) + ")"
                     elif isinstance(c.kind, exp.NotNullColumnConstraint):
                         text += " NOT NULL"
+                    elif isinstance(c.kind, exp.CheckColumnConstraint):
+                        text += f' CONSTRAINT "{table}_{action.name}_check" CHECK (' + self._expr(
+                            c.kind.this, {table: {**self.schema[table], action.name: col}}) + ")"
                     else:
                         raise errors.NotSimulated("ALTER TABLE ADD COLUMN with this constraint is not simulated")
                 if "NOT NULL" in text and "DEFAULT" not in text and self.db.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
@@ -845,6 +895,10 @@ class Database:
                     if action.args.get("exists"):
                         continue
                     raise errors.UndefinedColumn(f'column "{name}" of relation "{table}" does not exist')
+                for v, q in self.views.items():
+                    if any(x.name == table for x in q.find_all(exp.Table)) and any(c.name == name for c in q.find_all(exp.Column)):
+                        raise errors.Error(f"cannot drop column {name} of table {table} because other objects depend on it",
+                                           "2BP01")
                 for when in ("ins", "upd"):
                     self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
                 for row in self.db.execute("SELECT name, sql FROM sqlite_master WHERE tbl_name = ? AND type = 'index' "
@@ -1203,9 +1257,9 @@ class Database:
                     if named.name == f"{table}_pkey":
                         keys = m.get("pk")
                     for cols, label in m.get("unique", {}).items():
-                        keys = list(cols) if label == named.name else keys
+                        keys = list(cols) if label == named.name and label not in m.get("index_names", []) else keys
                 if not keys:
-                    raise errors.Error(f'constraint "{named.name}" for table does not exist', "42704")
+                    raise errors.Error(f'constraint "{named.name}" for table does not exist', "42704") from None
                 conflict.set("constraint", None)
                 conflict.set("conflict_keys", [exp.to_identifier(k) for k in keys])
 
@@ -1267,6 +1321,8 @@ class Database:
                 kind = label.split(":")[1]
                 return errors.NumericValueOutOfRange("numeric field overflow" if kind == "numeric" else f"{kind} out of range")
             return errors.CheckViolation(f'new row for relation violates check constraint "{label}"')
+        if "CHECK constraint failed" in msg:
+            return errors.CheckViolation("check constraint of relation is violated by some row")
         if "FOREIGN KEY constraint failed" in msg:
             return errors.ForeignKeyViolation("insert or update on table violates foreign key constraint")
         m = re.match(r"no such table: (?:main\.)?(\w+)", msg)
@@ -1282,6 +1338,9 @@ class Database:
             return errors.AmbiguousColumn(f'column reference "{msg.split(": ")[-1]}" is ambiguous')
         if "syntax error" in msg or "incomplete input" in msg:
             return errors.SyntaxError("syntax error " + msg.split(":")[0])
+        m = re.match(r"table \S+ has (\d+) columns but (\d+) values were supplied", msg)
+        if m:
+            return errors.SyntaxError("INSERT has more expressions than target columns")
         if "misuse of window function" in msg:
             return errors.Error("window functions are not allowed here", "42P20")
         if "ORDER BY term does not match any column in the result set" in msg:
@@ -1319,39 +1378,65 @@ class Database:
                 self.db.execute(f'DROP TABLE IF EXISTS "{name}"')
                 self.schema.pop(name, None)
 
-    def _writable_ctes(self, tree) -> list:
-        """INSERT, UPDATE and DELETE inside WITH run first, in order; what they RETURN is a table for the rest of the
-        statement. (PostgreSQL runs them on one snapshot: here a later part sees the changes of an earlier one.)"""
-        made, again, results = [], [], []
+    def _writable_ctes(self, tree) -> tuple:
+        """INSERT, UPDATE and DELETE inside WITH. In PostgreSQL every part of the statement reads the rows as they
+        were before it. So each writer runs once to learn what it returns and is undone; the rest of the statement
+        runs on the old rows; then the writers run for real, reading other written tables from a copy of the old rows."""
+        made, again = [], []
         w = tree.args.get("with_")
         writers = [c for c in (w.expressions if w is not None else []) if isinstance(c.this, (exp.Insert, exp.Update, exp.Delete))]
         if not writers:
             return made, again
-        # All parts of the statement see the rows as they were before it: the writers run once to learn what they
-        # return, are undone, the rest runs on the old rows, and then they run again for real with the same sequences.
+
+        def target_of(statement):
+            node = statement.this.this if isinstance(statement.this, exp.Schema) else statement.this
+            return node if isinstance(node, exp.Table) else None
+
         sequences = dict(self.sequences)
-        self.db.execute('SAVEPOINT "pg_with"')
         try:
             for cte in writers:
                 if cte.alias in self.schema:
                     raise errors.NotSimulated(f'a data-modifying WITH query named like the table "{cte.alias}" is not simulated')
-                self._raw = None
-                self._dml(cte.this.copy())
-                results.append((cte.alias, self._raw))
+                self.db.execute('SAVEPOINT "pg_with"')
+                try:
+                    self._raw = None
+                    self._dml(cte.this.copy())
+                    raw = self._raw
+                finally:
+                    self.db.execute('ROLLBACK TO "pg_with"')
+                    self.db.execute('RELEASE "pg_with"')
                 again.append(cte.this.copy())
+                name = cte.alias
                 cte.pop()
+                if raw is None:
+                    continue
+                names, kinds, rows = raw
+                self.db.execute(f'CREATE TEMP TABLE "{name}" (' + ", ".join(f'"{n}"' for n in names) + ")")
+                self.db.executemany(f'INSERT INTO "{name}" VALUES (' + ", ".join("?" for _ in names) + ")", rows)
+                self.schema[name] = {n: Column(k, s) for n, (k, s) in zip(names, kinds)}
+                made.append(name)
+            written = {target_of(s).name for s in again if target_of(s) is not None}
+            if isinstance(tree, (exp.Insert, exp.Update, exp.Delete)) and target_of(tree) is not None:
+                written.add(target_of(tree).name)
+            for table in sorted(written):                     # the old rows of every table the statement writes
+                if table in self.schema:
+                    snap = f"pg_old:{table}"
+                    self.db.execute(f'CREATE TEMP TABLE "{snap}" AS SELECT * FROM "{table}"')
+                    self.schema[snap] = self.schema[table]
+                    made.append(snap)
+            for statement in again:
+                own = target_of(statement)
+                for ref in list(statement.find_all(exp.Table)):
+                    if ref is not own and f"pg_old:{ref.name}" in self.schema:
+                        ref.replace(exp.Table(this=exp.to_identifier(f"pg_old:{ref.name}", quoted=True),
+                                              alias=exp.TableAlias(this=exp.to_identifier(ref.alias or ref.name))))
+        except Exception:
+            for name in made:
+                self.db.execute(f'DROP TABLE IF EXISTS "{name}"')
+                self.schema.pop(name, None)
+            raise
         finally:
-            self.db.execute('ROLLBACK TO "pg_with"')
-            self.db.execute('RELEASE "pg_with"')
             self.sequences = sequences
-        for name, raw in results:
-            if raw is None:
-                continue
-            names, kinds, rows = raw
-            self.db.execute(f'CREATE TEMP TABLE "{name}" (' + ", ".join(f'"{n}"' for n in names) + ")")
-            self.db.executemany(f'INSERT INTO "{name}" VALUES (' + ", ".join("?" for _ in names) + ")", rows)
-            self.schema[name] = {n: Column(k, s) for n, (k, s) in zip(names, kinds)}
-            made.append(name)
         if not w.expressions:
             tree.set("with_", None)
         return made, again
@@ -1719,6 +1804,9 @@ class Database:
             values = stmt.args.get("expression")
             if not isinstance(values, exp.Values):
                 return
+            width = max((len(r.expressions) if isinstance(r, exp.Tuple) else 1) for r in values.expressions)
+            if not isinstance(stmt.this, exp.Schema) and 0 < width < len(cols):       # fewer values: the first columns
+                stmt.set("this", exp.Schema(this=stmt.this, expressions=[exp.to_identifier(c) for c in list(cols)[:width]]))
             names = [c.name for c in stmt.this.expressions] if isinstance(stmt.this, exp.Schema) else list(cols)
             for row in values.expressions:
                 cells = row.expressions if isinstance(row, exp.Tuple) else [row]
@@ -1784,7 +1872,7 @@ class Database:
                 cells = row.expressions if isinstance(row, exp.Tuple) else [row]
                 if at >= len(cells):
                     continue
-                if isinstance(cells[at], exp.Var) and cells[at].name.upper() == "DEFAULT":
+                if (isinstance(cells[at], exp.Var) and cells[at].name.upper() == "DEFAULT") or self._overriding == "USER":
                     cells[at].replace(exp.Literal.number(self._nextval(table)))
                 elif always and not self._overriding:
                     raise errors.Error(f'cannot insert a non-DEFAULT value into column "{serial}"', "428C9")
