@@ -1107,6 +1107,12 @@ class Database:
             done = rewrite_json(node)
             if done is not None:
                 return done
+            if isinstance(node, (exp.Neg, exp.Abs)) and typer.of(node.this)[0] == INT and width(node.this) < 63 and \
+                    not isinstance(node.this.unnest(), exp.Literal):
+                # -(-32768)::smallint and abs() of it do not fit the type
+                checked = call("pg_int_range", node.copy(), exp.Literal.number(width(node.this)))
+                checked.meta["pgbits"] = width(node.this)
+                return checked
             if isinstance(node, exp.Is) and isinstance(node.this, exp.Tuple) and isinstance(node.expression, exp.Null):
                 # a row IS NULL when every field is; IS NOT NULL when none is (so both can be false)
                 parts = [exp.Is(this=x.copy(), expression=exp.Null(), negate=bool(node.args.get("negate")))
