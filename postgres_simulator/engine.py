@@ -331,6 +331,11 @@ def bind(sql: str, params) -> str:
     if isinstance(params, dict):
         return re.sub(r"%\((\w+)\)s|%%", lambda m: "%" if m.group() == "%%" else literal(params[m.group(1)]), sql)
     values = list(params)
+    if "%s" not in sql and re.search(r"\$\d+", sql):          # asyncpg's style: $1, $2, ...
+        numbers = {int(n) for n in re.findall(r"\$(\d+)", sql)}
+        if max(numbers) > len(values):
+            raise errors.ProgrammingError(f"the query uses ${max(numbers)} but {len(values)} parameters were passed")
+        return re.sub(r"\$(\d+)", lambda m: literal(values[int(m.group(1)) - 1]), sql)
     count = len(re.findall(r"(?<!%)%s", sql.replace("%%", "")))
     if count != len(values):
         raise errors.ProgrammingError(f"the query has {count} placeholders but {len(values)} parameters were passed")

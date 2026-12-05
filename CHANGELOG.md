@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-05
+
+### Added
+- Transactions: `SAVEPOINT`, `ROLLBACK TO SAVEPOINT`, `RELEASE SAVEPOINT`; `BEGIN` / `START TRANSACTION` / `END` /
+  `ABORT` as statements, also with `autocommit` on.
+- Queries: `DISTINCT ON`, `EXCEPT ALL` / `INTERSECT ALL`, `ROLLUP` / `CUBE` / `GROUPING SETS` with `GROUPING()`,
+  `(VALUES ...) AS v(a, b)`, `generate_series` over integers, row comparisons, `array_agg` and `ARRAY[...]` values,
+  `<> ALL(ARRAY[...])`.
+- Writes: `UPDATE ... FROM` (also returning columns of the `FROM` tables), `DELETE ... USING`, data-modifying
+  statements inside `WITH` (every part reads the rows as they were), `ON CONFLICT ON CONSTRAINT`,
+  `OVERRIDING SYSTEM / USER VALUE`, `TRUNCATE ... RESTART IDENTITY / CASCADE`.
+- Objects: views, sequences (`nextval`, `currval`, `setval`, `lastval`, `pg_get_serial_sequence`), identity columns,
+  partial unique indexes, `information_schema.tables` / `columns` / `views`, `current_schema()`, `to_regclass`.
+- Types: `UUID`, `TIME`, `TIMESTAMPTZ` input with offsets and `AT TIME ZONE`, `JSON` and `JSONB` with their
+  operators and the common functions ([reference](docs/reference.md#json)).
+- Type checks PostgreSQL makes before running a statement: `CASE` / `COALESCE` / set operations that mix text and
+  numbers, `WHERE` on a number, `boolean = integer`, an integer for a boolean column, a scalar subquery with two rows.
+- DB-API: `cursor(row_factory=dict_row)`, PostgreSQL type OIDs in `cursor.description`, `$1`-style parameters,
+  `dict` / `Json` and `uuid.UUID` parameters.
+- [docs/related.md](docs/related.md): similar projects and what their issue trackers showed.
+
+### Changed
+- Names without quotes fold to lower case, as in PostgreSQL (`CREATE TABLE Users` is found as `users`).
+- `NUMERIC(p,s)` columns store values rounded to their scale; rounding and comparisons of `numeric` results use
+  15 significant digits (`0.1 + 0.2 = 0.3` is true, `round(0.115, 2)` is `0.12`).
+- `VARCHAR(n)` cuts off spaces beyond `n`; `DROP COLUMN` also works for a column that a key, an index or a
+  constraint uses; a syntax error inside a failed transaction is reported as a syntax error.
+- The held-out file of 0.1.0 was corrected after its release (12 of 40 then, see the
+  [comparison](docs/comparison.md)); a new held-out file measures 0.2.0.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
@@ -12,4 +42,5 @@ All notable changes to this project are documented here. The format is based on
   ([comparison](docs/comparison.md)).
 - [docs/real-findings.md](docs/real-findings.md) and [docs/limits.md](docs/limits.md).
 
-[0.1.0]: https://github.com/phungmanhcuong/postgres-simulator/commits/main
+[0.2.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/phungmanhcuong/postgres-simulator/releases/tag/v0.1.0
