@@ -31,8 +31,9 @@ AFFINITY = {INT: "INTEGER", NUM: "NUMERIC", FLOAT: "REAL", BOOL: "INTEGER", TEXT
 
 
 class Column:
-    def __init__(self, kind: str, scale: Optional[int] = None, length: Optional[int] = None, declared: str = ""):
-        self.kind, self.scale, self.length, self.declared = kind, scale, length, declared
+    def __init__(self, kind: str, scale: Optional[int] = None, length: Optional[int] = None, declared: str = "",
+                 sqltype: str = ""):
+        self.kind, self.scale, self.length, self.declared, self.sqltype = kind, scale, length, declared, sqltype
 
 
 def datatype(node: exp.DataType) -> Column:
@@ -43,7 +44,8 @@ def datatype(node: exp.DataType) -> Column:
     args = [int(e.name) for e in node.expressions if e.name.isdigit()] if node.expressions else []
     scale = (args[1] if len(args) > 1 else 0) if kind == NUM and args else None
     length = args[0] if kind == TEXT and args and name.upper() in ("VARCHAR", "CHAR", "NCHAR", "NVARCHAR", "BPCHAR") else None
-    return Column(kind, scale, length, name.upper())
+    plain = {"SERIAL": "INT", "BIGSERIAL": "BIGINT", "SMALLSERIAL": "SMALLINT"}.get(name.upper())
+    return Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
 
 
 class Typer:
@@ -125,8 +127,11 @@ class Typer:
         if isinstance(e, exp.Sum):
             k, s = self.of(e.this)
             col = self.column(e.this) if isinstance(e.this, exp.Column) else None
-            if k == INT and col is not None and col.declared in ("BIGINT", "BIGSERIAL"):
-                return NUM, 0                      # sum(bigint) is numeric
+            inner = e.this
+            while isinstance(inner, (exp.Paren, exp.Distinct)):
+                inner = inner.this
+            if k == INT and ((col is not None and col.declared in ("BIGINT", "BIGSERIAL")) or isinstance(inner, (exp.Sum, exp.Count))):
+                return NUM, 0                      # sum(bigint) is numeric; a sum or a count is a bigint
             return (INT, None) if k == INT else (k, s)
         if isinstance(e, exp.Avg):
             k, s = self.of(e.this)
@@ -302,15 +307,15 @@ class Database:
     # -- statements
     def execute(self, sql: str, params=None) -> tuple:
         """(columns or None, rows, rowcount)"""
-        if self.state == "failed":
-            raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
-                                                "transaction block")
         try:
             text = bind(sql, params)
             try:
                 trees = [t for t in sqlglot.parse(text, read="postgres") if t is not None]
             except sqlglot.errors.SqlglotError as e:
                 raise errors.SyntaxError(self._syntax(text, e)) from None
+            if self.state == "failed" and not isinstance(trees[0] if trees else None, (exp.Rollback, exp.Commit)):
+                raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
+                                                    "transaction block")
             if len(trees) != 1:
                 raise errors.SyntaxError("cannot run several statements in one call" if trees else "syntax error at end of input")
             tree = trees[0]
@@ -349,7 +354,11 @@ class Database:
             for t in tree.expressions:
                 name = t.name
                 self._need(name)
-                if any(name in [f for f in m.get("fks", [])] for other, m in self.meta.items() if other != name):
+                users = [other for other, m in self.meta.items() if other != name and name in m.get("fks", [])]
+                if users and tree.args.get("cascade"):
+                    for other in users:
+                        self._sqlite(f'DELETE FROM "{other}"')
+                elif users:
                     raise errors.FeatureNotSupported("cannot truncate a table referenced in a foreign key constraint")
                 self._sqlite(f'DELETE FROM "{name}"')
             return None, [], -1
@@ -368,14 +377,19 @@ class Database:
             index = tree.this
             table = index.args["table"].name
             self._need(table)
-            cols = [c.name for c in index.find_all(exp.Column)]
+            params = index.args.get("params")
+            listed = (params.args.get("columns") if params is not None else None) or []
+            where = params.args.get("where") if params is not None else None
+            cols = [c.name for item in listed for c in item.find_all(exp.Column)] or \
+                [c.name for c in index.find_all(exp.Column) if where is None or c.find_ancestor(exp.Where) is None]
             for c in cols:
                 if c not in self.schema[table]:
                     raise errors.UndefinedColumn(f'column "{c}" does not exist')
             unique = "UNIQUE " if tree.args.get("unique") else ""
             name = index.name or f"{table}_{'_'.join(cols)}_idx"
+            partial = " WHERE " + self._expr(where.this, {table: table}) if where is not None else ""
             self._sqlite(f'CREATE {unique}INDEX {"IF NOT EXISTS " if tree.args.get("exists") else ""}"{name}" ON "{table}" '
-                         f'({", ".join(chr(34) + c + chr(34) for c in cols)})')
+                         f'({", ".join(chr(34) + c + chr(34) for c in cols)}){partial}')
             if unique:
                 self.meta[table]["unique"][tuple(cols)] = name
             return None, [], -1
@@ -422,17 +436,8 @@ class Database:
                 if serial and "NOT NULL" not in text:
                     text += " NOT NULL"
                 q = f'"{item.name}"'
-                if col.length is not None:
-                    checks.append(f'CONSTRAINT "varchar:{col.length}:{item.name}" CHECK (length(rtrim({q}, \' \')) <= {col.length})')
-                bits = {"SMALLINT": 15, "SMALLSERIAL": 15, "INT": 31, "INTEGER": 31, "SERIAL": 31, "BIGINT": 63, "BIGSERIAL": 63}.get(col.declared)
-                if bits:
-                    label = {15: "smallint", 31: "integer", 63: "bigint"}[bits]
-                    checks.append(f'CONSTRAINT "range:{label}:{item.name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR ({q} >= -{2 ** bits} AND {q} < {2 ** bits}))')
-                if col.kind == NUM and item.kind.expressions:
-                    digits = [int(x.name) for x in item.kind.expressions if x.name.isdigit()]
-                    limit = 10 ** (digits[0] - (digits[1] if len(digits) > 1 else 0))
-                    checks.append(f'CONSTRAINT "range:numeric:{item.name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR abs({q}) < {limit})')
-                parts.insert(len(cols) - 1, text)
+                del q
+                parts.insert(len(cols) - 1, text + self._column_checks(item.name, col, item.kind))
             elif isinstance(item, exp.PrimaryKey):
                 meta["pk"] = [c.name for c in item.expressions]
                 parts.append("PRIMARY KEY (" + ", ".join(f'"{c}"' for c in meta["pk"]) + ")")
@@ -453,7 +458,39 @@ class Database:
                 pass
         self._sqlite(f'CREATE TABLE "{name}" (' + ", ".join(parts + checks) + ")")
         self.schema[name], self.meta[name] = cols, meta
+        self._round_triggers(name)
         return None, [], -1
+
+    @staticmethod
+    def _column_checks(name: str, col: Column, kind) -> str:
+        """The limits of the column's type as CHECK constraints of the column itself (so that it can be dropped)."""
+        q, out = f'"{name}"', ""
+        if col.length is not None:
+            out += f' CONSTRAINT "varchar:{col.length}:{name}" CHECK (length(rtrim({q}, \' \')) <= {col.length})'
+        bits = {"SMALLINT": 15, "SMALLSERIAL": 15, "INT": 31, "INTEGER": 31, "SERIAL": 31, "BIGINT": 63, "BIGSERIAL": 63}.get(col.declared)
+        if bits:
+            label = {15: "smallint", 31: "integer", 63: "bigint"}[bits]
+            out += (f' CONSTRAINT "range:{label}:{name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR '
+                    f'({q} >= -{2 ** bits} AND {q} < {2 ** bits}))')
+        if col.kind == NUM and kind.expressions:
+            digits = [int(x.name) for x in kind.expressions if x.name.isdigit()]
+            scale = digits[1] if len(digits) > 1 else 0
+            limit = 10 ** (digits[0] - scale)
+            out += (f' CONSTRAINT "range:numeric:{name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR '
+                    f'abs(pg_round({q}, {scale})) < {limit})')
+        return out
+
+    def _round_triggers(self, table: str):
+        """NUMERIC(p,s) columns store values rounded to their scale: SQLite has no such type, two triggers do it."""
+        for when in ("ins", "upd"):
+            self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
+        sets = ", ".join(f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
+                         if c.kind == NUM and c.scale is not None)
+        if not sets:
+            return
+        for when, event in (("ins", "INSERT"), ("upd", "UPDATE")):
+            self.db.execute(f'CREATE TRIGGER "round_{when}:{table}" AFTER {event} ON "{table}" BEGIN '
+                            f'UPDATE "{table}" SET {sets} WHERE rowid = NEW.rowid; END')
 
     @staticmethod
     def _fk_actions(k) -> str:
@@ -526,16 +563,27 @@ class Database:
                         text += " NOT NULL"
                     else:
                         raise errors.NotSimulated("ALTER TABLE ADD COLUMN with this constraint is not simulated")
-                self._sqlite(text)
+                if "NOT NULL" in text and "DEFAULT" not in text and self.db.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
+                    raise errors.NotNullViolation(f'column "{action.name}" of relation "{table}" contains null values')
+                self._sqlite(text + self._column_checks(action.name, col, action.kind))
                 self.schema[table][action.name] = col
+                self._round_triggers(table)
             elif isinstance(action, exp.Drop) and (action.args.get("kind") or "").upper() == "COLUMN":
                 name = (action.this or (action.args.get("tables") or [None])[0]).name
                 if name not in self.schema[table]:
                     if action.args.get("exists"):
                         continue
                     raise errors.UndefinedColumn(f'column "{name}" of relation "{table}" does not exist')
+                for when in ("ins", "upd"):
+                    self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
+                for row in self.db.execute("SELECT name, sql FROM sqlite_master WHERE tbl_name = ? AND type = 'index' "
+                                           "AND sql IS NOT NULL", (table,)).fetchall():
+                    if f'"{name}"' in row[1]:           # PostgreSQL drops the indexes of a dropped column with it
+                        self.db.execute(f'DROP INDEX "{row[0]}"')
                 self._sqlite(f'ALTER TABLE "{table}" DROP COLUMN "{name}"')
                 del self.schema[table][name]
+                self.meta[table]["unique"] = {k: v for k, v in self.meta[table]["unique"].items() if name not in k}
+                self._round_triggers(table)
             elif isinstance(action, exp.RenameColumn):
                 old, new = action.this.name, action.args["to"].name
                 if old not in self.schema[table]:
@@ -671,6 +719,7 @@ class Database:
                 return call("pg_substring", node.this, node.args["start"],
                             node.args.get("length") if node.args.get("length") is not None else exp.Null())
             if isinstance(node, (exp.Like, exp.ILike)) and not isinstance(node.parent, exp.Escape):
+                node.set("expression", call("pg_like_pattern", node.expression))
                 return exp.Escape(this=node, expression=exp.Literal.string("\\"))     # PostgreSQL's default escape
             if isinstance(node, exp.Escape) and isinstance(node.expression, exp.Literal) and node.expression.name == "":
                 return node.this
@@ -682,7 +731,11 @@ class Database:
                 inner, sep = node.this, node.args.get("separator") or exp.Literal.string(",")
                 ordered = isinstance(inner, exp.Order)
                 value = inner.this if ordered else inner
-                return call("pg_string_agg", value, sep, exp.Literal.number(1 if ordered else 0))
+                key, way = exp.Null(), 0
+                if ordered:
+                    first = inner.expressions[0]
+                    key, way = first.this, (-1 if first.args.get("desc") else 1)
+                return call("pg_string_agg", value, sep, key, exp.Literal.number(way))
             if isinstance(node, exp.LogicalAnd):
                 return call("pg_bool_and", node.this)
             if isinstance(node, exp.LogicalOr):
@@ -795,9 +848,24 @@ class Database:
             if t.name and t.name not in self.schema and not any(t.name == c.alias for c in tree.find_all(exp.CTE)):
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
+        if tree.find(exp.Lateral) is not None:
+            raise errors.NotSimulated("LATERAL is not simulated")
         sources = self._sources(tree)
         outputs = None
         target = tree.this if isinstance(tree, exp.With) else tree
+        if isinstance(target, exp.Delete) and target.args.get("using"):
+            # DELETE ... USING other WHERE cond: delete the rows for which a row of the other tables satisfies cond
+            others = target.args["using"]
+            where = target.args.get("where")
+            inner = exp.select("1").from_(others[0])
+            for extra in others[1:]:
+                inner = inner.join(extra, join_type="cross")
+            if where is not None:
+                inner = inner.where(where.this)
+            target.set("using", None)
+            target.set("where", exp.Where(this=exp.Exists(this=inner)))
+        if isinstance(target, (exp.Insert, exp.Update)):
+            self._coerce_assignments(target)
         if isinstance(target, (exp.Select, exp.SetOperation, exp.Subquery)):
             select = target
             while isinstance(select, (exp.SetOperation, exp.Subquery)):
@@ -829,6 +897,32 @@ class Database:
                     ctes[t.alias] = ctes[t.name]
             sources = {**sources, **ctes}
             outputs = self._outputs(select.selects, sources)
+            branches = [b for b in target.find_all(exp.Select) if isinstance(b.parent, exp.SetOperation)
+                        or (isinstance(b.parent, exp.Subquery) and isinstance(b.parent.parent, exp.SetOperation))] \
+                if isinstance(target, exp.SetOperation) else []
+            for branch in branches:                 # a set operation has the widest type of its branches
+                _, kinds = self._outputs(branch.selects, sources)
+                if len(kinds) != len(outputs[1]):
+                    continue
+                merged = []
+                for (ka, sa), (kb, sb) in zip(outputs[1], kinds):
+                    if NUM in (ka, kb) and {ka, kb} <= {NUM, INT, None}:
+                        scales = [s for k, s in ((ka, sa), (kb, sb)) if k == NUM and s is not None and s >= 0]
+                        merged.append((NUM, max(scales) if scales else None))
+                    else:
+                        merged.append((ka or kb, sa if ka else sb))
+                outputs = (outputs[0], merged)
+            for one in tree.find_all(exp.Select):
+                order = one.args.get("order")
+                aliases = {s.alias for s in one.selects if isinstance(s, exp.Alias)}
+                names = {c for t in self._sources(one).values() if isinstance(t, str) for c in self.schema.get(t, {})}
+                for item in (order.expressions if order is not None else []):
+                    inner_expr = item.this
+                    if isinstance(inner_expr, (exp.Column, exp.Literal)):
+                        continue
+                    for col in inner_expr.find_all(exp.Column):
+                        if col.name in aliases and col.name not in names and not col.table:
+                            raise errors.UndefinedColumn(f'column "{col.name}" does not exist')
         elif isinstance(target, (exp.Insert, exp.Update, exp.Delete)):
             table = target.this.this.name if isinstance(target.this, exp.Schema) else target.this.name
             self._need(table)
@@ -892,6 +986,53 @@ class Database:
             for col in having.find_all(exp.Column):
                 if col.name in aliases and not any(col.name in self.schema.get(t, {}) for t in sources.values() if isinstance(t, str)):
                     raise errors.UndefinedColumn(f'column "{col.name}" does not exist')
+
+    def _coerce_assignments(self, stmt):
+        """A value written into a column is converted to the column's type as PostgreSQL does for an untyped string
+        ('42' into an integer, '2024-02-30' into a date is an error); a number is not a boolean."""
+        table = stmt.this.this.name if isinstance(stmt.this, exp.Schema) else stmt.this.name
+        cols = self.schema.get(table)
+        if cols is None:
+            return
+        pairs = []
+        if isinstance(stmt, exp.Insert):
+            values = stmt.args.get("expression")
+            if not isinstance(values, exp.Values):
+                return
+            names = [c.name for c in stmt.this.expressions] if isinstance(stmt.this, exp.Schema) else list(cols)
+            for row in values.expressions:
+                cells = row.expressions if isinstance(row, exp.Tuple) else [row]
+                pairs += [(n, cell) for n, cell in zip(names, cells)]
+            conflict = stmt.args.get("conflict")
+            if conflict is not None:
+                keys = [k.name for k in conflict.args.get("conflict_keys") or []]
+                action = conflict.args.get("action")
+                if keys and all(k in names for k in keys) and "UPDATE" in str(action).upper():
+                    seen = set()
+                    for row in values.expressions:
+                        cells = row.expressions if isinstance(row, exp.Tuple) else [row]
+                        key = tuple(cells[names.index(k)].sql() for k in keys)
+                        if all(isinstance(cells[names.index(k)], exp.Literal) for k in keys):
+                            if key in seen:
+                                raise errors.Error("ON CONFLICT DO UPDATE command cannot affect row a second time", "21000")
+                            seen.add(key)
+        else:
+            pairs = [(s.this.name, s.expression) for s in stmt.expressions if isinstance(s, exp.EQ)]
+        for name, cell in pairs:
+            col = cols.get(name)
+            if col is None or not isinstance(cell, (exp.Literal, exp.Boolean)):
+                continue
+            if isinstance(cell, exp.Literal) and not cell.is_string:
+                if col.kind == BOOL:
+                    raise errors.DatatypeMismatch(f'column "{name}" is of type boolean but expression is of type integer')
+                continue
+            if isinstance(cell, exp.Boolean):
+                if col.kind in (INT, NUM, FLOAT):
+                    raise errors.DatatypeMismatch(f'column "{name}" is of type {col.sqltype.lower()} but expression is of '
+                                                  "type boolean")
+                continue
+            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ) and col.sqltype:
+                cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
 
     def _next_serial(self, insert, table: str):
         """A SERIAL column takes the next value of its sequence for every row that does not give one; the sequence

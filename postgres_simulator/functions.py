@@ -72,8 +72,8 @@ def install(db, fail):
             if not re.fullmatch(r"[+-]?\d+", text):
                 raise errors.InvalidTextRepresentation(f'invalid input syntax for type integer: "{v}"')
             n = int(text)
-        if abs(n) >= 2 ** bits:
-            raise errors.NumericValueOutOfRange("integer out of range")
+        if not -2 ** bits <= n < 2 ** bits:
+            raise errors.NumericValueOutOfRange({15: "smallint", 31: "integer", 63: "bigint"}.get(bits, "integer") + " out of range")
         return n
 
     def to_numeric(v):
@@ -384,18 +384,28 @@ def install(db, fail):
         def __init__(self):
             self.rows, self.sep, self.sorted = [], ",", False
 
-        def step(self, value, sep, order=0):
-            self.sep, self.sorted = sep, bool(order)
+        def step(self, value, sep, key=None, order=0):
+            self.sep, self.sorted = sep, order
             if value is not None:
-                self.rows.append(str(value))
+                self.rows.append((key if key is not None else value, str(value)))
 
         def finalize(self):
             if not self.rows:
                 return None
-            return (self.sep or "").join(sorted(self.rows) if self.sorted else self.rows)
+            rows = self.rows
+            if self.sorted:
+                rows = sorted(rows, key=lambda r: (r[0] is None, r[0]), reverse=self.sorted < 0)
+            return (self.sep or "").join(v for _, v in rows)
 
-    db.create_aggregate("pg_string_agg", 3, StringAgg)
+    db.create_aggregate("pg_string_agg", 4, StringAgg)
     db.create_aggregate("pg_string_agg", 2, StringAgg)
+
+    def like_pattern(p):
+        if isinstance(p, str) and (len(p) - len(p.rstrip("\\"))) % 2 == 1:
+            raise errors.DataError("LIKE pattern must not end with escape character", "22025")
+        return p
+
+    fn("pg_like_pattern", 1, like_pattern)
 
     class BoolAgg:
         def __init__(self):
