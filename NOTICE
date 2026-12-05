@@ -1,0 +1,9 @@
+postgres-simulator
+Copyright 2026 phungmanhcuong
+
+This project is not affiliated with, endorsed by, or sponsored by the PostgreSQL Global Development Group.
+"PostgreSQL" is a trademark of its owner.
+
+tests/fixtures/real/ holds results recorded from PostgreSQL 16 (the official Docker image) for the scenarios in
+tests/fixtures/scenarios/. Scenario files named gemini_*.json and holdout_*.json were written by Google Gemini on
+request for this project.

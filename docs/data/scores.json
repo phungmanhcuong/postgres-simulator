@@ -1,0 +1,36 @@
+{
+ "name": "postgres-simulator",
+ "unit": "statements",
+ "real": "real PostgreSQL",
+ "real_detail": "version 16, the official Docker image, through psycopg 3",
+ "error_note": " SQLSTATE",
+ "result_note": "the same rows with the same Python types and values (a `Decimal` with the same digits, dates, booleans), the same column names, and the same row count for INSERT / UPDATE / DELETE; rows are compared without order when the statement has no ORDER BY",
+ "footer": "No other emulator is compared here: the usual alternatives are SQLite as it is, or a real PostgreSQL container.",
+ "files": [
+  {
+   "file": "base.json",
+   "label": "Base set (hand-written; the engine was built on it)",
+   "held_out": false,
+   "scenarios": 13,
+   "steps": 188,
+   "agree": 11,
+   "outcome": 1.0,
+   "values": 0.9894
+  },
+  {
+   "file": "gemini_r1.json",
+   "label": "Round 1 (written by Gemini)",
+   "held_out": false,
+   "scenarios": 40,
+   "steps": 391,
+   "agree": 30,
+   "outcome": 0.9565,
+   "values": 0.9463,
+   "first": {
+    "agree": 16,
+    "outcome": 0.903,
+    "values": 0.864
+   }
+  }
+ ]
+}
