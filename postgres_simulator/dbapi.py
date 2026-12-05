@@ -15,17 +15,25 @@ def dict_row(cursor):
     return lambda values: dict(zip(names, values))
 
 
-def connect(dsn: str = "", **kwargs) -> "Connection":
-    """A new, empty database. Connection arguments of a real driver (host, user, dbname, ...) are accepted and ignored."""
-    return Connection()
+VERSIONS = ("15", "16", "17")          # the PostgreSQL versions simulated; the newest is the default
+
+
+def connect(dsn: str = "", version: str = VERSIONS[-1], **kwargs) -> "Connection":
+    """A new, empty database that behaves like PostgreSQL `version` (15, 16 or 17). Connection arguments of a real
+    driver (host, user, dbname, ...) are accepted and ignored."""
+    version = str(version).split(".")[0]
+    if version not in VERSIONS:
+        raise errors.NotSimulated(f"PostgreSQL {version} is not simulated: choose one of {', '.join(VERSIONS)}")
+    return Connection(version)
 
 
 class Connection:
     Error, DatabaseError, IntegrityError, ProgrammingError = errors.Error, errors.DatabaseError, errors.IntegrityError, \
         errors.ProgrammingError
 
-    def __init__(self):
-        self._db = Database()
+    def __init__(self, version: str = VERSIONS[-1]):
+        self._db = Database(version)
+        self.version = version
         self.closed = False
 
     @property

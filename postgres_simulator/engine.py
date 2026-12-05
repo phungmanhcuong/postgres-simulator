@@ -355,7 +355,8 @@ def bind(sql: str, params) -> str:
 class Database:
     """One in-memory database with PostgreSQL's transaction rules."""
 
-    def __init__(self):
+    def __init__(self, version: str = "17"):
+        self.version = int(version)       # the PostgreSQL major version whose behaviour is simulated (15, 16, 17)
         self.db = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.execute("PRAGMA case_sensitive_like = ON")
