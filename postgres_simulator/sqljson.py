@@ -240,13 +240,17 @@ def prepare(text: str, version: int) -> str:
 
 def _object(inner, version, tail):
     toks = _tokens(inner)
+    if toks and not any(t[0] in ("VALUE", ":") for t in toks) and _first_clause(inner, toks, {"RETURNING", "UNIQUE",
+                                                                                                "ONNULL"}) == len(toks):
+        return f"pg_json_object_legacy({inner})" if inner.strip() else \
+            f"pg_sj_object({_q(json.dumps({'format': []}))})"
     k = _first_clause(inner, toks, {"RETURNING", "UNIQUE", "ONNULL"})
     body = inner[:toks[k][1]] if k < len(toks) else inner
     c = Clauses(inner, toks, k).read({"RETURNING", "UNIQUE", "ONNULL"})
     args, formats = [], []
     for entry in _split(body):
         words = outside(entry)
-        m = re.search(r"(?i)\s+VALUE\s+", words) or re.search(r"\s*:\s*", words)
+        m = re.search(r"(?i)\s+VALUE\s+", words) or re.search(r"\s*(?<!:):(?!:)\s*", words)
         if not m:
             raise errors.SyntaxError('syntax error at or near ")"')
         key, value = entry[:m.start()].strip(), entry[m.end():].strip()
@@ -266,14 +270,14 @@ def _array(inner, version, tail):
         query = inner[:toks[k][1]] if k < len(toks) else inner
         c = Clauses(inner, toks, k).read({"RETURNING"})
         c.opts["kind"], c.opts["absent"] = "array", True
-        return (f"(SELECT pg_sj_finish({_q(json.dumps(c.opts))}, json_agg(_sj_q._sj_c)) FROM ({query}) AS _sj_q(_sj_c))")
+        return (f"(SELECT pg_sj_finish({_q(json.dumps(c.opts))}, json_agg(_sj_q._sj_first)) FROM ({query}) AS _sj_q)")
     k = _first_clause(inner, toks, {"RETURNING", "ONNULL"})
     body = inner[:toks[k][1]] if k < len(toks) else inner
     c = Clauses(inner, toks, k).read({"RETURNING", "ONNULL"})
     args = []
     for value in _split(body):
         fj = re.search(r"(?i)\s+FORMAT\s+JSON\s*$", outside(value))
-        args.append(f"pg_json({value[:fj.start()]})" if fj else f"to_jsonb({value})")
+        args.append(f"CAST(({value[:fj.start()]}) AS json)" if fj else f"to_jsonb({value})")
     c.opts.setdefault("absent", True)
     c.opts["kind"] = "array"
     return f"pg_sj_finish({_q(json.dumps(c.opts))}, json_build_array({', '.join(args)}))"
@@ -285,10 +289,10 @@ def _objectagg(inner, version, tail):
     body = inner[:toks[k][1]] if k < len(toks) else inner
     c = Clauses(inner, toks, k).read({"RETURNING", "UNIQUE", "ONNULL"})
     words = outside(body)
-    m = re.search(r"(?i)\s+VALUE\s+", words) or re.search(r"\s*:\s*", words)
+    m = re.search(r"(?i)\s+VALUE\s+", words) or re.search(r"\s*(?<!:):(?!:)\s*", words)
     key, value = body[:m.start()].strip(), body[m.end():].strip()
     fj = re.search(r"(?i)\s+FORMAT\s+JSON\s*$", outside(value))
-    value = f"pg_json({value[:fj.start()]})" if fj else f"to_jsonb({value})"
+    value = f"CAST(({value[:fj.start()]}) AS json)" if fj else f"to_jsonb({value})"
     c.opts["kind"] = "objectagg"
     return f"pg_sj_finish({_q(json.dumps(c.opts))}, json_agg(json_build_array({key}, {value})){tail})"
 
@@ -743,6 +747,27 @@ def install(fn, version):
     fn("pg_sj_serialize", 3, lambda o, v, kind: serialize(opts_of(o), v, kind))
     fn("pg_sj_scalar", 1, lambda v: v)
 
+    def legacy(*arrays):
+        lists = [json.loads(a) if a is not None else None for a in arrays]
+        if any(x is None for x in lists):
+            return None
+        if len(lists) == 1:
+            flat = lists[0]
+            if flat and isinstance(flat[0], list):
+                flat = [y for x in flat for y in x]
+            if len(flat) % 2:
+                raise errors.Error("array must have even number of elements", "2202E")
+            keys, values = flat[0::2], flat[1::2]
+        else:
+            keys, values = lists
+            if len(keys) != len(values):
+                raise errors.Error("mismatched array dimensions", "2202E")
+        for k in keys:
+            if k is None:
+                raise errors.Error("null value not allowed for object key", "22004")
+        return _json_text([(str(k), json.dumps(None if v is None else str(v))) for k, v in zip(keys, values)], "object")
+    fn("pg_json_object_legacy", -1, legacy)
+
     def as_json(o, v):
         if v is None:
             return None
@@ -770,3 +795,32 @@ def install(fn, version):
         return _jsonb_text(jsonpath.to_json(items[0])) if items else None
     for how in ("exists", "match", "array", "first"):
         fn(f"pg_jp_{how}", 4, lambda d, p, v, s, how=how: jp(d, p, v, s, how))
+
+
+def gate(text: str, version: int):
+    """What a version without SQL/JSON clause syntax says about it: a syntax error at the first clause word, or an
+    unknown function."""
+    words = outside(text)
+    for m in _START.finditer(words):
+        name = m.group(1).upper()
+        if name == "JSON" and re.search(r"(?i)\bIS\s+(NOT\s+)?$", words[:m.start()]):
+            continue
+        open_at = m.end() - 1
+        inner = text[open_at + 1:_close(words, open_at)]
+        toks = _tokens(inner)
+        if version < 17 and name in ("JSON_VALUE", "JSON_QUERY", "JSON_EXISTS", "JSON"):
+            stops = {"RETURNING", "PASSING", "WRAPPER", "QUOTES", "ON", "FORMAT", "UNIQUE"}
+            c = Clauses(inner, toks, 0)
+            while c.k < len(toks) and not c.is_clause(stops):
+                c.k += 1
+            if c.k < len(toks):
+                tok = toks[c.k]
+                raise errors.SyntaxError(f'syntax error at or near "{inner[tok[1]:tok[2]]}"')
+            if name != "JSON":
+                raise errors.UndefinedFunction(f"function {name.lower()} does not exist")
+        if version < 16 and name in ("JSON_OBJECT", "JSON_OBJECTAGG"):
+            if not toks:
+                raise errors.UndefinedFunction(f"function {name.lower()}() does not exist")
+            for tok in toks:
+                if tok[0] == "VALUE":
+                    raise errors.SyntaxError('syntax error at or near "VALUE"')

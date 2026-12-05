@@ -757,6 +757,21 @@ def _sqljson_node(node, version, probe):
                      kind="bool", pgname="?column?")
     if isinstance(node, exp.Table) and isinstance(node.this, exp.Anonymous) and node.this.name.lower() == "pg_sj_table":
         return _sj_table(node, version, probe)
+    if isinstance(node, exp.Column) and node.name == "_sj_first" and node.table == "_sj_q":
+        holder = node.find_ancestor(exp.Select)
+        source = holder.args["from_"].this if holder is not None and holder.args.get("from_") else None
+        inner = source.this if isinstance(source, exp.Subquery) else None
+        while isinstance(inner, exp.Subquery):
+            inner = inner.this
+        first = inner.selects[0] if isinstance(inner, exp.Select) and inner.selects else None
+        if first is None:
+            raise errors.NotSimulated("JSON_ARRAY over this query is not simulated")
+        if not first.alias_or_name or first.alias_or_name == "*":
+            first.replace(exp.alias_(first.copy(), "_sj_c"))
+            return exp.column("_sj_c", table="_sj_q")
+        return exp.column(first.alias_or_name, table="_sj_q")
+    if isinstance(node, exp.Anonymous) and node.name.lower() == "pg_json_object_legacy" and not node.meta.get("pgname"):
+        return _call("pg_json_object_legacy", *node.expressions, kind="json", pgname="json_object")
     if not isinstance(node, exp.Anonymous):
         return None
     name = node.name.lower()

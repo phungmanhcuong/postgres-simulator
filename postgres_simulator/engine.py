@@ -552,6 +552,7 @@ class Database:
                 versions.explain(head, self.version)
             if self.state != "failed":
                 self.begin()                      # a refused statement still opens (and then fails) the transaction
+                sqljson.gate(text, self.version)
                 versions.gate(text, self.version)
                 text = versions.literals(text, self.version)
                 text = sqljson.prepare(text, self.version)
@@ -595,7 +596,8 @@ class Database:
                 raise errors.SyntaxError("cannot run several statements in one call" if trees else "syntax error at end of input")
             tree = trees[0]
             for sub in list(tree.find_all(exp.Subquery, exp.Values)):    # a subquery in FROM needs a name before 16
-                if isinstance(sub.parent, (exp.From, exp.Join)) and not sub.alias:
+                in_using = isinstance(sub.parent, exp.Delete) and sub.arg_key == "using"
+                if (isinstance(sub.parent, (exp.From, exp.Join)) or in_using) and not sub.alias:
                     if self.version < 16:
                         raise errors.SyntaxError(("VALUES" if isinstance(sub, exp.Values) else "subquery") +
                                                  " in FROM must have an alias")
