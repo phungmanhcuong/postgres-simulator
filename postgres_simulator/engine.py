@@ -67,6 +67,19 @@ def datatype(node: exp.DataType) -> Column:
     return Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
 
 
+def bigint_of(s, typer) -> str:
+    """'BIGINT' for a select item that is a count or a sum of integers (bigint in PostgreSQL), else ''."""
+    inner = s.this if isinstance(s, exp.Alias) else s
+    if isinstance(inner, exp.Count):
+        return "BIGINT"
+    if isinstance(inner, exp.Sum) and typer.of(inner)[0] == INT:
+        return "BIGINT"
+    if isinstance(inner, exp.Column):
+        col = typer.column(inner)
+        return col.declared if col is not None and col.declared in ("BIGINT", "BIGSERIAL") else ""
+    return ""
+
+
 def widest(known: list) -> tuple:
     """The common type of some typed expressions: numbers widen to numeric or double precision, dates to timestamp."""
     if not known:
@@ -572,6 +585,10 @@ class Database:
                 if m:
                     self.begin()
                     return self._set_expression(m.group(1).lower(), m.group(2).lower(), m.group(3))
+                m = re.fullmatch(r"(?is)ALTER\s+TABLE\s+(\w+)\s+ADD\s+(?:CONSTRAINT\s+(\w+)\s+)?UNIQUE\s+USING\s+INDEX\s+(\w+)", head)
+                if m:
+                    self.begin()
+                    return self._unique_using_index(m.group(1).lower(), m.group(3).lower(), (m.group(2) or "").lower())
                 m = re.fullmatch(r"(?is)ALTER\s+TABLE\s+(\w+)\s+ADD\s+(?:CONSTRAINT\s+(\w+)\s+)?PRIMARY\s+KEY\s+USING\s+INDEX\s+(\w+)", head)
                 if m:
                     self.begin()
@@ -824,6 +841,23 @@ class Database:
         meta["generated"][column] = new.sql(dialect="postgres")
         made = meta["generated"]
         self._rebuild(table, keep, ", ".join(f'"{c}"' for c in self.schema[table] if c not in made))
+        return None, [], -1
+
+    def _unique_using_index(self, table: str, index: str, constraint: str) -> tuple:
+        """ALTER TABLE ... ADD CONSTRAINT c UNIQUE USING INDEX i: the index becomes the constraint, renamed to c."""
+        self._need(table)
+        meta = self.meta[table]
+        cols = next((k for k, v in meta.get("unique", {}).items() if v == index), None)
+        if cols is None:
+            raise errors.Error(f'index "{index}" does not exist', "42704")
+        name = constraint or index
+        if name != index:
+            row = self.db.execute("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", (index,)).fetchone()
+            self.db.execute(f'DROP INDEX "{index}"')
+            self.db.execute(row[0].replace(f'"{index}"', f'"{name}"', 1))
+            meta["nnd"] = [(c, name if label == index else label) for c, label in meta.get("nnd", [])]
+            meta["nnd_indexes"] = [name if x == index else x for x in meta.get("nnd_indexes", [])]
+        meta["unique"][cols] = name
         return None, [], -1
 
     def _pk_using_index(self, table: str, index: str, constraint: str) -> tuple:
@@ -1621,6 +1655,18 @@ class Database:
             done = rewrite_json(node)
             if done is not None:
                 return done
+            if isinstance(node, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
+                for side, other in (("this", "expression"), ("expression", "this")):
+                    col = typer.column(node.args[side]) if isinstance(node.args[side], exp.Column) else None
+                    lit = node.args[other]
+                    if col is not None and col.declared.startswith("ENUM:") and isinstance(lit, exp.Literal) and \
+                            lit.is_string:                    # the text becomes a label of the enum, checked
+                        node.set(other, call("pg_enum", lit.copy(), exp.Literal.string(col.declared[5:])))
+            if isinstance(node, exp.In) and isinstance(node.this, exp.Column):
+                col = typer.column(node.this)
+                if col is not None and col.declared.startswith("ENUM:"):
+                    node.set("expressions", [call("pg_enum", x.copy(), exp.Literal.string(col.declared[5:]))
+                                             if isinstance(x, exp.Literal) and x.is_string else x for x in node.expressions])
             if isinstance(node, exp.Anonymous) and node.name == "pg_to_base_typed":
                 arg, base = node.expressions
                 bits = width(arg) if typer.of(arg)[0] == INT else 31
@@ -1714,6 +1760,12 @@ class Database:
                     spec = node.expression.this.name + (" " + unit.name if unit else "")
                     return call("pg_add_interval" if isinstance(node, exp.Add) else "pg_sub_interval", node.this,
                                 exp.Literal.string(spec))
+                if ka == INTERVAL and (kb == INTERVAL or isinstance(node.expression, exp.Interval)):
+                    other = node.expression
+                    if isinstance(other, exp.Interval):          # interval arithmetic in seconds
+                        spec = other.this.name + (" " + other.args["unit"].name if other.args.get("unit") else "")
+                        other = exp.Literal.number(modern.interval_seconds(spec))
+                    return (exp.Add if isinstance(node, exp.Add) else exp.Sub)(this=node.this, expression=other)
                 if ka in (DATE, TS, TSTZ) and kb == INTERVAL and not isinstance(node.expression, exp.Interval):
                     return call("pg_add_seconds", node.this, node.expression, exp.Literal.number(1 if isinstance(node, exp.Add) else -1))
                 if ka == DATE and kb == INT:
@@ -2086,9 +2138,16 @@ class Database:
                 if raw is None:
                     continue
                 names, kinds, rows = raw
-                self.db.execute(f'CREATE TEMP TABLE "{name}" (' + ", ".join(f'"{n}"' for n in names) + ")")
+                written_to = target_of(cte_writer) if (cte_writer := again[-1]) is not None else None
+                source_cols = self.schema.get(written_to.name, {}) if written_to is not None else {}
+                enums = {n: source_cols[n].sqltype for n in names
+                         if n in source_cols and source_cols[n].declared.startswith("ENUM:")}
+                self.db.execute(f'CREATE TEMP TABLE "{name}" (' + ", ".join(
+                    f'"{n}"' + (f' COLLATE "pg_enum_{enums[n]}"' if n in enums else "") for n in names) + ")")
                 self.db.executemany(f'INSERT INTO "{name}" VALUES (' + ", ".join("?" for _ in names) + ")", rows)
                 self.schema[name] = {n: Column(k, s) for n, (k, s) in zip(names, kinds)}
+                for n in enums:
+                    self.schema[name][n] = Column(TEXT, None, None, "ENUM:" + enums[n], enums[n])
                 made.append(name)
             written = {target_of(s).name for s in again if target_of(s) is not None}
             if isinstance(tree, (exp.Insert, exp.Update, exp.Delete)) and target_of(tree) is not None:
@@ -2590,7 +2649,7 @@ class Database:
                     cols = {}
                     for s in inner.selects:
                         k, sc = typer.of(s)
-                        cols[colname(s)] = Column(k, sc) if k else Column(TEXT)
+                        cols[colname(s)] = Column(k, sc, None, bigint_of(s, typer)) if k else Column(TEXT)
                         if not k:
                             cols[colname(s)].kind = None
                     ctes[cte.alias] = cols
@@ -2607,7 +2666,7 @@ class Database:
                                 source = {**sources, **ctes}.get(alias)
                                 cols.update(self.schema.get(source, {}) if isinstance(source, str) else (source or {}))
                         else:
-                            cols[colname(s)] = Column(*typer.of(s))
+                            cols[colname(s)] = Column(*typer.of(s), None, bigint_of(s, typer))
                     if isinstance(sub.this, exp.SetOperation):
                         names = list(cols)
                         for leaf in sub.this.find_all(exp.Select):

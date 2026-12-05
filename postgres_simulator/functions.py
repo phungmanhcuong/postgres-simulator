@@ -330,6 +330,10 @@ def install(db, fail, version=17):
             return None
         if kind == "bool":
             return "true" if v else "false"
+        if kind == "interval" and isinstance(v, (int, float)):
+            return modern.interval_text(float(v))
+        if kind == "timestamptz" and isinstance(v, str) and v not in ("infinity", "-infinity"):
+            return v + "+00"                         # the session's time zone is UTC
         if isinstance(v, float) and v == int(v) and kind == "int":
             return str(int(v))
         return str(v)

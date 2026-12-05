@@ -312,7 +312,11 @@ def install(fn, version=17):
         if ts is None or interval is None or zone is None:
             return None
         from zoneinfo import ZoneInfo
-        months, days, seconds = interval_parts(interval)
+        if isinstance(interval, (int, float)):           # an interval column: kept as seconds; whole days are days
+            whole, rest = divmod(float(interval), 86400)
+            months, days, seconds = 0, int(whole), rest
+        else:
+            months, days, seconds = interval_parts(interval)
         utc = datetime.datetime.fromisoformat(str(ts)).replace(tzinfo=datetime.timezone.utc)
         local = utc.astimezone(ZoneInfo(str(zone)))
         total = local.year * 12 + local.month - 1 + sign * months
@@ -371,6 +375,10 @@ def install(fn, version=17):
     def add_seconds(ts, seconds, sign):
         if ts is None or seconds is None:
             return None
+        if str(ts) in ("infinity", "-infinity"):
+            return str(ts)
+        if seconds in (float("inf"), float("-inf")):
+            return "infinity" if sign * seconds > 0 else "-infinity"
         when = datetime.datetime.fromisoformat(str(ts)) + datetime.timedelta(seconds=sign * float(seconds))
         return when.strftime("%Y-%m-%d %H:%M:%S") + (f".{when.microsecond:06d}".rstrip("0") if when.microsecond else "")
     fn("pg_add_seconds", 3, add_seconds)
@@ -577,7 +585,8 @@ def _zoned(ts, interval, zone, op, name):
     elif isinstance(inner, exp.Literal) and inner.is_string:
         text = inner.name
     else:
-        raise errors.NotSimulated(f"{name} with a computed interval is not simulated")
+        return _call("pg_zoned_add", ts, interval, zone, exp.Literal.number(1 if op is exp.Add else -1),
+                     kind="timestamptz", pgname=name)
     return _call("pg_zoned_add", ts, exp.Literal.string(text), zone, exp.Literal.number(1 if op is exp.Add else -1),
                  kind="timestamptz", pgname=name)
 
@@ -686,8 +695,9 @@ def to_timestamp_fmt(value, fmt, version):
     """to_timestamp(text, format) for the common patterns; OF and TZ are read from 17 on."""
     if value is None or fmt is None:
         return None
-    tokens = re.findall(r"YYYY|HH24|HH12|HH|MI|SS|MS|US|TZH|TZM|OF|TZ|Month|MONTH|month|Mon|MON|mon|MM|DD|AM|PM|"
+    tokens = re.findall(r"YYYY|HH24|HH12|HH|MI|SS|MS|US|TZH|TZM|OF|TZ|tz|Month|MONTH|month|Mon|MON|mon|MM|DD|AM|PM|"
                         r"am|pm|A\.M\.|P\.M\.|\s+|.", fmt)
+    tokens = ["TZ" if t == "tz" else t for t in tokens]
     if version < 17 and any(t in ("OF", "TZ") for t in tokens):
         bad = next(t for t in tokens if t in ("OF", "TZ"))
         raise errors.Error(f'formatting field "{bad}" is only supported in to_char', "0A000")
@@ -728,6 +738,23 @@ def to_timestamp_fmt(value, fmt, version):
             parts["micro"] = int(number(3).ljust(3, "0")) * 1000
         elif tok == "US":
             parts["micro"] = int(number(6).ljust(6, "0"))
+        elif tok == "TZ":
+            while pos < len(text) and text[pos] == " ":
+                pos += 1
+            m = re.compile(r"[A-Za-z]+|[+-]\d{1,2}(?::?\d{2})?").match(text, pos)
+            if not m:
+                raise errors.InvalidDatetimeFormat(f'invalid value "{text[pos:pos + 3]}" for "TZ"')
+            pos = m.end()
+            word = m.group(0)
+            if word[0] in "+-":
+                sign = -1 if word[0] == "-" else 1
+                digits = word[1:].replace(":", "")
+                parts["offset"] += sign * (int(digits[:2]) * 60 + int(digits[2:4] or 0))
+            else:
+                if word.upper() not in _ZONES:
+                    raise errors.InvalidParameterValue(f'time zone "{word}" not recognized') if hasattr(
+                        errors, "InvalidParameterValue") else errors.Error(f'time zone "{word}" not recognized', "22023")
+                parts["offset"] += _ZONES[word.upper()]
         elif tok in ("TZH", "OF"):
             while pos < len(text) and text[pos] == " ":
                 pos += 1
@@ -924,3 +951,32 @@ def _number_or_text(x):
             return float(x)
         except ValueError:
             return x
+
+
+_ZONES = {"UTC": 0, "GMT": 0, "Z": 0, "UT": 0, "EST": -300, "EDT": -240, "CST": -360, "CDT": -300, "MST": -420,
+          "MDT": -360, "PST": -480, "PDT": -420, "AKST": -540, "AKDT": -480, "HST": -600, "CET": 60, "CEST": 120,
+          "EET": 120, "EEST": 180, "WET": 0, "WEST": 60, "BST": 60, "MSK": 180, "IST": 120, "JST": 540, "KST": 540,
+          "AEST": 600, "AEDT": 660, "ACST": 570, "AWST": 480, "NZST": 720, "NZDT": 780, "SGT": 480}
+
+
+def interval_text(seconds: float) -> str:
+    """An interval's text as PostgreSQL shows it: '1 day 03:00:00', '-05:00:00', 'infinity'."""
+    if seconds == float("inf"):
+        return "infinity"
+    if seconds == float("-inf"):
+        return "-infinity"
+    negative = seconds < 0
+    total = abs(seconds)
+    days, rest = divmod(total, 86400)
+    days = int(days)
+    hours, left = divmod(rest, 3600)
+    minutes, secs = divmod(left, 60)
+    whole = int(secs)
+    frac = round(secs - whole, 6)
+    clock = f"{int(hours):02d}:{int(minutes):02d}:{whole:02d}" + (f"{frac:.6f}"[1:].rstrip("0") if frac else "")
+    parts = []
+    if days:
+        parts.append(f"{'-' if negative else ''}{days} day{'s' if days != 1 or negative else ''}")
+    if rest or not days:
+        parts.append(("-" if negative else "") + clock)
+    return " ".join(parts)

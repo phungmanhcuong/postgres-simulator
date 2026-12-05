@@ -1,0 +1,970 @@
+[
+ {
+  "name": "report_group_by_any_value_invoices",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42883 because any_value() was added in PG 16; PG 16 and 17 return deterministic per-department totals using any_value on a functionally dependent label.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE invoices (id INT PRIMARY KEY, dept_code TEXT NOT NULL, dept_label TEXT NOT NULL, amount INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO invoices VALUES (1, 'ENG', 'Engineering', 1200), (2, 'ENG', 'Engineering', 800), (3, 'FIN', 'Finance', 500), (4, 'OPS', 'Operations', 300), (5, 'OPS', 'Operations', 700)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT dept_code, any_value(dept_label) AS dept_label, SUM(amount) AS total_amt, COUNT(*) AS inv_cnt FROM invoices GROUP BY dept_code ORDER BY dept_code"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "report_any_value_nulls_and_filter",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42883; PG 16 and 17 skip NULLs in any_value(), return NULL when all rows in a group are NULL, and support FILTER clauses.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tickets (id INT PRIMARY KEY, customer_id INT NOT NULL, vip_note TEXT, channel TEXT NOT NULL, urgent BOOLEAN NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO tickets VALUES (1, 10, NULL, 'email', false), (2, 10, 'gold-sla', 'phone', true), (3, 20, NULL, 'chat', false), (4, 20, NULL, 'email', false), (5, 30, 'exec', 'phone', true)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT customer_id, any_value(vip_note) AS note, any_value(channel) FILTER (WHERE urgent) AS urgent_channel FROM tickets GROUP BY customer_id ORDER BY customer_id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "report_any_value_with_enum_status",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42883 on any_value(); PG 16 and 17 combine any_value() with enum MIN/MAX ordered by enum declaration order rather than alphabetically.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE order_stage AS ENUM ('draft', 'pending', 'paid', 'shipped')"
+   },
+   {
+    "sql": "CREATE TABLE region_orders (id INT PRIMARY KEY, region TEXT NOT NULL, region_name TEXT NOT NULL, stage order_stage NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO region_orders VALUES (1, 'NA', 'North America', 'shipped'), (2, 'NA', 'North America', 'pending'), (3, 'EU', 'Europe', 'draft'), (4, 'EU', 'Europe', 'paid')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT region, any_value(region_name) AS label, MIN(stage) AS earliest_stage, MAX(stage) AS latest_stage, COUNT(*) FILTER (WHERE stage >= 'paid') AS paid_or_later FROM region_orders GROUP BY region ORDER BY region"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "window_rank_unaliased_from_subquery",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42601 because subqueries in FROM required an alias; PG 16 and 17 allow omitting the alias and compute window functions over the aggregated subquery.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE deals (id INT PRIMARY KEY, dept TEXT NOT NULL, rep TEXT NOT NULL, amount INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO deals VALUES (1, 'east', 'amy', 400), (2, 'east', 'amy', 300), (3, 'east', 'bob', 500), (4, 'west', 'cal', 900), (5, 'west', 'dan', 200)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT dept, rep, sales, ROW_NUMBER() OVER (PARTITION BY dept ORDER BY sales DESC, rep ASC) AS rn, SUM(sales) OVER (PARTITION BY dept) AS dept_total FROM (SELECT dept, rep, SUM(amount) AS sales FROM deals GROUP BY dept, rep) ORDER BY dept, rn"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "update_from_unaliased_subquery",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42601 on an unaliased subquery in UPDATE ... FROM; PG 16 and 17 accept it and update customer totals.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE customers (id INT PRIMARY KEY, name TEXT NOT NULL, total_spent INT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE cust_orders (id INT PRIMARY KEY, customer_id INT NOT NULL, amount INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO customers VALUES (1, 'alice', 0), (2, 'bob', 0), (3, 'carol', 50)"
+   },
+   {
+    "sql": "INSERT INTO cust_orders VALUES (1, 1, 120), (2, 1, 80), (3, 2, 45)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH u AS (UPDATE customers c SET total_spent = calc_total FROM (SELECT customer_id, SUM(amount) AS calc_total FROM cust_orders GROUP BY customer_id) WHERE c.id = customer_id RETURNING c.id, c.name, c.total_spent) SELECT id, name, total_spent FROM u ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "delete_using_unaliased_subquery",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42601 on an unaliased subquery in DELETE ... USING; PG 16 and 17 accept it and delete matching rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE carts (id INT PRIMARY KEY, state TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE cart_items (id INT PRIMARY KEY, cart_id INT NOT NULL, sku TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO carts VALUES (1, 'abandoned'), (2, 'active'), (3, 'abandoned')"
+   },
+   {
+    "sql": "INSERT INTO cart_items VALUES (10, 1, 'mug'), (11, 2, 'book'), (12, 3, 'pen')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM cart_items ci USING (SELECT id AS stale_cart_id FROM carts WHERE state = 'abandoned') WHERE ci.cart_id = stale_cart_id RETURNING ci.id, ci.sku) SELECT id, sku FROM d ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "boundary_unaliased_values_still_requires_alias",
+  "service": "postgres",
+  "expect": "Boundary trap: unaliased FROM (SELECT ...) fails 42601 on PG 15 and succeeds on PG 16 and 17, whereas unaliased FROM (VALUES ...) still fails 42601 on all three versions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nums (n INT PRIMARY KEY)"
+   },
+   {
+    "sql": "INSERT INTO nums VALUES (10), (20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT n FROM (SELECT n FROM nums WHERE n > 5) ORDER BY n"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT column1 FROM (VALUES (10), (20)) ORDER BY column1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "upsert_then_merge_returning_rolled_back",
+  "service": "postgres",
+  "expect": "Upsert succeeds on all versions, then MERGE ... RETURNING merge_action() fails 42601 on PG 15 and 16 and succeeds on PG 17; rollback restores original stock on all versions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE stock (sku TEXT PRIMARY KEY, qty INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO stock VALUES ('A', 10), ('B', 20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO stock (sku, qty) VALUES (%s, %s) ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty RETURNING sku, qty",
+    "params": [
+     "A",
+     5
+    ]
+   },
+   {
+    "sql": "MERGE INTO stock t USING (VALUES ('B', 3)) AS s(sku, delta) ON t.sku = s.sku WHEN MATCHED THEN UPDATE SET qty = t.qty + s.delta WHEN NOT MATCHED THEN INSERT (sku, qty) VALUES (s.sku, s.delta) RETURNING merge_action(), t.sku, t.qty"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT sku, qty FROM stock ORDER BY sku"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_insert_update_delete",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601 on MERGE ... RETURNING; PG 17 returns UPDATE, DELETE, and INSERT from merge_action() across three isolated rolled-back transactions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE inv (id INT PRIMARY KEY, qty INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO inv VALUES (1, 10), (2, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO inv t USING (VALUES (1, 5)) AS s(id, delta) ON t.id = s.id WHEN MATCHED AND t.qty + s.delta > 0 THEN UPDATE SET qty = t.qty + s.delta WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, qty) VALUES (s.id, s.delta) RETURNING merge_action(), t.id, t.qty"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "MERGE INTO inv t USING (VALUES (2, -10)) AS s(id, delta) ON t.id = s.id WHEN MATCHED AND t.qty + s.delta > 0 THEN UPDATE SET qty = t.qty + s.delta WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, qty) VALUES (s.id, s.delta) RETURNING merge_action(), t.id, t.qty"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "MERGE INTO inv t USING (VALUES (3, 7)) AS s(id, delta) ON t.id = s.id WHEN MATCHED AND t.qty + s.delta > 0 THEN UPDATE SET qty = t.qty + s.delta WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, qty) VALUES (s.id, s.delta) RETURNING merge_action(), t.id, t.qty"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_not_matched_by_source_returning",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 42601 because WHEN NOT MATCHED BY SOURCE and MERGE RETURNING were added in PG 17; PG 17 deletes the unmatched target row and returns DELETE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE price_list (id INT PRIMARY KEY, cents INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO price_list VALUES (1, 100), (2, 200)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO price_list t USING (VALUES (1, 100)) AS s(id, cents) ON t.id = s.id WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED BY SOURCE THEN DELETE RETURNING merge_action(), t.id, t.cents"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "upsert_savepoint_merge_returning_recovery",
+  "service": "postgres",
+  "expect": "Upsert precedes a savepoint; MERGE ... WHEN NOT MATCHED BY TARGET ... RETURNING fails 42601 on PG 15 and 16 and succeeds on PG 17, and ROLLBACK TO SAVEPOINT leaves only the upsert on all versions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE warehouse (id INT PRIMARY KEY, qty INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO warehouse VALUES (1, 10), (2, 20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO warehouse (id, qty) VALUES (1, 4) ON CONFLICT (id) DO UPDATE SET qty = warehouse.qty + EXCLUDED.qty RETURNING id, qty"
+   },
+   {
+    "sql": "SAVEPOINT sp_merge"
+   },
+   {
+    "sql": "MERGE INTO warehouse t USING (VALUES (3, 99)) AS s(id, qty) ON t.id = s.id WHEN NOT MATCHED BY TARGET THEN INSERT (id, qty) VALUES (s.id, s.qty) RETURNING merge_action(), t.id, t.qty"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_merge"
+   },
+   {
+    "sql": "SELECT id, qty FROM warehouse ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_same_tx_where_order",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 55P04 when using an enum value added via ALTER TYPE even if CREATE TYPE ran in the same transaction; PG 17 allows it and filters/orders by enum position.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE job_status AS ENUM ('queued', 'done')"
+   },
+   {
+    "sql": "ALTER TYPE job_status ADD VALUE 'running' AFTER 'queued'"
+   },
+   {
+    "sql": "CREATE TABLE jobs (id INT PRIMARY KEY, status job_status NOT NULL)"
+   },
+   {
+    "sql": "WITH ins AS (INSERT INTO jobs VALUES (1, 'queued'), (2, 'running'), (3, 'done') RETURNING id, status) SELECT id, status FROM ins WHERE status >= 'running' ORDER BY status, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_before_same_tx_group_min_max",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail with 55P04 on the newly added BEFORE enum value in the same transaction as CREATE TYPE; PG 17 succeeds and computes MIN/MAX by enum order rather than alphabetically.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE prio_lvl AS ENUM ('medium', 'high')"
+   },
+   {
+    "sql": "ALTER TYPE prio_lvl ADD VALUE 'low' BEFORE 'medium'"
+   },
+   {
+    "sql": "CREATE TABLE tasks (id INT PRIMARY KEY, team TEXT NOT NULL, prio prio_lvl NOT NULL)"
+   },
+   {
+    "sql": "WITH ins AS (INSERT INTO tasks VALUES (1, 'a', 'low'), (2, 'a', 'high'), (3, 'b', 'medium'), (4, 'b', 'low') RETURNING team, prio) SELECT team, MIN(prio) AS min_p, MAX(prio) AS max_p, COUNT(*) AS cnt FROM ins GROUP BY team ORDER BY team"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "boundary_enum_add_value_after_commit_unsafe",
+  "service": "postgres",
+  "expect": "Boundary trap: once CREATE TYPE is committed in an earlier transaction, using a value added via ALTER TYPE before commit fails with 55P04 on all of PG 15, 16, and 17.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE inv_state AS ENUM ('draft', 'sent')"
+   },
+   {
+    "sql": "CREATE TABLE inv_docs (id INT PRIMARY KEY, state inv_state NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO inv_docs VALUES (1, 'draft'), (2, 'sent')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TYPE inv_state ADD VALUE 'void' AFTER 'sent'"
+   },
+   {
+    "sql": "SELECT id FROM inv_docs WHERE state = 'void' ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, state FROM inv_docs WHERE state > 'draft' ORDER BY state, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_status_report_unaliased_subquery",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42601 on the unaliased subquery in FROM; PG 16 and 17 succeed, proving reopened sorts between in_progress and resolved via BEFORE placement.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE bug_state AS ENUM ('new', 'in_progress', 'resolved')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TYPE bug_state ADD VALUE 'reopened' BEFORE 'resolved'"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE TABLE bugs (id INT PRIMARY KEY, owner TEXT NOT NULL, state bug_state NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO bugs VALUES (1, 'amy', 'new'), (2, 'amy', 'reopened'), (3, 'amy', 'in_progress'), (4, 'bob', 'in_progress'), (5, 'bob', 'resolved')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT owner, min_state, max_state FROM (SELECT owner, MIN(state) AS min_state, MAX(state) AS max_state FROM bugs WHERE state > 'new' AND state <= 'reopened' GROUP BY owner) ORDER BY max_state DESC, owner ASC"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_total_set_expression_recomputes",
+  "service": "postgres",
+  "expect": "UPDATE recomputes the stored total on all versions; ALTER COLUMN ... SET EXPRESSION fails 42601 (then 25P02 on SELECT) in PG 15 and 16, while PG 17 rewrites and recomputes existing rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE line_items (id INT PRIMARY KEY, qty INT NOT NULL, unit_cents INT NOT NULL, total_cents INT GENERATED ALWAYS AS (qty * unit_cents) STORED)"
+   },
+   {
+    "sql": "INSERT INTO line_items (id, qty, unit_cents) VALUES (1, 3, 500), (2, 4, 250)"
+   },
+   {
+    "sql": "UPDATE line_items SET qty = 5 WHERE id = 1"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, total_cents FROM line_items ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE line_items ALTER COLUMN total_cents SET EXPRESSION AS (qty * unit_cents + 100)"
+   },
+   {
+    "sql": "SELECT id, total_cents FROM line_items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_total_set_expression_then_update",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on SET EXPRESSION and refuse the subsequent UPDATE with 25P02; PG 17 updates the generation expression and recomputes the updated row using the new formula.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE quotes (id INT PRIMARY KEY, net INT NOT NULL, tax_pct INT NOT NULL, gross INT GENERATED ALWAYS AS (net + (net * tax_pct) / 100) STORED)"
+   },
+   {
+    "sql": "INSERT INTO quotes (id, net, tax_pct) VALUES (1, 1000, 10), (2, 2000, 5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE quotes ALTER COLUMN gross SET EXPRESSION AS (net + (net * tax_pct) / 50)"
+   },
+   {
+    "sql": "UPDATE quotes SET net = 1500 WHERE id = 1 RETURNING id, net, gross"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_set_expression_savepoint_rollback",
+  "service": "postgres",
+  "expect": "SET EXPRESSION fails 42601 on PG 15 and 16 and succeeds on PG 17; ROLLBACK TO SAVEPOINT recovers 15/16 and reverts the expression on 17 so UPDATE uses the original formula on all versions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE bills (id INT PRIMARY KEY, hrs INT NOT NULL, rate INT NOT NULL, fee INT GENERATED ALWAYS AS (hrs * rate) STORED)"
+   },
+   {
+    "sql": "INSERT INTO bills (id, hrs, rate) VALUES (1, 2, 100)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SAVEPOINT sp_gen"
+   },
+   {
+    "sql": "ALTER TABLE bills ALTER COLUMN fee SET EXPRESSION AS (hrs * rate + 50)"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_gen"
+   },
+   {
+    "sql": "UPDATE bills SET hrs = 3 WHERE id = 1 RETURNING id, fee"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "interval_infinity_column_sum_order_ts",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 22P02 inserting infinity into an interval column (then 25P02 on SELECT); PG 17 stores, compares, orders, sums, and adds infinite intervals to timestamps.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE slas (id INT PRIMARY KEY, tier TEXT NOT NULL, duration INTERVAL NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO slas VALUES (1, 'bronze', '2 hours'::interval), (2, 'silver', '1 day 3 hours'::interval)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO slas VALUES (3, 'lifetime', 'infinity'::interval)"
+   },
+   {
+    "sql": "SELECT id, tier, duration::text AS dur, duration > '100 years'::interval AS is_inf, (SUM(duration) OVER ())::text AS sum_dur, ('2024-06-01 00:00:00+00'::timestamptz + duration)::text AS expires_at FROM slas ORDER BY duration ASC, id ASC"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "interval_neg_pos_infinity_order_and_add_ts",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 22P02 on -infinity and infinity interval literals; PG 17 orders -infinity < finite < infinity and adds them to timestamptz.",
+  "steps": [
+   {
+    "sql": "SELECT id, dur::text AS dur, ('2024-06-01 12:00:00+00'::timestamptz + dur)::text AS shifted, dur > '0 seconds'::interval AS is_pos FROM (VALUES (1, 'infinity'::interval), (2, '90 minutes'::interval), (3, '-infinity'::interval)) AS v(id, dur) ORDER BY dur ASC"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "interval_mid_ago_rejected_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 accept ago in the middle of an interval literal ('1 day ago 2 hours' = -1 day +02:00:00); PG 17 rejects non-trailing ago with 22P02.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE audit_events (id INT PRIMARY KEY, occurred_at TIMESTAMPTZ NOT NULL, dur INTERVAL NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO audit_events VALUES (1, '2024-06-10 12:00:00+00', '3 hours'::interval), (2, '2024-06-11 08:00:00+00', '45 minutes'::interval)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, occurred_at + '1 day ago 2 hours'::interval AS adjusted, dur + '1 day ago 2 hours'::interval AS combined FROM audit_events ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "pg_input_is_valid_interval_three_way",
+  "service": "postgres",
+  "expect": "Three-way difference: PG 15 fails 42883 (no pg_input_is_valid), PG 16 returns (false, true, true), and PG 17 returns (true, false, true) due to infinity and trailing-ago changes.",
+  "steps": [
+   {
+    "sql": "SELECT pg_input_is_valid('infinity', 'interval') AS inf_ok, pg_input_is_valid('1 day ago 2 hours', 'interval') AS mid_ago_ok, pg_input_is_valid('1 day 2 hours ago', 'interval') AS end_ago_ok"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "date_add_dst_spring_forward_new_york",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 because date_add() was added in PG 16; PG 16 and 17 show 1 day spanning 23 UTC hours across the 2024-03-10 America/New_York spring-forward while 24 hours spans 24.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE meetings (id INT PRIMARY KEY, starts_at TIMESTAMPTZ NOT NULL, step INTERVAL NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO meetings VALUES (1, '2024-03-09 17:00:00+00', '1 day'::interval), (2, '2024-03-09 17:00:00+00', '24 hours'::interval)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, date_add(starts_at, step, %s) AS next_ny, date_add(starts_at, step, 'UTC') AS next_utc FROM meetings ORDER BY id",
+    "params": [
+     "America/New_York"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "date_subtract_dst_fall_back_new_york",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 because date_subtract() was added in PG 16; PG 16 and 17 show subtracting 1 day across the 2024-11-03 America/New_York fall-back spans 25 UTC hours.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE snapshots (id INT PRIMARY KEY, taken_at TIMESTAMPTZ NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO snapshots VALUES (1, '2024-11-03 17:00:00+00'), (2, '2024-11-04 17:00:00+00')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, date_subtract(taken_at, '1 day'::interval, 'America/New_York') AS prev_day_ny, date_subtract(taken_at, '24 hours'::interval, 'America/New_York') AS prev_24h_ny FROM snapshots ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "date_add_subtract_dst_europe_berlin",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883; PG 16 and 17 evaluate date_add across Europe/Berlin spring-forward (2024-03-31, 23h) and date_subtract across fall-back (2024-10-27, 25h).",
+  "steps": [
+   {
+    "sql": "SELECT date_add('2024-03-30 08:00:00+00'::timestamptz, '1 day'::interval, 'Europe/Berlin') AS spring_next, date_subtract('2024-10-27 08:00:00+00'::timestamptz, '1 day'::interval, 'Europe/Berlin') AS fall_prev"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generate_series_tz_dst_berlin_and_ny",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 because the 4-argument timezone overload of generate_series() was added in PG 16; PG 16 and 17 preserve local wall-clock time across DST changes in Berlin and New York.",
+  "steps": [
+   {
+    "sql": "SELECT 'berlin' AS zone, ts FROM generate_series('2024-10-26 07:00:00+00'::timestamptz, '2024-10-28 08:00:00+00'::timestamptz, '1 day'::interval, 'Europe/Berlin') AS g(ts) UNION ALL SELECT 'ny', ts FROM generate_series('2024-03-09 17:00:00+00'::timestamptz, '2024-03-11 16:00:00+00'::timestamptz, '1 day'::interval, 'America/New_York') AS g(ts) ORDER BY zone, ts"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_of_offset_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 0A000 because the OF specifier was not supported in to_timestamp(); PG 17 parses positive, negative, and hour-only offsets to UTC timestamptz.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE webhooks (id INT PRIMARY KEY, raw_ts TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO webhooks VALUES (1, '2024-06-15 10:30:00 +02:00'), (2, '2024-06-15 10:30:00 -05:30'), (3, '2024-06-15 10:30:00 +00')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, to_timestamp(raw_ts, 'YYYY-MM-DD HH24:MI:SS OF') AS parsed_at FROM webhooks ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_tzh_tzm_vs_of_boundary",
+  "service": "postgres",
+  "expect": "Boundary trap: to_timestamp with TZH:TZM succeeds on all of PG 15, 16, and 17, whereas OF on the same column fails 0A000 on PG 15 and 16 and matches TZH:TZM on PG 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE log_lines (id INT PRIMARY KEY, ts_str TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO log_lines VALUES (1, '2024-01-15 09:00:00 +05:30'), (2, '2024-01-15 09:00:00 -04:00')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, to_timestamp(ts_str, 'YYYY-MM-DD HH24:MI:SS TZH:TZM') AS parsed FROM log_lines ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, to_timestamp(ts_str, 'YYYY-MM-DD HH24:MI:SS OF') AS parsed FROM log_lines ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_tz_abbrev_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 0A000 because TZ format patterns were unsupported in to_timestamp(); PG 17 parses timezone abbreviations EST, PST, and UTC.",
+  "steps": [
+   {
+    "sql": "SELECT id, to_timestamp(raw_ts, 'YYYY-MM-DD HH24:MI:SS TZ') AS parsed_at FROM (VALUES (1, '2024-01-15 12:00:00 EST'), (2, '2024-01-15 12:00:00 PST'), (3, '2024-01-15 12:00:00 UTC')) AS v(id, raw_ts) ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_underscores_insert_and_where",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on underscore digit separators in INSERT and WHERE; PG 16 and 17 parse 1_000, 25_000, and 1_250.50 as numeric constants.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE plans (id INT PRIMARY KEY, price_cents INT NOT NULL, annual_usd NUMERIC(10, 2) NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH ins AS (INSERT INTO plans VALUES (1, 1_000, 120.00), (2, 25_000, 1_250.50), (3, 150_000, 12_500.00) RETURNING id, price_cents, annual_usd) SELECT id, price_cents, annual_usd FROM ins WHERE price_cents >= 10_000 AND annual_usd < 10_000.00 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "non_decimal_literals_and_underscore_where",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on hex, octal, binary, and underscored literals in INSERT and WHERE; PG 16 and 17 evaluate 0x1F, 0o17, 0b101, and 0x1_0.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE perm_users (id INT PRIMARY KEY, uname TEXT NOT NULL, perms INT NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH ins AS (INSERT INTO perm_users VALUES (1, 'alice', 0x1F), (2, 'bob', 0o17), (3, 'carol', 0b101) RETURNING id, uname, perms) SELECT id, uname, perms FROM ins WHERE (perms & 0x1_0) = 0x10 OR perms = 0b0101 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "select_bare_underscore_hex_alias_trap",
+  "service": "postgres",
+  "expect": "Silent value difference: PG 15 parses 1_000 as 1 AS _000 and 0x10 as 0 AS x10 returning (1, 0), whereas PG 16 and 17 parse them as numeric literals returning (1000, 16).",
+  "steps": [
+   {
+    "sql": "SELECT 1_000, 0x10"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "text_casts_hex_underscore_in_filters",
+  "service": "postgres",
+  "expect": "PG 15 fails 22P02 when casting text values like '0x10', '1_000', '0o17', and '2_500.75' to int/numeric; PG 16 and 17 accept them in WHERE filters.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE raw_cfg (id INT PRIMARY KEY, kind TEXT NOT NULL, val TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO raw_cfg VALUES (1, 'int', %s), (2, 'int', %s), (3, 'int', %s), (4, 'int', %s), (5, 'num', %s)",
+    "params": [
+     "0x10",
+     "1_000",
+     "0o17",
+     "0b101",
+     "2_500.75"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, val::int AS parsed_int FROM raw_cfg WHERE kind = 'int' AND val::int > 12 ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, val::numeric AS parsed_num FROM raw_cfg WHERE kind = 'num' AND val::numeric > 2000 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_object_arrayagg_payload_order_filter",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 because JSON_OBJECT and JSON_ARRAYAGG were added in PG 16; PG 16 and 17 build ordered jsonb API payloads with ABSENT ON NULL and FILTER (returning NULL for empty filtered groups).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE order_lines (order_id INT NOT NULL, line_no INT NOT NULL, sku TEXT NOT NULL, qty INT NOT NULL, note TEXT, cancelled BOOLEAN NOT NULL, PRIMARY KEY (order_id, line_no))"
+   },
+   {
+    "sql": "INSERT INTO order_lines VALUES (1, 2, 'pen', 3, NULL, false), (1, 1, 'mug', 1, 'gift', false), (1, 3, 'pad', 2, NULL, true), (2, 1, 'bag', 1, NULL, true)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT order_id, JSON_ARRAYAGG(JSON_OBJECT('sku': sku, 'qty': qty, 'note': note ABSENT ON NULL RETURNING jsonb) ORDER BY line_no RETURNING jsonb) FILTER (WHERE NOT cancelled) AS payload FROM order_lines GROUP BY order_id ORDER BY order_id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_arrayagg_null_on_null_vs_absent",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601; PG 16 and 17 default JSON_ARRAYAGG to ABSENT ON NULL while JSON_OBJECT defaults to NULL ON NULL, contrasting explicit NULL ON NULL and ABSENT ON NULL clauses.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tags (id INT PRIMARY KEY, grp INT NOT NULL, tag TEXT)"
+   },
+   {
+    "sql": "INSERT INTO tags VALUES (1, 1, 'fast'), (2, 1, NULL), (3, 1, 'safe')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, JSON_ARRAYAGG(tag ORDER BY id RETURNING jsonb) AS arr_default, JSON_ARRAYAGG(tag ORDER BY id NULL ON NULL RETURNING jsonb) AS arr_keep_null, JSON_OBJECT('k1': 'v1', 'k2': NULL::text RETURNING jsonb) AS obj_default, JSON_OBJECT('k1': 'v1', 'k2': NULL::text ABSENT ON NULL RETURNING jsonb) AS obj_absent FROM tags GROUP BY grp ORDER BY grp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "is_json_where_filter_object_scalar_unique",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 because IS JSON predicates were added in PG 16; PG 16 and 17 classify objects, duplicate-key objects, arrays, scalars, malformed strings, and SQL NULLs.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE raw_payloads (id INT PRIMARY KEY, payload TEXT)"
+   },
+   {
+    "sql": "INSERT INTO raw_payloads VALUES (1, %s), (2, %s), (3, %s), (4, %s), (5, %s), (6, %s)",
+    "params": [
+     "{\"a\": 1, \"b\": 2}",
+     "{\"a\": 1, \"a\": 2}",
+     "[1, 2]",
+     "42",
+     "{bad",
+     null
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, payload IS JSON AS is_any, payload IS JSON OBJECT AS is_obj, payload IS JSON OBJECT WITH UNIQUE KEYS AS is_uniq_obj, payload IS JSON ARRAY AS is_arr, payload IS JSON SCALAR AS is_scalar, payload IS NOT JSON AS is_not_json FROM raw_payloads ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM raw_payloads WHERE payload IS JSON OBJECT WITH UNIQUE KEYS ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id FROM raw_payloads WHERE payload IS NOT JSON ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_value_exists_query_api_filter_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 because JSON_VALUE, JSON_QUERY, and JSON_EXISTS were added in PG 17; PG 17 filters rows with JSON_EXISTS and extracts defaults and wrapped arrays.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE api_docs (id INT PRIMARY KEY, doc JSONB NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO api_docs VALUES (1, '{\"customer\": {\"tier\": \"gold\"}, \"items\": [{\"sku\": \"A\", \"qty\": 3}, {\"sku\": \"B\", \"qty\": 1}]}'::jsonb), (2, '{\"customer\": {}, \"items\": [{\"sku\": \"C\", \"qty\": 1}]}'::jsonb), (3, '{\"customer\": {}, \"items\": [{\"sku\": \"D\", \"qty\": 5}]}'::jsonb)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, JSON_VALUE(doc, '$.customer.tier' RETURNING TEXT DEFAULT 'standard' ON EMPTY) AS tier, JSON_QUERY(doc, '$.items[*].sku' RETURNING jsonb WITH WRAPPER) AS skus FROM api_docs WHERE JSON_EXISTS(doc, '$.items[*] ? (@.qty > 2)') ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_constant_document_report_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 because JSON_TABLE was added in PG 17; PG 17 projects the constant JSON array into typed rows with DEFAULT ON EMPTY.",
+  "steps": [
+   {
+    "sql": "SELECT jt.id, jt.name, jt.amount FROM JSON_TABLE('[{\"id\": 1, \"name\": \"alpha\", \"amount\": 10.50}, {\"id\": 2, \"name\": \"beta\"}]'::jsonb, '$[*]' COLUMNS (id INT PATH '$.id', name TEXT PATH '$.name', amount NUMERIC PATH '$.amount' DEFAULT 0 ON EMPTY)) AS jt ORDER BY jt.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct_pk_using_index_disallowed_pg16",
+  "service": "postgres",
+  "expect": "PG 15 allows ALTER TABLE ... ADD PRIMARY KEY USING INDEX on a NULLS NOT DISTINCT unique index; PG 16 and 17 reject it with 0A000.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE api_keys (id INT NOT NULL, label TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX uq_api_keys_id ON api_keys (id) NULLS NOT DISTINCT"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE api_keys ADD PRIMARY KEY USING INDEX uq_api_keys_id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "boundary_nulls_not_distinct_unique_using_index_optional_col",
+  "service": "postgres",
+  "expect": "Boundary trap: unlike PRIMARY KEY USING INDEX, ADD CONSTRAINT ... UNIQUE USING INDEX on a NULLS NOT DISTINCT index succeeds on PG 15, 16, and 17 and blocks duplicate (org_id, NULL) with 23505.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE contacts (id INT PRIMARY KEY, org_id INT NOT NULL, sso_id TEXT)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_contacts_org_sso ON contacts (org_id, sso_id) NULLS NOT DISTINCT"
+   },
+   {
+    "sql": "ALTER TABLE contacts ADD CONSTRAINT uq_contacts_org_sso UNIQUE USING INDEX idx_contacts_org_sso"
+   },
+   {
+    "sql": "INSERT INTO contacts VALUES (1, 10, NULL), (2, 20, NULL), (3, 10, 'sso-a')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO contacts VALUES (4, 10, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, org_id, sso_id FROM contacts ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]
