@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `ALTER TABLE .. ADD COLUMN .. NOT NULL DEFAULT ..` on a table with rows (SQLite refuses NOT NULL with a CHECK there:
+  the not-null rule is kept as a CHECK, and its failure is reported as PostgreSQL's not-null error); a row `IS NULL`
+  when every field is null and `IS NOT NULL` when none is.
+
 ## [0.2.1] - 2026-12-05
 
 ### Fixed

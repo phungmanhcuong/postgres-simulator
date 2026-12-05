@@ -929,7 +929,12 @@ class Database:
                         raise errors.NotSimulated("ALTER TABLE ADD COLUMN with this constraint is not simulated")
                 if "NOT NULL" in text and "DEFAULT" not in text and self.db.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
                     raise errors.NotNullViolation(f'column "{action.name}" of relation "{table}" contains null values')
-                self._sqlite(text + self._column_checks(action.name, col, action.kind))
+                checks = self._column_checks(action.name, col, action.kind)
+                if " NOT NULL" in text and checks:
+                    # SQLite cannot add NOT NULL together with a CHECK to a table with rows: NOT NULL becomes a CHECK too
+                    text = text.replace(" NOT NULL", "", 1) + \
+                        f' CONSTRAINT "notnull:{table}:{action.name}" CHECK ("{action.name}" IS NOT NULL)'
+                self._sqlite(text + checks)
                 self.meta[table].setdefault("ddl", []).append(
                     ([action.name], text.split(" ADD COLUMN ", 1)[-1] + self._column_checks(action.name, col, action.kind)))
                 self.schema[table][action.name] = col
@@ -1102,6 +1107,14 @@ class Database:
             done = rewrite_json(node)
             if done is not None:
                 return done
+            if isinstance(node, exp.Is) and isinstance(node.this, exp.Tuple) and isinstance(node.expression, exp.Null):
+                # a row IS NULL when every field is; IS NOT NULL when none is (so both can be false)
+                parts = [exp.Is(this=x.copy(), expression=exp.Null(), negate=bool(node.args.get("negate")))
+                         for x in node.this.expressions]
+                both = parts[0]
+                for x in parts[1:]:
+                    both = exp.And(this=both, expression=x)
+                return exp.Paren(this=both)
             if isinstance(node, exp.Div):
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
                 kind = "int" if ka == INT and kb == INT else "float" if FLOAT in (ka, kb) else "num"
@@ -1410,6 +1423,10 @@ class Database:
         m = re.match(r"CHECK constraint failed: (.+)", msg)
         if m:
             label = m.group(1)
+            if label.startswith("notnull:"):              # NOT NULL added by ALTER TABLE, kept as a CHECK
+                _, table_, column_ = label.split(":", 2)
+                return errors.NotNullViolation(f'null value in column "{column_}" of relation "{table_}" violates '
+                                               "not-null constraint")
             if label.startswith("varchar:"):
                 return errors.StringDataRightTruncation(f"value too long for type character varying({label.split(':')[1]})")
             if label.startswith("range:"):
