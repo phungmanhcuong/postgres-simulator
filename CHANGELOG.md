@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [0.3.0] - 2026-12-06
 
+Found by CI after the held-out run (the held-out numbers are those of the frozen engine, 82856cf): time zones need
+`tzdata` where the system has no time zone database (now a dependency), and an interval plus an interval literal
+(`dur + '1 day'::interval`) is interval arithmetic, not timestamp arithmetic.
+
 ### Added
 - PostgreSQL 15, 16 and 17: `connect(version="15" | "16" | "17")` (17 by default). Every difference was recorded on
   real 15.20, 16.16 and 17.12 servers, and each version is tested against its own recordings

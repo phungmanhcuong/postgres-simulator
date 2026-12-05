@@ -1746,6 +1746,12 @@ class Database:
                         node.set(key, call("pg_to_timestamp", side))
             if isinstance(node, (exp.Add, exp.Sub)):
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
+                if ka == INTERVAL and (kb == INTERVAL or isinstance(node.expression, exp.Interval)):
+                    other = node.expression
+                    if isinstance(other, exp.Interval):          # interval arithmetic in seconds
+                        spec = other.this.name + (" " + other.args["unit"].name if other.args.get("unit") else "")
+                        other = exp.Literal.number(modern.interval_seconds(spec))
+                    return (exp.Add if isinstance(node, exp.Add) else exp.Sub)(this=node.this, expression=other)
                 if ka in (TS, TSTZ) and kb in (TS, TSTZ, DATE) and isinstance(node, exp.Sub):
                     return call("pg_ts_diff", node.this, node.expression)
                 if ka == TIME and kb == TIME and isinstance(node, exp.Sub):          # TIME - TIME is an interval
@@ -1760,12 +1766,6 @@ class Database:
                     spec = node.expression.this.name + (" " + unit.name if unit else "")
                     return call("pg_add_interval" if isinstance(node, exp.Add) else "pg_sub_interval", node.this,
                                 exp.Literal.string(spec))
-                if ka == INTERVAL and (kb == INTERVAL or isinstance(node.expression, exp.Interval)):
-                    other = node.expression
-                    if isinstance(other, exp.Interval):          # interval arithmetic in seconds
-                        spec = other.this.name + (" " + other.args["unit"].name if other.args.get("unit") else "")
-                        other = exp.Literal.number(modern.interval_seconds(spec))
-                    return (exp.Add if isinstance(node, exp.Add) else exp.Sub)(this=node.this, expression=other)
                 if ka in (DATE, TS, TSTZ) and kb == INTERVAL and not isinstance(node.expression, exp.Interval):
                     return call("pg_add_seconds", node.this, node.expression, exp.Literal.number(1 if isinstance(node, exp.Add) else -1))
                 if ka == DATE and kb == INT:
