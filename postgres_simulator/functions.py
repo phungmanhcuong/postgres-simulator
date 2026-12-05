@@ -551,6 +551,29 @@ def install(db, fail):
     fn("pg_substring", 3, substring)
     fn("pg_concat_ws", -1, concat_ws)
     fn("pg_ts_diff", 2, ts_diff)
+
+    def _seconds(v):
+        h, m, rest = str(v).split(":")
+        return int(h) * 3600 + int(m) * 60 + float(rest)
+
+    def time_diff(a, b):
+        return None if a is None or b is None else _seconds(a) - _seconds(b)
+
+    def time_add(v, text, sign=1):
+        """TIME plus or minus an INTERVAL: the clock wraps around midnight."""
+        if v is None or text is None:
+            return None
+        _, delta = interval(text)
+        total = (_seconds(v) + sign * delta.total_seconds()) % 86400
+        h, rem = divmod(total, 3600)
+        m, sec = divmod(rem, 60)
+        whole = int(sec)
+        frac = sec - whole
+        return f"{int(h):02d}:{int(m):02d}:{whole:02d}" + (f"{frac:.6f}"[1:].rstrip("0") if frac else "")
+
+    fn("pg_time_diff", 2, time_diff)
+    fn("pg_time_add", 2, time_add)
+    fn("pg_time_sub", 2, lambda v, t: time_add(v, t, -1))
     fn("pg_to_int", 1, to_int)
     fn("pg_to_bigint", 1, lambda v: to_int(v, 63))
     fn("pg_to_smallint", 1, lambda v: to_int(v, 15))

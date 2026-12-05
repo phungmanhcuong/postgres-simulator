@@ -149,12 +149,14 @@ class Typer:
         if isinstance(e, (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.IntDiv)):
             (ka, sa), (kb, sb) = self.of(e.this), self.of(e.expression)
             if isinstance(e.expression, exp.Interval) or kb == INTERVAL:
-                return (TS if ka in (DATE, TS, None) else ka), None
+                return (TS if ka in (DATE, TS, None) else ka), None     # TIME stays TIME
             if ka == DATE and kb == DATE and isinstance(e, exp.Sub):
                 return INT, None
             if ka == DATE and kb == INT:
                 return DATE, None
             if ka in (TS, TSTZ) and kb in (TS, TSTZ, DATE):
+                return INTERVAL, None
+            if ka == TIME and kb == TIME and isinstance(e, exp.Sub):
                 return INTERVAL, None
             if FLOAT in (ka, kb):
                 return FLOAT, None
@@ -1188,6 +1190,13 @@ class Database:
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
                 if ka in (TS, TSTZ) and kb in (TS, TSTZ, DATE) and isinstance(node, exp.Sub):
                     return call("pg_ts_diff", node.this, node.expression)
+                if ka == TIME and kb == TIME and isinstance(node, exp.Sub):          # TIME - TIME is an interval
+                    return call("pg_time_diff", node.this, node.expression)
+                if ka == TIME and isinstance(node.expression, exp.Interval):          # the clock wraps at midnight
+                    unit = node.expression.args.get("unit")
+                    spec = node.expression.this.name + (" " + unit.name if unit else "")
+                    return call("pg_time_add" if isinstance(node, exp.Add) else "pg_time_sub", node.this,
+                                exp.Literal.string(spec))
                 if isinstance(node.expression, exp.Interval):
                     unit = node.expression.args.get("unit")
                     spec = node.expression.this.name + (" " + unit.name if unit else "")
