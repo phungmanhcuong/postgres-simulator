@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 - `ALTER TABLE .. ADD COLUMN .. NOT NULL DEFAULT ..` on a table with rows (SQLite refuses NOT NULL with a CHECK there:
   the not-null rule is kept as a CHECK, and its failure is reported as PostgreSQL's not-null error); a row `IS NULL`
-  when every field is null and `IS NOT NULL` when none is. Negation and `abs` of a smallint or integer value that does not fit its type are out of range. `JOIN LATERAL` (left, cross or inner) over a subquery that matches the outer row by one equality and keeps the top rows (ORDER BY .. LIMIT n); other LATERAL forms stay not simulated. `UNIQUE NULLS NOT DISTINCT`, on a column or a set of columns: two NULLs count as equal. A GROUP BY name means the input column before an output alias of the same name.
+  when every field is null and `IS NOT NULL` when none is. Negation and `abs` of a smallint or integer value that does not fit its type are out of range. `JOIN LATERAL` (left, cross or inner) over a subquery that matches the outer row by one equality and keeps the top rows (ORDER BY .. LIMIT n); other LATERAL forms stay not simulated. `UNIQUE NULLS NOT DISTINCT`, on a column or a set of columns: two NULLs count as equal. A GROUP BY name means the input column before an output alias of the same name. In ROLLUP, CUBE and GROUPING SETS subtotals, an aggregate's FILTER still sees the rolled-up columns.
 
 ## [0.2.1] - 2026-12-05
 

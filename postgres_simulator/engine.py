@@ -1869,7 +1869,7 @@ class Database:
                     call_.replace(exp.Literal.number(bits))
                 for part in list(b.selects) + ([b.args["having"]] if b.args.get("having") is not None else []):
                     for c in list(part.find_all(exp.Column)):
-                        if c.sql() in gone and c.find_ancestor(exp.AggFunc) is None:
+                        if c.sql() in gone and c.find_ancestor(exp.AggFunc, exp.Filter) is None:  # FILTER sees the rows
                             c.replace(exp.alias_(exp.Null(), c.name) if isinstance(c.parent, exp.Select) else exp.Null())
                 branches.append(self._to_sqlite(b, sources))
             return "SELECT * FROM (" + " UNION ALL ".join(branches) + ")" + self._tail(target, sources)
