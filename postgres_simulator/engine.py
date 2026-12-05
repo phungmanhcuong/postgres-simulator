@@ -2078,8 +2078,11 @@ class Database:
         grouped_pk = any(self.meta.get(t, {}).get("pk") and set(self.meta[t]["pk"]) <= keys for t in sources.values()
                          if isinstance(t, str))
         aliases = {s.alias for s in select.selects if isinstance(s, exp.Alias)}
+        inputs = {c for t_ in sources.values() if isinstance(t_, str) for c in self.schema.get(t_, {})}
         for i, s in enumerate(select.selects, 1):
-            if i in positions or s.unalias().sql() in texts or (isinstance(s, exp.Alias) and s.alias in keys):
+            # a GROUP BY name is an input column first, an output alias only when no input column has it
+            if i in positions or s.unalias().sql() in texts or (isinstance(s, exp.Alias) and s.alias in keys
+                                                                 and s.alias not in inputs):
                 continue
             for col in s.find_all(exp.Column):
                 if col.find_ancestor(exp.AggFunc, exp.Subquery, exp.Filter) is not None or col.name in keys or grouped_pk:
