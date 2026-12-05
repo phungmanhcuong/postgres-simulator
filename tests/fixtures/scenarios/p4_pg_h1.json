@@ -1,0 +1,953 @@
+[
+ {
+  "name": "unaliased_subquery_and_any_value",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on unaliased FROM subquery and 42883 on any_value, then 25P02 on follow-up; PG 16 and 17 succeed on all steps.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sales (id int PRIMARY KEY, dept text, amount int)"
+   },
+   {
+    "sql": "INSERT INTO sales VALUES (1, 'eng', 100), (2, 'eng', 100), (3, 'ops', NULL), (4, 'ops', NULL), (5, 'hr', 50)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT dept, any_value(amount) AS sample_amt, count(*) AS cnt FROM (SELECT dept, amount FROM sales WHERE id <= 5) GROUP BY dept ORDER BY dept"
+   },
+   {
+    "sql": "SELECT any_value(amount) AS empty_pick FROM (SELECT amount FROM sales WHERE id > 999)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unaliased_subquery_in_merge_and_returning",
+  "service": "postgres",
+  "expect": "Step 1 MERGE with inner unaliased subquery fails 42601 on PG 15 but succeeds on PG 16 and 17; Step 2 MERGE RETURNING merge_action() fails 42601 on PG 15 and 16 but succeeds on PG 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE accounts (id int PRIMARY KEY, bal int NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO accounts VALUES (1, 100), (2, 200)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO accounts a USING (SELECT id, delta FROM (VALUES (1, 50), (3, 300))) AS s(id, delta) ON a.id = s.id WHEN MATCHED THEN UPDATE SET bal = a.bal + s.delta WHEN NOT MATCHED THEN INSERT (id, bal) VALUES (s.id, s.delta)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "WITH m AS (MERGE INTO accounts a USING (VALUES (1, 10), (4, 400)) AS s(id, delta) ON a.id = s.id WHEN MATCHED THEN UPDATE SET bal = a.bal + s.delta WHEN NOT MATCHED THEN INSERT (id, bal) VALUES (s.id, s.delta) RETURNING merge_action() AS act, a.id, a.bal) SELECT act, id, bal FROM m ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_object_array_null_defaults",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on SQL/JSON constructors; PG 16 and 17 succeed and distinguish JSON_OBJECT default NULL ON NULL from JSON_ARRAY default ABSENT ON NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE kv (id int PRIMARY KEY, k text, v int)"
+   },
+   {
+    "sql": "INSERT INTO kv VALUES (1, 'a', 10), (2, 'b', NULL), (3, 'c', 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT('a' VALUE 1, 'b' VALUE NULL RETURNING jsonb) AS obj_def, JSON_OBJECT('a' VALUE 1, 'b' VALUE NULL ABSENT ON NULL RETURNING jsonb) AS obj_abs, JSON_ARRAY(1, NULL, 3 RETURNING jsonb) AS arr_def, JSON_ARRAY(1, NULL, 3 NULL ON NULL RETURNING jsonb) AS arr_null"
+   },
+   {
+    "sql": "SELECT JSON_ARRAY(SELECT k FROM kv WHERE v IS NOT NULL ORDER BY id RETURNING jsonb) AS arr_sub"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_object_unique_and_null_key_errors",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on all JSON_OBJECT forms; PG 16 and 17 accept WITHOUT UNIQUE KEYS, fail 22030 on WITH UNIQUE KEYS duplicate, and fail 22004 on NULL key.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_OBJECT('x' VALUE 1, 'x' VALUE 2 WITHOUT UNIQUE KEYS RETURNING jsonb) AS dup_ok"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT('x' VALUE 1, 'x' VALUE 2 WITH UNIQUE KEYS RETURNING jsonb) AS dup_err"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT(NULL VALUE 1 RETURNING jsonb) AS null_key_err"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_aggregates_empty_and_duplicate_keys",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on JSON_OBJECTAGG and JSON_ARRAYAGG; PG 16 and 17 return NULL for empty/all-NULL ABSENT groups and fail 22030 on duplicate keys WITH UNIQUE KEYS.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, grp text NOT NULL, k text NOT NULL, v int)"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'g1', 'a', 1), (2, 'g1', 'b', NULL), (3, 'g2', 'x', NULL), (4, 'g2', 'y', NULL), (5, 'g3', 'dup', 1), (6, 'g3', 'dup', 2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, JSON_OBJECTAGG(k VALUE v ABSENT ON NULL RETURNING jsonb) AS obj_abs, JSON_OBJECTAGG(k VALUE v NULL ON NULL RETURNING jsonb) AS obj_null, JSON_ARRAYAGG(v ORDER BY id ABSENT ON NULL RETURNING jsonb) AS arr_abs, JSON_ARRAYAGG(v ORDER BY id NULL ON NULL RETURNING jsonb) AS arr_null FROM items WHERE grp IN ('g1', 'g2') GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT JSON_OBJECTAGG(k VALUE v RETURNING jsonb) AS empty_obj, JSON_ARRAYAGG(v ORDER BY id RETURNING jsonb) AS empty_arr FROM items WHERE id > 100"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECTAGG(k VALUE v WITH UNIQUE KEYS RETURNING jsonb) FROM items WHERE grp = 'g3'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "is_json_predicates_and_nested_uniqueness",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on IS JSON predicates; PG 16 and 17 evaluate VALUE/SCALAR/ARRAY/OBJECT, nested WITH UNIQUE KEYS, empty string, and NULL three-valued logic.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE docs (id int PRIMARY KEY, payload text)"
+   },
+   {
+    "sql": "INSERT INTO docs VALUES (1, '{\"a\":1,\"b\":2}'), (2, '{\"a\":1,\"a\":2}'), (3, '[{\"k\":1,\"k\":2}]'), (4, '42'), (5, '\"hi\"'), (6, 'not json'), (7, ''), (8, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, payload IS JSON AS is_j, payload IS NOT JSON AS not_j, payload IS JSON SCALAR AS is_sc, payload IS JSON ARRAY AS is_arr, payload IS JSON OBJECT AS is_obj, payload IS JSON WITH UNIQUE KEYS AS uniq_any, payload IS JSON ARRAY WITH UNIQUE KEYS AS arr_uniq FROM docs ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_value_clauses_and_null_context",
+  "service": "postgres",
+  "expect": "Step 1 IS JSON fails 42601 on PG 15 and succeeds on 16/17; Step 2 JSON_VALUE fails 42601 on 15/16 and succeeds on 17; Steps 3-4 raise 22035/2203A on PG 17 vs 42601 on 15/16.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE cfg (id int PRIMARY KEY, raw text)"
+   },
+   {
+    "sql": "INSERT INTO cfg VALUES (1, '{\"n\":15,\"s\":\"ok\"}'), (2, '{\"n\":\"bad\",\"arr\":[1,2]}'), (3, 'broken'), (4, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, raw IS JSON OBJECT AS valid_obj FROM cfg ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, JSON_VALUE(raw::jsonb, '$.n' RETURNING int DEFAULT -1 ON EMPTY DEFAULT -9 ON ERROR) AS n_val, JSON_VALUE(raw::jsonb, '$ ? (@.n > $lim).s' PASSING 10 AS lim DEFAULT 'miss' ON EMPTY) AS s_val FROM cfg WHERE id IN (1, 2, 4) ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\":1}'::jsonb, '$.missing' ERROR ON EMPTY)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\":[1,2]}'::jsonb, '$.a' ERROR ON ERROR)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_query_wrappers_quotes_and_errors",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_QUERY; PG 17 handles conditional/unconditional wrappers, OMIT QUOTES, EMPTY ARRAY/OBJECT ON EMPTY, and raises 22034 on multi-item WITHOUT WRAPPER ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_QUERY('{\"a\":1}'::jsonb, '$.a' WITH CONDITIONAL WRAPPER) AS cw_one, JSON_QUERY('{\"a\":[1,2]}'::jsonb, '$.a[*]' WITH CONDITIONAL WRAPPER) AS cw_many, JSON_QUERY('{\"a\":1}'::jsonb, '$.a' WITH UNCONDITIONAL WRAPPER) AS uw_one, JSON_QUERY('{\"s\":\"hi\"}'::jsonb, '$.s' RETURNING text OMIT QUOTES) AS unquoted, JSON_QUERY('{\"s\":\"hi\"}'::jsonb, '$.s' RETURNING text KEEP QUOTES) AS quoted"
+   },
+   {
+    "sql": "SELECT JSON_QUERY('{\"a\":1}'::jsonb, '$.x' EMPTY ARRAY ON EMPTY) AS ea, JSON_QUERY('{\"a\":1}'::jsonb, '$.x' EMPTY OBJECT ON EMPTY) AS eo, JSON_QUERY(NULL::jsonb, '$.a' EMPTY ARRAY ON EMPTY) AS null_in"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_QUERY('{\"a\":[1,2]}'::jsonb, '$.a[*]' WITHOUT WRAPPER ERROR ON ERROR)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_exists_strict_paths_and_on_error",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_EXISTS; PG 17 evaluates PASSING filters, strict-mode FALSE/TRUE/UNKNOWN ON ERROR, NULL context returning NULL, and raises 2203A on ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_EXISTS('{\"nums\":[2,5,8]}'::jsonb, '$.nums[*] ? (@ >= $t)' PASSING 5 AS t) AS hit, JSON_EXISTS('{\"a\":1}'::jsonb, 'strict $.b' FALSE ON ERROR) AS err_f, JSON_EXISTS('{\"a\":1}'::jsonb, 'strict $.b' TRUE ON ERROR) AS err_t, JSON_EXISTS('{\"a\":1}'::jsonb, 'strict $.b' UNKNOWN ON ERROR) AS err_u, JSON_EXISTS(NULL::jsonb, '$.a' TRUE ON ERROR) AS null_doc"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_EXISTS('{\"a\":1}'::jsonb, 'strict $.b' ERROR ON ERROR)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_ordinality_and_exists",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_TABLE; PG 17 expands constant document with FOR ORDINALITY, PASSING, EXISTS PATH, FORMAT JSON wrapper, and outer-join NULLs for empty NESTED PATH.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE labels (sku text PRIMARY KEY, title text NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO labels VALUES ('A1', 'Bolt'), ('B2', 'Nut')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT jt.ord, jt.buyer, jt.tags, jt.sku, l.title, jt.qty, jt.bulk FROM JSON_TABLE('{\"orders\":[{\"buyer\":\"ann\",\"tags\":[\"rush\"],\"lines\":[{\"sku\":\"A1\",\"qty\":5},{\"sku\":\"B2\"}]},{\"buyer\":\"bob\",\"tags\":[],\"lines\":[]}]}'::jsonb, '$.orders[*]' PASSING 4 AS min_q COLUMNS (ord FOR ORDINALITY, buyer text PATH '$.buyer', tags jsonb FORMAT JSON PATH '$.tags[*]' WITH WRAPPER EMPTY ARRAY ON EMPTY, NESTED PATH '$.lines[*]' COLUMNS (sku text PATH '$.sku', qty int PATH '$.qty' DEFAULT 1 ON EMPTY, bulk boolean EXISTS PATH '$ ? (@.qty >= $min_q)'))) AS jt LEFT JOIN labels l ON l.sku = jt.sku ORDER BY jt.ord, jt.sku NULLS LAST"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_column_and_table_error_modes",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_TABLE; PG 17 applies column DEFAULT ON ERROR, table-level EMPTY ON ERROR yielding 0 rows, and raises 22P02 on column ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT rn, val FROM JSON_TABLE('[{\"v\":\"10\"},{\"v\":\"oops\"},{}]'::jsonb, '$[*]' COLUMNS (rn FOR ORDINALITY, val int PATH '$.v' DEFAULT -1 ON EMPTY DEFAULT -9 ON ERROR)) AS jt ORDER BY rn"
+   },
+   {
+    "sql": "SELECT x FROM JSON_TABLE('{\"a\":1}'::jsonb, 'strict $.missing[*]' COLUMNS (x int PATH '$') EMPTY ON ERROR) AS jt ORDER BY x"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT val FROM JSON_TABLE('[{\"v\":\"oops\"}]'::jsonb, '$[*]' COLUMNS (val int PATH '$.v' ERROR ON ERROR)) AS jt"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_type_conversion_methods",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on PG 17 jsonpath conversion methods (.integer, .bigint, .decimal, .boolean, .string, .date); PG 17 evaluates all conversions and filter predicates.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE payloads (id int PRIMARY KEY, doc jsonb NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO payloads VALUES (1, '{\"p\":\"12.345\",\"n\":\"42\",\"big\":\"9000000000\",\"ok\":\"true\",\"dt\":\"2024-06-15\"}'), (2, '{\"p\":\"3.104\",\"n\":\"7\",\"big\":\"10\",\"ok\":\"false\",\"dt\":\"2024-01-02\"}')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, jsonb_path_query_first(doc, '$.p.decimal(6, 2)') AS dec_v, jsonb_path_query_first(doc, '$.n.integer()') AS int_v, jsonb_path_query_first(doc, '$.big.bigint()') AS big_v, jsonb_path_query_first(doc, '$.ok.boolean()') AS bool_v, jsonb_path_query_first(doc, '$.dt.date().string()') AS dt_s, jsonb_path_exists(doc, '$ ? (@.n.integer() >= $m && @.ok.boolean() == true)', '{\"m\":20}'::jsonb) AS matched FROM payloads ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_methods_with_sql_json_three_way",
+  "service": "postgres",
+  "expect": "Step 1 JSON_OBJECT fails 42601 on PG 15 and succeeds on 16/17; Step 2 JSON_VALUE with .decimal() fails 42601 on PG 15 and 16 and succeeds on PG 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE raw_prices (id int PRIMARY KEY, obj jsonb NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO raw_prices VALUES (1, JSON_OBJECT('price' VALUE '19.995' RETURNING jsonb)), (2, JSON_OBJECT('price' VALUE 'bad' RETURNING jsonb))"
+   },
+   {
+    "sql": "SELECT id, obj FROM raw_prices ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, JSON_VALUE(obj, '$.price.decimal(6, 2)' RETURNING numeric DEFAULT 0.00 ON ERROR) AS rounded FROM raw_prices ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_merge_action_in_cte",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on MERGE in CTE with RETURNING merge_action(); PG 17 returns INSERT/UPDATE/DELETE actions while omitting DO NOTHING rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE stock (id int PRIMARY KEY, qty int NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO stock VALUES (1, 10), (2, 20), (3, 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH m AS (MERGE INTO stock t USING (VALUES (1, 5), (2, 0), (3, 20), (4, 15)) AS s(id, q) ON t.id = s.id WHEN MATCHED AND s.q = 0 THEN DELETE WHEN MATCHED AND s.q = 20 THEN DO NOTHING WHEN MATCHED THEN UPDATE SET qty = t.qty + s.q WHEN NOT MATCHED THEN INSERT (id, qty) VALUES (s.id, s.q) RETURNING merge_action() AS act, t.id, t.qty) SELECT act, id, qty FROM m ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, qty FROM stock ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_not_matched_by_source_and_target",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on WHEN NOT MATCHED BY SOURCE and BY TARGET; PG 17 updates/deletes unmatched target rows and inserts unmatched source rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE roster (id int PRIMARY KEY, status text NOT NULL, protected boolean NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO roster VALUES (1, 'active', false), (2, 'active', true), (3, 'active', false)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH m AS (MERGE INTO roster r USING (VALUES (1, 'renewed'), (4, 'new')) AS s(id, st) ON r.id = s.id WHEN MATCHED THEN UPDATE SET status = s.st WHEN NOT MATCHED BY TARGET THEN INSERT (id, status, protected) VALUES (s.id, s.st, false) WHEN NOT MATCHED BY SOURCE AND r.protected THEN UPDATE SET status = 'archived' WHEN NOT MATCHED BY SOURCE THEN DELETE RETURNING merge_action() AS act, r.id, r.status) SELECT act, id, status FROM m ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, status, protected FROM roster ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_on_updatable_view_and_txn_abort",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 0A000 on MERGE targeting a view and return 25P02 on the follow-up SELECT; PG 17 merges through the updatable view cleanly.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE products (id int PRIMARY KEY, name text NOT NULL, active boolean NOT NULL)"
+   },
+   {
+    "sql": "CREATE VIEW active_products AS SELECT id, name, active FROM products WHERE active"
+   },
+   {
+    "sql": "INSERT INTO products VALUES (1, 'old', true), (2, 'hidden', false)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO active_products v USING (VALUES (1, 'updated'), (3, 'fresh')) AS s(id, name) ON v.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name WHEN NOT MATCHED THEN INSERT (id, name, active) VALUES (s.id, s.name, true)"
+   },
+   {
+    "sql": "SELECT id, name, active FROM products ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_three_way_json_object_and_by_source",
+  "service": "postgres",
+  "expect": "Step 1 MERGE with JSON_OBJECT fails 42601 on PG 15 and succeeds on 16/17; Step 2 WHEN NOT MATCHED BY SOURCE fails 42601 on PG 15/16 and succeeds on PG 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE docs_m (id int PRIMARY KEY, meta jsonb NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO docs_m VALUES (1, '{\"v\":1}'), (2, '{\"v\":2}')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO docs_m d USING (VALUES (1, 10), (3, 30)) AS s(id, v) ON d.id = s.id WHEN MATCHED THEN UPDATE SET meta = JSON_OBJECT('v' VALUE s.v RETURNING jsonb) WHEN NOT MATCHED THEN INSERT (id, meta) VALUES (s.id, JSON_OBJECT('v' VALUE s.v RETURNING jsonb))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "MERGE INTO docs_m d USING (VALUES (1)) AS s(id) ON d.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE"
+   },
+   {
+    "sql": "SELECT id, meta FROM docs_m ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_set_expression_and_check_violation",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on ALTER COLUMN SET EXPRESSION; PG 17 recomputes stored values including NULLs, enforces CHECK (23514) on bad new expression, and recovers via savepoint.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE invoices (id int PRIMARY KEY, price int, qty int NOT NULL, total int GENERATED ALWAYS AS (price * qty) STORED CHECK (total IS NULL OR total >= 0))"
+   },
+   {
+    "sql": "INSERT INTO invoices (id, price, qty) VALUES (1, 10, 2), (2, NULL, 3)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE invoices ALTER COLUMN total SET EXPRESSION AS (COALESCE(price, 0) * qty + 5)"
+   },
+   {
+    "sql": "SELECT id, total FROM invoices ORDER BY id"
+   },
+   {
+    "sql": "SAVEPOINT before_bad_expr"
+   },
+   {
+    "sql": "ALTER TABLE invoices ALTER COLUMN total SET EXPRESSION AS (COALESCE(price, 0) - 100)"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT before_bad_expr"
+   },
+   {
+    "sql": "SELECT id, total FROM invoices ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_set_expression_non_generated_and_merge",
+  "service": "postgres",
+  "expect": "Step 1 SET EXPRESSION on plain column fails 42601 on PG 15/16 vs 42809 on PG 17; Step 2 SET EXPRESSION + MERGE RETURNING fails 42601/25P02 on 15/16 and succeeds on 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE calc (id int PRIMARY KEY, a int, b int GENERATED ALWAYS AS (a * 2) STORED)"
+   },
+   {
+    "sql": "INSERT INTO calc (id, a) VALUES (1, 5), (2, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE calc ALTER COLUMN a SET EXPRESSION AS (10)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE calc ALTER COLUMN b SET EXPRESSION AS (COALESCE(a, 0) * 3 + 1)"
+   },
+   {
+    "sql": "WITH m AS (MERGE INTO calc t USING (VALUES (1, 10), (3, 4)) AS s(id, a) ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = s.a WHEN NOT MATCHED THEN INSERT (id, a) VALUES (s.id, s.a) RETURNING merge_action() AS act, t.id, t.b) SELECT act, id, b FROM m ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, a, b FROM calc ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_same_txn_create_add_value_and_order",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 55P04 when using an ADD VALUE enum label even though CREATE TYPE was in the same transaction, then 25P02 on SELECT; PG 17 succeeds and sorts by BEFORE/AFTER order.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE ticket_state AS ENUM ('new', 'closed')"
+   },
+   {
+    "sql": "CREATE TABLE tickets (id int PRIMARY KEY, st ticket_state NOT NULL)"
+   },
+   {
+    "sql": "ALTER TYPE ticket_state ADD VALUE 'triaged' AFTER 'new'"
+   },
+   {
+    "sql": "ALTER TYPE ticket_state ADD VALUE 'reopened' BEFORE 'closed'"
+   },
+   {
+    "sql": "INSERT INTO tickets VALUES (1, 'closed'), (2, 'triaged'), (3, 'new'), (4, 'reopened')"
+   },
+   {
+    "sql": "SELECT id, st::text AS st FROM tickets ORDER BY st, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_committed_vs_uncommitted_add_value",
+  "service": "postgres",
+  "expect": "Using ADD VALUE on an already-committed enum fails 55P04 on all versions (15, 16, 17); using ADD VALUE on an uncommitted enum fails 55P04 on PG 15/16 but succeeds on PG 17.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE tier AS ENUM ('free', 'pro')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TYPE tier ADD VALUE 'vip' AFTER 'pro'"
+   },
+   {
+    "sql": "SELECT 'vip'::tier::text"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TYPE stage AS ENUM ('dev', 'prod')"
+   },
+   {
+    "sql": "ALTER TYPE stage ADD VALUE 'beta' BEFORE 'prod'"
+   },
+   {
+    "sql": "SELECT 'beta'::stage < 'prod'::stage AS ordered_ok"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct_add_pk_vs_unique_index",
+  "service": "postgres",
+  "expect": "PG 15 allows ALTER TABLE ADD PRIMARY KEY USING INDEX on a NULLS NOT DISTINCT index while PG 16 and 17 fail 0A000; ADD CONSTRAINT UNIQUE USING INDEX succeeds on all three and rejects duplicate NULLs (23505).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_pk (id int NOT NULL, v text)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_pk_nnd ON t_pk (id) NULLS NOT DISTINCT"
+   },
+   {
+    "sql": "CREATE TABLE t_uq (id int, v text)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_uq_nnd ON t_uq (id) NULLS NOT DISTINCT"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t_pk ADD PRIMARY KEY USING INDEX idx_pk_nnd"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE t_uq ADD CONSTRAINT uq_id UNIQUE USING INDEX idx_uq_nnd"
+   },
+   {
+    "sql": "INSERT INTO t_uq VALUES (NULL, 'first')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_uq VALUES (NULL, 'second')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM t_uq ORDER BY v"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct_pk_savepoint_recovery",
+  "service": "postgres",
+  "expect": "On PG 15 ADD PRIMARY KEY USING INDEX succeeds so the subsequent INSERT succeeds; on PG 16 and 17 it fails 0A000, the next INSERT hits 25P02, and ROLLBACK TO SAVEPOINT restores execution.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nnd_sp (id int NOT NULL, tag text NOT NULL)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX nnd_sp_idx ON nnd_sp (id) NULLS NOT DISTINCT"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO nnd_sp VALUES (1, 'base')"
+   },
+   {
+    "sql": "SAVEPOINT sp_pk"
+   },
+   {
+    "sql": "ALTER TABLE nnd_sp ADD PRIMARY KEY USING INDEX nnd_sp_idx"
+   },
+   {
+    "sql": "INSERT INTO nnd_sp VALUES (2, 'after_pk')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_pk"
+   },
+   {
+    "sql": "INSERT INTO nnd_sp VALUES (3, 'recovered')"
+   },
+   {
+    "sql": "SELECT id, tag FROM nnd_sp ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_non_decimal_and_underscores",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on hex/octal/binary literals and numeric underscores; PG 16 and 17 parse all forms and perform exact arithmetic.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nums (id int PRIMARY KEY, v bigint NOT NULL, d numeric NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO nums VALUES (1, 0x1F + 0o17 + 0b101, 1_000.2_5), (2, 0XFF_00 - 1_000, 3.14_15e2)"
+   },
+   {
+    "sql": "SELECT id, v, d FROM nums ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_text_casts_and_pg_input_is_valid",
+  "service": "postgres",
+  "expect": "PG 15 fails 22P02 on non-decimal/underscore text casts and 42883 on pg_input_is_valid; PG 16 and 17 parse all valid forms (including >64-bit hex numeric) and reject double/trailing underscores.",
+  "steps": [
+   {
+    "sql": "SELECT '0x10'::int AS h, '-0x1F'::smallint AS neg_h, '0o77'::bigint AS o, '0b10110'::int AS b, '1_000_000'::bigint AS u, '1_234.5_6'::numeric AS nu, '0x1_0000_0000_0000_0000'::numeric AS big_hex"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT pg_input_is_valid('0x1_F', 'integer') AS v_hex, pg_input_is_valid('1_000.5', 'numeric') AS v_num, pg_input_is_valid('1__0', 'integer') AS bad_dbl, pg_input_is_valid('100_', 'integer') AS bad_end, (pg_input_error_info('1__0', 'integer')).sql_error_code AS err_code"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_with_to_bin_and_to_oct",
+  "service": "postgres",
+  "expect": "Step 1 numeric literals fail 42601 on PG 15 and succeed on 16/17; Step 2 to_bin/to_oct (including negative two's complement int4 vs int8 and NULL) fail 42883 on PG 15/16 and succeed on PG 17.",
+  "steps": [
+   {
+    "sql": "SELECT 0x2A AS a, 0b101010 AS b, 0o52 AS c, 1_000 AS d"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT to_bin(42) AS b42, to_bin(0) AS b0, to_bin(-1) AS b_m1_32, to_bin(-1::bigint) AS b_m1_64, to_bin(NULL::int) AS b_null, to_oct(255) AS o255, to_oct(-1) AS o_m1_32, to_oct(-1::bigint) AS o_m1_64, to_oct(NULL::bigint) AS o_null"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "pg_input_is_valid_interval_three_way",
+  "service": "postgres",
+  "expect": "Single query produces three distinct outcomes: PG 15 fails 42883; PG 16 reports infinity invalid (22007) and mid-string ago valid (NULL); PG 17 reports infinity valid (NULL) and mid-string ago invalid (22007).",
+  "steps": [
+   {
+    "sql": "SELECT pg_input_is_valid('infinity', 'interval') AS inf_ok, pg_input_is_valid('-infinity', 'interval') AS ninf_ok, pg_input_is_valid('1 day ago 2 hours', 'interval') AS mid_ago_ok, pg_input_is_valid('1 day 2 hours ago', 'interval') AS end_ago_ok, pg_input_is_valid('+infinity', 'date') AS pinf_date_ok, (pg_input_error_info('infinity', 'interval')).sql_error_code AS inf_err, (pg_input_error_info('1 day ago 2 hours', 'interval')).sql_error_code AS mid_ago_err"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "erf_erfc_boundaries_and_any_value",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 on erf, erfc, and any_value; PG 16 and 17 evaluate exact boundary points (0, +/-infinity, NaN, NULL) and rounded non-zero values inside grouped aggregates.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE pts (id int PRIMARY KEY, grp text NOT NULL, x double precision)"
+   },
+   {
+    "sql": "INSERT INTO pts VALUES (1, 'z', 0.0), (2, 'z', 0.0), (3, 'pos', 1.0), (4, 'neg', -1.0), (5, 'nil', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, round(erf(any_value(x))::numeric, 6) AS e, round(erfc(any_value(x))::numeric, 6) AS ec FROM pts GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT erf('infinity'::float8) AS e_inf, erf('-infinity'::float8) AS e_ninf, erfc('infinity'::float8) AS ec_inf, erfc('-infinity'::float8) AS ec_ninf, erf('NaN'::float8)::text AS e_nan"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "uuid_extract_version_variants_and_agg",
+  "service": "postgres",
+  "expect": "Step 1 any_value fails 42883 on PG 15 and succeeds on 16/17; Step 2 uuid_extract_version fails 42883 on PG 15/16 and on PG 17 returns 1/4/5/7 for RFC 4122 UUIDs and NULL for nil/max/non-RFC/NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE uuids (id int PRIMARY KEY, kind text NOT NULL, u uuid)"
+   },
+   {
+    "sql": "INSERT INTO uuids VALUES (1, 'v1', 'c232ab00-9414-11ec-b3c8-9f6bdeced846'), (2, 'v4', '550e8400-e29b-41d4-a716-446655440000'), (3, 'v5', '886313e1-3b8a-5372-9b90-0c9aee199e5d'), (4, 'v7', '018f0c80-0000-7000-8000-000000000000'), (5, 'nil', '00000000-0000-0000-0000-000000000000'), (6, 'non_rfc', '12345678-1234-4123-0123-123456789abc'), (7, 'null_u', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT kind, any_value(u)::text AS sample FROM uuids GROUP BY kind ORDER BY kind"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, kind, uuid_extract_version(u) AS ver FROM uuids ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "date_add_date_subtract_dst_zones",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 on date_add and date_subtract; PG 16 and 17 return DST-adjusted timestamps for explicit America/New_York vs 24-hour UTC and NULL on NULL arguments.",
+  "steps": [
+   {
+    "sql": "SELECT date_add('2024-03-10 05:00:00+00'::timestamptz, INTERVAL '1 day') AS add_utc, date_add('2024-03-10 05:00:00+00'::timestamptz, INTERVAL '1 day', 'America/New_York') AS add_ny_spring, date_subtract('2024-11-04 05:00:00+00'::timestamptz, INTERVAL '1 day', 'America/New_York') AS sub_ny_fall, date_add('2024-03-10 05:00:00+00'::timestamptz, INTERVAL '1 day', NULL) AS add_null_tz, date_subtract(NULL::timestamptz, INTERVAL '1 day', 'UTC') AS sub_null_ts"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generate_series_timestamptz_with_zone",
+  "service": "postgres",
+  "expect": "3-arg generate_series succeeds on all versions; 4-arg timezone form fails 42883 on PG 15 and succeeds on PG 16 and 17 across spring-forward DST, descending step, and empty range.",
+  "steps": [
+   {
+    "sql": "SELECT ts FROM generate_series('2024-03-09 05:00:00+00'::timestamptz, '2024-03-11 05:00:00+00'::timestamptz, INTERVAL '1 day') AS ts ORDER BY ts"
+   },
+   {
+    "sql": "SELECT ts FROM generate_series('2024-03-09 05:00:00+00'::timestamptz, '2024-03-12 04:00:00+00'::timestamptz, INTERVAL '1 day', 'America/New_York') AS ts ORDER BY ts"
+   },
+   {
+    "sql": "SELECT ts FROM generate_series('2024-11-04 05:00:00+00'::timestamptz, '2024-11-02 04:00:00+00'::timestamptz, INTERVAL '-1 day', 'America/New_York') AS ts ORDER BY ts DESC"
+   },
+   {
+    "sql": "SELECT ts FROM generate_series('2024-03-12 04:00:00+00'::timestamptz, '2024-03-09 05:00:00+00'::timestamptz, INTERVAL '1 day', 'America/New_York') AS ts ORDER BY ts"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_tz_and_of_specifiers",
+  "service": "postgres",
+  "expect": "Control without TZ succeeds on all versions; TZ and OF format codes fail 0A000 on PG 15 and 16 and succeed on PG 17; non-numeric zone with OF fails 0A000 on 15/16 vs 22007 on PG 17.",
+  "steps": [
+   {
+    "sql": "SELECT to_timestamp('2024-06-15 10:30:00', 'YYYY-MM-DD HH24:MI:SS') AS plain_ts"
+   },
+   {
+    "sql": "SELECT to_timestamp('2024-06-15 10:30:00 +02:00', 'YYYY-MM-DD HH24:MI:SS OF') AS of_pos, to_timestamp('2024-06-15 10:30:00 -05:30', 'YYYY-MM-DD HH24:MI:SS OF') AS of_neg, to_timestamp('2024-06-15 10:30:00 EST', 'YYYY-MM-DD HH24:MI:SS TZ') AS tz_abbr, to_timestamp('2024-06-15 10:30:00 +04:00', 'YYYY-MM-DD HH24:MI:SS tz') AS tz_off"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT to_timestamp('2024-06-15 10:30:00 EST', 'YYYY-MM-DD HH24:MI:SS OF') AS bad_of"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "datetime_plus_infinity_y_m_d_and_interval_inf",
+  "service": "postgres",
+  "expect": "Three-way fingerprint: +infinity date fails 22007 only on PG 15; Y year M month D day date succeeds only on PG 15 (22007 on 16/17); +infinity interval succeeds only on PG 17 (22007 on 15/16).",
+  "steps": [
+   {
+    "sql": "SELECT '+infinity'::date::text AS d_inf, '+infinity'::timestamp::text AS ts_inf, '+infinity'::timestamptz::text AS tz_inf"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '2020 year 3 month 4 day'::date AS ymd_date"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT INTERVAL '+infinity'::text AS iv_inf"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "interval_infinity_order_and_arithmetic",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 22007 parsing INTERVAL 'infinity'; PG 17 stores, orders, compares, and adds finite offsets to infinite intervals, then errors on infinity minus infinity.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE spans (id int PRIMARY KEY, iv interval NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO spans VALUES (1, INTERVAL 'infinity'), (2, INTERVAL '-infinity'), (3, INTERVAL '100 years')"
+   },
+   {
+    "sql": "SELECT id, iv::text AS iv_txt, iv > INTERVAL '1000 years' AS gt_1000y FROM spans ORDER BY iv, id"
+   },
+   {
+    "sql": "SELECT (INTERVAL 'infinity' + INTERVAL '5 days')::text AS still_inf, (-INTERVAL 'infinity')::text AS neg_inf"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT (INTERVAL 'infinity' - INTERVAL 'infinity')::text AS indet"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "interval_ago_mid_string_and_txn_abort",
+  "service": "postgres",
+  "expect": "Trailing ago succeeds on all versions; mid-string ago succeeds on PG 15 and 16 along with the follow-up SELECT, whereas PG 17 rejects it with 22007 and returns 25P02 on the follow-up.",
+  "steps": [
+   {
+    "sql": "SELECT ('1 day 2 hours ago'::interval)::text AS trailing_ago"
+   },
+   {
+    "sql": "SELECT ('1 day ago 2 hours'::interval)::text AS mid_ago"
+   },
+   {
+    "sql": "SELECT 1 AS after_mid_ago"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "app_inventory_pipeline_mixed_versions",
+  "service": "postgres",
+  "expect": "Three-way mixed workload: PG 15 fails on hex/underscore literals, JSON_OBJECT, unaliased subquery, and date_add; PG 16 passes Phase 1 but fails Phase 2 SET EXPRESSION and MERGE RETURNING; PG 17 passes all.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE inv (sku text PRIMARY KEY, qty int NOT NULL, unit_price int NOT NULL, ext_val int GENERATED ALWAYS AS (qty * unit_price) STORED, meta jsonb, restocked_at timestamptz, UNIQUE NULLS NOT DISTINCT (meta))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO inv (sku, qty, unit_price, meta, restocked_at) VALUES ('A', 0x0A, 1_000, JSON_OBJECT('tag' VALUE 'core' RETURNING jsonb), date_add('2024-03-10 05:00:00+00'::timestamptz, INTERVAL '1 day', 'America/New_York')), ('B', 0b101, 2_000, NULL, date_add('2024-03-10 05:00:00+00'::timestamptz, INTERVAL '2 days', 'America/New_York'))"
+   },
+   {
+    "sql": "SELECT sku, ext_val, restocked_at, any_value(meta) AS m FROM (SELECT sku, ext_val, restocked_at, meta FROM inv WHERE meta IS NULL OR meta IS JSON OBJECT) GROUP BY sku, ext_val, restocked_at ORDER BY sku"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE inv ALTER COLUMN ext_val SET EXPRESSION AS (qty * unit_price + 50)"
+   },
+   {
+    "sql": "WITH m AS (MERGE INTO inv t USING (VALUES ('A', 2), ('C', 4)) AS s(sku, add_q) ON t.sku = s.sku WHEN MATCHED THEN UPDATE SET qty = t.qty + s.add_q WHEN NOT MATCHED BY TARGET THEN INSERT (sku, qty, unit_price, meta, restocked_at) VALUES (s.sku, s.add_q, 500, JSON_OBJECT('tag' VALUE 'new' RETURNING jsonb), '2024-03-15 00:00:00+00'::timestamptz) WHEN NOT MATCHED BY SOURCE THEN DELETE RETURNING merge_action() AS act, t.sku, t.ext_val, to_bin(t.qty) AS qty_bin) SELECT act, sku, ext_val, qty_bin FROM m ORDER BY sku"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

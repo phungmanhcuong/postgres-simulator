@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Added
 - PostgreSQL 15, 16 and 17: `connect(version="15" | "16" | "17")` (17 by default). Every difference was recorded on
   real 15.20, 16.16 and 17.12 servers, and each version is tested against its own recordings

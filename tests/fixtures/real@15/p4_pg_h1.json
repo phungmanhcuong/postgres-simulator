@@ -1,0 +1,1392 @@
+[
+ {
+  "name": "unaliased_subquery_and_any_value",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "subquery in FROM must have an alias"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "subquery in FROM must have an alias"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "unaliased_subquery_in_merge_and_returning",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "VALUES in FROM must have an alias"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_object_array_null_defaults",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"SELECT\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_object_unique_and_null_key_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_aggregates_empty_and_duplicate_keys",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "is_json_predicates_and_nested_uniqueness",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 8
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"JSON\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_value_clauses_and_null_context",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"JSON\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"ERROR\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"ERROR\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_query_wrappers_quotes_and_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"WITH\""
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EMPTY\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"WITHOUT\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_exists_strict_paths_and_on_error",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"PASSING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"ERROR\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_ordinality_and_exists",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"PASSING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_column_and_table_error_modes",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"COLUMNS\""
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"COLUMNS\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"COLUMNS\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_type_conversion_methods",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"(\" of jsonpath input"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_methods_with_sql_json_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_merge_action_in_cte",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_not_matched_by_source_and_target",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_on_updatable_view_and_txn_abort",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "cannot execute MERGE on relation \"active_products\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_three_way_json_object_and_by_source",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_set_expression_and_check_violation",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": false,
+    "code": "3B001",
+    "kind": "InvalidSavepointSpecification",
+    "message": "savepoint \"before_bad_expr\" does not exist"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_set_expression_non_generated_and_merge",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_same_txn_create_add_value_and_order",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "55P04",
+    "kind": "UnsafeNewEnumValueUsage",
+    "message": "unsafe use of new value \"triaged\" of enum type ticket_state"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_committed_vs_uncommitted_add_value",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "55P04",
+    "kind": "UnsafeNewEnumValueUsage",
+    "message": "unsafe use of new value \"vip\" of enum type tier"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "55P04",
+    "kind": "UnsafeNewEnumValueUsage",
+    "message": "unsafe use of new value \"beta\" of enum type stage"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct_add_pk_vs_unique_index",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"uq_id\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "v"
+    ],
+    "rows": [
+     [
+      null,
+      "first"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct_pk_savepoint_recovery",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "tag"
+    ],
+    "rows": [
+     [
+      1,
+      "base"
+     ],
+     [
+      3,
+      "recovered"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_non_decimal_and_underscores",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "trailing junk after numeric literal at or near \"0x1F\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_text_casts_and_pg_input_is_valid",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type integer: \"0x10\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function pg_input_is_valid(unknown, unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_with_to_bin_and_to_oct",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "trailing junk after numeric literal at or near \"0x2A\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function to_bin(integer) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "pg_input_is_valid_interval_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function pg_input_is_valid(unknown, unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "erf_erfc_boundaries_and_any_value",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function any_value(double precision) does not exist"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "uuid_extract_version_variants_and_agg",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 7
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function any_value(uuid) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function uuid_extract_version(uuid) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "date_add_date_subtract_dst_zones",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function date_add(timestamp with time zone, interval) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generate_series_timestamptz_with_zone",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "ts"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-03-09T05:00:00+00:00"
+      }
+     ],
+     [
+      {
+       "$ts": "2024-03-10T05:00:00+00:00"
+      }
+     ],
+     [
+      {
+       "$ts": "2024-03-11T05:00:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function generate_series(timestamp with time zone, timestamp with time zone, interval, unknown) does not exist"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_tz_and_of_specifiers",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "plain_ts"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-06-15T10:30:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "formatting field \"OF\" is only supported in to_char"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "formatting field \"OF\" is only supported in to_char"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "datetime_plus_infinity_y_m_d_and_interval_inf",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type date: \"+infinity\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type date: \"2020 year 3 month 4 day\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"+infinity\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "interval_infinity_order_and_arithmetic",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"infinity\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"infinity\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "interval_ago_mid_string_and_txn_abort",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "trailing_ago"
+    ],
+    "rows": [
+     [
+      "-1 days -02:00:00"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "mid_ago"
+    ],
+    "rows": [
+     [
+      "-1 days -02:00:00"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "after_mid_ago"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "app_inventory_pipeline_mixed_versions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "trailing junk after numeric literal at or near \"0x0A\""
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"JSON\""
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]

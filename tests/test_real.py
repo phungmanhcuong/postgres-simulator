@@ -22,7 +22,9 @@ VERSION_FLOORS = {("15", "versions_0_3.json"): 0.95, ("16", "versions_0_3.json")
                   ("15", "p4_pg_r2a.json"): 1.0, ("16", "p4_pg_r2a.json"): 1.0, ("17", "p4_pg_r2a.json"): 1.0,
                   # round 2b: an interval's unit (days or hours) across a DST change, the scale of each value of an
                   # unconstrained numeric, and the place of '-infinity'::interval in one sort are not simulated
-                  ("15", "p4_pg_r2b.json"): 0.975, ("16", "p4_pg_r2b.json"): 0.95, ("17", "p4_pg_r2b.json"): 0.925}
+                  ("15", "p4_pg_r2b.json"): 0.975, ("16", "p4_pg_r2b.json"): 0.95, ("17", "p4_pg_r2b.json"): 0.925,
+                  # the held-out file of 0.3.0, scored once with the engine frozen (82856cf); misses in docs/limits.md
+                  ("15", "p4_pg_h1.json"): 0.83, ("16", "p4_pg_h1.json"): 0.72, ("17", "p4_pg_h1.json"): 0.77}
 
 
 @pytest.mark.parametrize("version,name", scenario_files())

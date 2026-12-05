@@ -61,6 +61,22 @@ The held-out file of 0.1.0 found 28 scenarios that differed. It was used to corr
 that differ only by case, `NaN` / `Infinity`, composite foreign keys with `MATCH FULL` or `SET NULL (column)`, row
 tests such as `(a, b) IS NULL`, the scale that an unconstrained `NUMERIC` remembers.
 
+## What the 0.3.0 held-out file found
+
+36 scenarios recorded on PostgreSQL 15, 16 and 17, scored once with the engine frozen (82856cf). They agreed on 30 of
+36 (15), 26 of 36 (16) and 28 of 36 (17). The differences:
+
+- `ALTER TABLE ... SET EXPRESSION` and `WITH m AS (MERGE ...)` on 15 and 16 are run instead of being refused as a
+  syntax error.
+- `INTERVAL 'infinity'` (the typed literal form) is refused; `'infinity'::interval` works.
+- `pg_input_is_valid` with some arguments fails with a syntax error.
+- `to_bin` inside `MERGE ... RETURNING` fails.
+- A float `NaN` result comes back as NULL.
+- `JSON_OBJECT(NULL VALUE 1)` gives 22004 where PostgreSQL gives 22023.
+- `.decimal(6, 2)` inside `JSON_VALUE` loses its scale.
+- A hex literal beyond 2^63 becomes approximate.
+- On 15, a subquery without an alias is reported after an unknown function instead of before.
+
 ## What "checked against real PostgreSQL" covers
 
 The recordings are the scenarios in `tests/fixtures/scenarios`: what is in them is checked; what is not is the

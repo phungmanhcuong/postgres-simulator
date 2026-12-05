@@ -106,6 +106,18 @@ What these rounds still find:
   daylight-saving change;
 - where real 17 puts `'-infinity'::interval` in one sort.
 
+## Held-out file
+
+36 scenarios that no fix had seen, recorded on all three servers and scored once with the engine frozen (82856cf):
+
+| Version | Scenarios that agree | Statements with the same outcome |
+|---|---|---|
+| 15 | 30 of 36 | 96.1% |
+| 16 | 26 of 36 | 95.7% |
+| 17 | 28 of 36 | 96.1% |
+
+The misses are listed in [limits](limits.md).
+
 ## How close each version is
 
 The version file has 20 scenarios and 94 statements. It was scored once before the version work (stored in the lab's
