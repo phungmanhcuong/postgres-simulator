@@ -713,7 +713,10 @@ class Database:
                         text += " NOT NULL" if not k.args.get("allow_null") else ""
                     elif isinstance(k, exp.UniqueColumnConstraint):
                         meta["unique"][(item.name,)] = f"{name}_{item.name}_key"
-                        text += " UNIQUE"
+                        if k.args.get("nulls"):          # NULLS NOT DISTINCT: an index where NULL equals NULL
+                            meta.setdefault("nnd", []).append(((item.name,), f"{name}_{item.name}_key"))
+                        else:
+                            text += " UNIQUE"
                     elif isinstance(k, exp.DefaultColumnConstraint):
                         text += " DEFAULT (" + self._expr(k.this, {}) + ")"
                     elif isinstance(k, exp.GeneratedAsIdentityColumnConstraint):
@@ -746,7 +749,10 @@ class Database:
             elif isinstance(item, exp.UniqueColumnConstraint):
                 names = [c.name for c in item.this.expressions]
                 meta["unique"][tuple(names)] = f"{name}_{'_'.join(names)}_key"
-                parts.append("UNIQUE (" + ", ".join(f'"{c}"' for c in names) + ")")
+                if item.args.get("nulls"):                       # NULLS NOT DISTINCT
+                    meta.setdefault("nnd", []).append((tuple(names), f"{name}_{'_'.join(names)}_key"))
+                else:
+                    parts.append("UNIQUE (" + ", ".join(f'"{c}"' for c in names) + ")")
             elif isinstance(item, exp.Constraint):
                 parts.append(self._table_constraint(item, name, cols, meta))
             elif isinstance(item, exp.ForeignKey):
@@ -758,6 +764,8 @@ class Database:
             if len(parts) > before and len(owners) < len(parts):
                 owners.append(item)
         self._sqlite(f'CREATE TABLE "{name}" (' + ", ".join(parts + checks) + ")")
+        for cols_, label in meta.get("nnd", []):
+            self._sqlite(f'CREATE UNIQUE INDEX "{label}" ON "{name}" (' + ", ".join(f"ifnull(\"{c}\", X'00')" for c in cols_) + ")")
         meta["ddl"] = [(sorted(o if isinstance(o, set) else {i.name for i in o.find_all(exp.Identifier)} & set(cols)), text)
                        for o, text in zip(owners, parts)]
         for key in meta["pk"]:
@@ -1416,6 +1424,9 @@ class Database:
             exc, self.pending = self.pending, None
             return exc
         msg = str(e)
+        m = re.match(r"UNIQUE constraint failed: index '([^']+)'", msg)          # NULLS NOT DISTINCT
+        if m:
+            return errors.UniqueViolation(f'duplicate key value violates unique constraint "{m.group(1)}"')
         m = re.match(r"UNIQUE constraint failed: (\w+)\.(.+)", msg)
         if m:
             table, cols = m.group(1), tuple(c.split(".")[-1] for c in m.group(2).split(", "))
