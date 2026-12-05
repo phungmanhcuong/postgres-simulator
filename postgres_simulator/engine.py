@@ -614,7 +614,9 @@ class Database:
                 return None, [], -1
             raise errors.DuplicateTable(f'relation "{name}" already exists')
         cols, parts, checks, meta = {}, [], [], {"pk": [], "unique": {}, "fks": []}
+        owners = []                                           # for each part: the column it defines, or the element it is
         for item in tree.this.expressions:
+            before = len(parts)
             if isinstance(item, exp.ColumnDef):
                 col = datatype(item.kind)
                 cols[item.name] = col
@@ -655,6 +657,7 @@ class Database:
                 q = f'"{item.name}"'
                 del q
                 parts.insert(len(cols) - 1, text + self._column_checks(item.name, col, item.kind))
+                owners.insert(len(cols) - 1, {item.name})
             elif isinstance(item, exp.PrimaryKey):
                 meta["pk"] = [c.name for c in item.expressions]
                 parts.append("PRIMARY KEY (" + ", ".join(f'"{c}"' for c in meta["pk"]) + ")")
@@ -670,10 +673,11 @@ class Database:
                 parts.append("CHECK (" + self._expr(item.this, {name: cols}) + ")")
             else:
                 raise errors.NotSimulated(f"table element {item.sql(dialect='postgres')} is not simulated")
-        for pk in meta["pk"]:
-            if pk in cols and len(meta["pk"]) > 1:
-                pass
+            if len(parts) > before and len(owners) < len(parts):
+                owners.append(item)
         self._sqlite(f'CREATE TABLE "{name}" (' + ", ".join(parts + checks) + ")")
+        meta["ddl"] = [(sorted(o if isinstance(o, set) else {i.name for i in o.find_all(exp.Identifier)} & set(cols)), text)
+                       for o, text in zip(owners, parts)]
         self.schema[name], self.meta[name] = cols, meta
         self._round_triggers(name)
         return None, [], -1
@@ -696,6 +700,34 @@ class Database:
             out += (f' CONSTRAINT "range:numeric:{name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR '
                     f'abs(pg_round({q}, {scale})) < {limit})')
         return out
+
+    def _rebuild_without(self, table: str, column: str):
+        """DROP COLUMN of a column that a key or a constraint uses: PostgreSQL drops those with it; the engine below
+        refuses, so the table is built again without them."""
+        meta = self.meta[table]
+        keep = [(o, x) for o, x in meta.get("ddl", []) if column not in o]
+        if not keep or not meta.get("ddl"):
+            raise errors.NotSimulated(f'dropping column "{column}" is not simulated for this table')
+        if column in meta["pk"] and any(table in m.get("fks", []) for other, m in self.meta.items() if other != table):
+            raise errors.Error(f"cannot drop column {column} of table {table} because other objects depend on it", "2BP01")
+        cols = ", ".join(f'"{c}"' for c in self.schema[table] if c != column)
+        indexes = [r[0] for r in self.db.execute("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type = 'index' "
+                                                  "AND sql IS NOT NULL", (table,)).fetchall()]
+        self.db.execute('SAVEPOINT "pg_rebuild"')
+        try:
+            self.db.execute("PRAGMA defer_foreign_keys = ON")
+            self._sqlite('CREATE TABLE "pg_rebuild" (' + ", ".join(x for _, x in keep) + ")")
+            self._sqlite(f'INSERT INTO "pg_rebuild" ({cols}) SELECT {cols} FROM "{table}"')
+            self._sqlite(f'DROP TABLE "{table}"')
+            self._sqlite(f'ALTER TABLE "pg_rebuild" RENAME TO "{table}"')
+            for sql in indexes:
+                self._sqlite(sql)
+        except Exception:
+            self.db.execute('ROLLBACK TO "pg_rebuild"')
+            self.db.execute('RELEASE "pg_rebuild"')
+            raise
+        self.db.execute('RELEASE "pg_rebuild"')
+        meta["ddl"] = keep
 
     def _round_triggers(self, table: str):
         """NUMERIC(p,s) columns store values rounded to their scale: SQLite has no such type, two triggers do it."""
@@ -796,6 +828,8 @@ class Database:
                 if "NOT NULL" in text and "DEFAULT" not in text and self.db.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
                     raise errors.NotNullViolation(f'column "{action.name}" of relation "{table}" contains null values')
                 self._sqlite(text + self._column_checks(action.name, col, action.kind))
+                self.meta[table].setdefault("ddl", []).append(
+                    ([action.name], text.split(" ADD COLUMN ", 1)[-1] + self._column_checks(action.name, col, action.kind)))
                 self.schema[table][action.name] = col
                 self._round_triggers(table)
             elif isinstance(action, exp.Drop) and (action.args.get("kind") or "").upper() == "COLUMN":
@@ -810,8 +844,14 @@ class Database:
                                            "AND sql IS NOT NULL", (table,)).fetchall():
                     if f'"{name}"' in row[1]:           # PostgreSQL drops the indexes of a dropped column with it
                         self.db.execute(f'DROP INDEX "{row[0]}"')
-                self._sqlite(f'ALTER TABLE "{table}" DROP COLUMN "{name}"')
+                try:
+                    self._sqlite(f'ALTER TABLE "{table}" DROP COLUMN "{name}"')
+                    self.meta[table]["ddl"] = [(o, x) for o, x in self.meta[table].get("ddl", []) if name not in o]
+                except errors.Error:
+                    self._rebuild_without(table, name)
                 del self.schema[table][name]
+                if name in self.meta[table]["pk"]:
+                    self.meta[table]["pk"] = []
                 self.meta[table]["unique"] = {k: v for k, v in self.meta[table]["unique"].items() if name not in k}
                 self._round_triggers(table)
             elif isinstance(action, exp.RenameColumn):
