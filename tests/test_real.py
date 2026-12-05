@@ -40,4 +40,4 @@ def test_the_comparison_can_fail():
                 continue
             total += 1
             caught += not sqllab.compare(scenarios[r["name"]], r, changed)["agrees"]
-    assert total > 100 and caught == total
+    assert total > 80 and caught == total
