@@ -1105,7 +1105,20 @@ class Database:
             if isinstance(node, exp.Div):
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
                 kind = "int" if ka == INT and kb == INT else "float" if FLOAT in (ka, kb) else "num"
-                return call("pg_div", node.this, node.expression, exp.Literal.string(kind))
+                divisor = node.expression.unnest()
+                if isinstance(divisor, exp.Literal) and divisor.is_number and float(divisor.this) == 0 and \
+                        isinstance(node.this.unnest(), exp.Literal) and _folded(node):
+                    raise errors.DivisionByZero("division by zero")      # constants are folded before any row is read
+                quotient = call("pg_div", node.this, node.expression, exp.Literal.string(kind))
+                if kind == "int":                                         # INT_MIN / -1 does not fit
+                    return call("pg_int_range", quotient, exp.Literal.number(max(width(node.this), width(node.expression))))
+                return quotient
+            if isinstance(node, (exp.Min, exp.Max)) and typer.of(node.this)[0] == UUID:
+                raise errors.UndefinedFunction(f"function {'min' if isinstance(node, exp.Min) else 'max'}(uuid) does not "
+                                               "exist")
+            if isinstance(node, exp.Nullif) and isinstance(node.expression, exp.Cast) and \
+                    typer.of(node.this)[0] == INT and typer.of(node.expression)[0] == TEXT:
+                raise errors.UndefinedFunction("operator does not exist: integer = text")
             if isinstance(node, exp.Mod):
                 return call("pg_mod", node.this, node.expression)
             if isinstance(node, (exp.Add, exp.Sub, exp.Mul)) and typer.of(node.this)[0] == INT and typer.of(node.expression)[0] == INT:
@@ -2157,6 +2170,22 @@ class Database:
             names.append(colname(s))
             kinds.append(typer.of(s))
         return names, kinds
+
+
+def _folded(node) -> bool:
+    """Whether PostgreSQL's planner evaluates this constant: not in a CASE, and not in a COALESCE argument that comes
+    after a constant that is not NULL (the planner drops those before folding them)."""
+    child, parent = node, node.parent
+    while parent is not None:
+        if isinstance(parent, (exp.Case, exp.If)):
+            return False
+        if isinstance(parent, exp.Coalesce):
+            args = [parent.this] + list(parent.expressions)
+            at = next((i for i, a in enumerate(args) if a is child), None)
+            if at and any(isinstance(a.unnest(), exp.Literal) for a in args[:at]):
+                return False
+        child, parent = parent, parent.parent
+    return True
 
 
 def convert(v, kind, scale):

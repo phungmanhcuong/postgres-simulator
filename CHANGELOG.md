@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format is based on
   `setval(.., false)`; `TRUNCATE .. RESTART IDENTITY CASCADE` restarts the cascaded tables' identities; a `FULL JOIN`
   without an equality condition is refused as PostgreSQL refuses it; `TIME` values out of range are refused, and
   `24:00:00` fails in the driver as with psycopg, without aborting the transaction.
+- From the 0.2.0 Gemini round b: `INT_MIN / -1` is out of range; `min` and `max` of a uuid do not exist; `NULLIF` of an
+  integer and a text is an operator error; a constant division by zero fails at planning, except where the planner
+  drops it first (a CASE branch, a COALESCE argument after a constant).
 
 ## [0.2.0] - 2026-12-05
 
