@@ -39,7 +39,7 @@ KINDS = {"INT": INT, "INTEGER": INT, "BIGINT": INT, "SMALLINT": INT, "SERIAL": I
          "TEXT": TEXT, "VARCHAR": TEXT, "CHAR": TEXT, "NCHAR": TEXT, "NVARCHAR": TEXT, "BPCHAR": TEXT, "DATE": DATE,
          "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME, "JSON": JSON, "JSONB": JSONB}
 AFFINITY = {INT: "INTEGER", NUM: "NUMERIC", FLOAT: "REAL", BOOL: "INTEGER", TEXT: "TEXT", DATE: "TEXT", TS: "TEXT",
-            TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT", JSON: "TEXT", JSONB: "TEXT"}
+            TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT", JSON: "TEXT", JSONB: "TEXT", INTERVAL: "REAL"}
 
 
 class Column:
@@ -380,6 +380,7 @@ class Database:
         self.lastval = None
         self.views: dict = {}           # name -> the SELECT of the view
         self._nnd_index = False         # the CREATE UNIQUE INDEX being run says NULLS NOT DISTINCT
+        self._series_zones: list = []   # the time zones of generate_series(start, stop, step, zone) in the statement
         self.enums: dict = {}           # enum type -> its labels in order
         self.enum_tx = {"created": set(), "added": set()}       # in the open transaction
         self.view_columns: dict = {}    # name -> (column names, types)
@@ -547,9 +548,11 @@ class Database:
                 self.begin()
                 versions.explain(head, self.version)
             if self.state != "failed":
+                self.begin()                      # a refused statement still opens (and then fails) the transaction
                 versions.gate(text, self.version)
                 text = versions.literals(text, self.version)
                 text = modern.prepare(text, self.version)
+                text, self._series_zones = self._series_zone_args(text)
             self._nnd_index = False
             if self.state != "failed":
                 m = re.fullmatch(r"(?is)ALTER\s+TYPE\s+(\w+)\s+ADD\s+VALUE\s+(IF\s+NOT\s+EXISTS\s+)?'((?:[^']|'')*)'"
@@ -596,6 +599,7 @@ class Database:
             versions.gate_tree(tree, self.version)
             tree = modern.rewrite(tree, self.version, self._probe)
             tree = self._enum_casts(tree)
+            self._defaults(tree)
             for ident in tree.find_all(exp.Identifier):       # PostgreSQL folds a name without quotes to lower case
                 if not ident.args.get("quoted") and ident.name != ident.name.lower():
                     ident.set("this", ident.name.lower())
@@ -617,6 +621,70 @@ class Database:
                 self.state = "failed"
             raise
 
+    def _defaults(self, tree):
+        """DEFAULT in INSERT ... VALUES and UPDATE ... SET: the column's default, NULL without one; a generated
+        column is left to compute itself (any other value for it is refused, 428C9)."""
+        if isinstance(tree, exp.Insert) and isinstance(tree.expression, exp.Values):
+            target = tree.this.this if isinstance(tree.this, exp.Schema) else tree.this
+            if not isinstance(target, exp.Table) or target.name not in self.schema:
+                return
+            table = target.name
+            cols = [i.name for i in tree.this.expressions] if isinstance(tree.this, exp.Schema) else list(self.schema[table])
+            rows = tree.expression.expressions
+            is_default = lambda x: isinstance(x, exp.Var) and x.name.upper() == "DEFAULT" or (  # noqa: E731
+                isinstance(x, exp.Column) and not x.table and x.name.upper() == "DEFAULT")
+            if not any(is_default(x) for r in rows for x in r.expressions):
+                return
+            made = self.meta[table].get("generated", {})
+            drop = []
+            for i, c in enumerate(cols):
+                values = [r.expressions[i] for r in rows if i < len(r.expressions)]
+                if c in made:
+                    if all(is_default(v) for v in values):
+                        drop.append(i)
+                    else:
+                        raise errors.Error(f'cannot insert a non-DEFAULT value into column "{c}"', "428C9")
+                    continue
+                col = self.schema[table].get(c)
+                for r in rows:
+                    if i < len(r.expressions) and is_default(r.expressions[i]):
+                        default = col.default if col is not None else None
+                        r.expressions[i].replace(sqlglot.parse_one(default, read="postgres") if default and
+                                                 not default.startswith("nextval(") else exp.Null())
+                        if default and default.startswith("nextval("):
+                            r.expressions[i].replace(sqlglot.parse_one(default.replace("::regclass", ""), read="postgres"))
+            if drop:
+                if len(drop) == len(cols):
+                    raise errors.NotSimulated("INSERT of nothing but generated columns is not simulated")
+                if isinstance(tree.this, exp.Schema):
+                    tree.this.set("expressions", [x for i, x in enumerate(tree.this.expressions) if i not in drop])
+                else:
+                    tree.set("this", exp.Schema(this=tree.this, expressions=[exp.to_identifier(c) for i, c in
+                                                                             enumerate(cols) if i not in drop]))
+                for r in rows:
+                    r.set("expressions", [x for i, x in enumerate(r.expressions) if i not in drop])
+        if isinstance(tree, exp.Update) and isinstance(tree.this, exp.Table) and tree.this.name in self.schema:
+            table = tree.this.name
+            made = self.meta[table].get("generated", {})
+            kept = []
+            for eq in tree.expressions:
+                value = eq.expression
+                default = isinstance(value, exp.Column) and not value.table and value.name.upper() == "DEFAULT"
+                column = eq.this.name
+                if column in made:
+                    if not default:
+                        raise errors.Error(f'column "{column}" can only be updated to DEFAULT', "428C9")
+                    continue                                     # computed again by itself
+                if default:
+                    col = self.schema[table].get(column)
+                    d = col.default if col is not None else None
+                    eq.set("expression", sqlglot.parse_one(d.replace("::regclass", ""), read="postgres") if d else exp.Null())
+                kept.append(eq)
+            if not kept:
+                first = next(c for c in self.schema[table] if c not in made)
+                kept = [exp.EQ(this=exp.column(first), expression=exp.column(first))]
+            tree.set("expressions", kept)
+
     def _enum_casts(self, tree):
         """'x'::mood checks the label; the value stays text, named and typed as the enum."""
         def change(node):
@@ -626,8 +694,9 @@ class Database:
                 if name not in self.enums:
                     raise errors.Error(f'type "{name}" does not exist', "42704")
                 out = exp.Anonymous(this="pg_enum", expressions=[node.this, exp.Literal.string(name)])
-                out.meta["pgtype"], out.meta["pgname"] = (TEXT, None), name
-                return out
+                ordered = exp.Collate(this=out, expression=exp.to_identifier(f"pg_enum_{name}", quoted=True))
+                ordered.meta["pgtype"], ordered.meta["pgname"] = (TEXT, None), name
+                return ordered
             return node
         return tree.transform(change)
 
@@ -760,6 +829,10 @@ class Database:
             if self._sqlite(f'SELECT 1 FROM "{table}" WHERE "{c}" IS NULL LIMIT 1').fetchall():
                 raise errors.Error(f'column "{c}" of relation "{table}" contains null values', "23502")
             self.schema[table][c].notnull = True
+            for event in ("INSERT", "UPDATE"):            # the key's columns become NOT NULL
+                self.db.execute(f'CREATE TRIGGER "pknn_{event.lower()}:{table}:{c}" BEFORE {event} ON "{table}" '
+                                f'WHEN NEW."{c}" IS NULL BEGIN SELECT RAISE(ABORT, \'CHECK constraint failed: '
+                                f'notnull:{table}:{c}\'); END')
         meta["pk"] = cols
         return None, [], -1
 
@@ -1105,7 +1178,9 @@ class Database:
                 else:
                     parts.append("UNIQUE (" + ", ".join(f'"{c}"' for c in names) + ")")
             elif isinstance(item, exp.Constraint):
-                parts.append(self._table_constraint(item, name, cols, meta))
+                made = self._table_constraint(item, name, cols, meta)
+                if made:
+                    parts.append(made)
             elif isinstance(item, exp.ForeignKey):
                 parts.append(self._foreign_key(item, meta))
             elif isinstance(item, exp.CheckColumnConstraint):
@@ -1187,7 +1262,9 @@ class Database:
         sets = ", ".join([f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
                           if c.kind == NUM and c.scale is not None and n not in made] +
                          [f'"{n}" = substr("{n}", 1, {c.length})' for n, c in self.schema.get(table, {}).items()
-                          if c.kind == TEXT and c.length is not None and n not in made])       # spaces beyond varchar(n) are cut off
+                          if c.kind == TEXT and c.length is not None and n not in made] +
+                         [f'"{n}" = pg_to_interval("{n}")' for n, c in self.schema.get(table, {}).items()
+                          if c.kind == INTERVAL and n not in made])            # an interval is kept as its seconds       # spaces beyond varchar(n) are cut off
         if not sets:
             return
         for when, event in (("ins", "INSERT"), ("upd", "UPDATE")):
@@ -1219,6 +1296,9 @@ class Database:
         if isinstance(inner, exp.UniqueColumnConstraint):
             names = [c.name for c in inner.this.expressions]
             meta["unique"][tuple(names)] = label
+            if inner.args.get("nulls"):                   # NULLS NOT DISTINCT: an index where NULL equals NULL
+                meta.setdefault("nnd", []).append((tuple(names), label))
+                return ""
             return f'CONSTRAINT "{label}" UNIQUE (' + ", ".join(f'"{c}"' for c in names) + ")"
         if isinstance(inner, exp.PrimaryKey):
             meta["pk"] = [c.name for c in inner.expressions]
@@ -1571,6 +1651,8 @@ class Database:
                     spec = node.expression.this.name + (" " + unit.name if unit else "")
                     return call("pg_add_interval" if isinstance(node, exp.Add) else "pg_sub_interval", node.this,
                                 exp.Literal.string(spec))
+                if ka in (DATE, TS, TSTZ) and kb == INTERVAL and not isinstance(node.expression, exp.Interval):
+                    return call("pg_add_seconds", node.this, node.expression, exp.Literal.number(1 if isinstance(node, exp.Add) else -1))
                 if ka == DATE and kb == INT:
                     amount = node.expression if isinstance(node, exp.Add) else exp.Neg(this=node.expression)
                     return call("pg_date_add", node.this, amount)
@@ -1646,6 +1728,8 @@ class Database:
                     return call("pg_uuid", node.this)
                 if col.kind == TIME:
                     return call("pg_to_time", node.this)
+                if col.kind == INTERVAL:                      # intervals are kept as seconds
+                    return call("pg_to_interval", node.this)
                 if col.kind in (JSON, JSONB):
                     return call("pg_jsonb" if col.kind == JSONB else "pg_json", node.this)
                 if col.kind == INT:
@@ -2092,6 +2176,35 @@ class Database:
                 select.set("from_", exp.From(this=series))
         return tree
 
+    @staticmethod
+    def _series_zone_args(text: str) -> tuple:
+        """generate_series(a, b, step, 'zone') (16): the parser drops the zone, so it is taken out here, in order."""
+        words, zones = versions.outside(text), []
+        out, pos = [], 0
+        for m in re.finditer(r"\bgenerate_series\s*\(", words, re.I):
+            start = m.end() - 1
+            if versions.arguments(words, start) != 4:
+                continue
+            depth, last_comma, end = 0, None, None
+            for i in range(start, len(words)):
+                ch = words[i]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end = i
+                        break
+                elif ch == "," and depth == 1:
+                    last_comma = i
+            zone = text[last_comma + 1:end].strip()
+            if not (zone.startswith("'") and zone.endswith("'")):
+                raise errors.NotSimulated("generate_series with a computed time zone is not simulated")
+            zones.append(zone[1:-1].replace("''", "'"))
+            out.append(text[pos:last_comma])
+            pos = end
+        return "".join(out) + text[pos:], zones
+
     def _date_series(self, start, end, step) -> tuple:
         """generate_series over constant dates or timestamps with an interval step: (type, values as text)."""
         names, row, _ = Database(str(self.version)).execute(
@@ -2116,16 +2229,27 @@ class Database:
             first = datetime.datetime.combine(first, datetime.time())
         if isinstance(last, datetime.date) and not isinstance(last, datetime.datetime):
             last = datetime.datetime.combine(last, datetime.time())
-        first, last = first.replace(tzinfo=None), last.replace(tzinfo=None)
+        zone = self._series_zones.pop(0) if self._series_zones and zoned else None
+        if zone:                                   # months and days move the wall clock of that zone
+            from zoneinfo import ZoneInfo
+            first = first.astimezone(ZoneInfo(zone))
+        last = last.replace(tzinfo=None) if not zoned else last.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        first_wall = first.replace(tzinfo=None)
         forward = (months, days, seconds) > (0, 0, 0)
         out, n = [], 0
         while True:
-            total = first.year * 12 + first.month - 1 + n * months
+            total = first_wall.year * 12 + first_wall.month - 1 + n * months
             year, month = divmod(total, 12)
             lastday = [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28, 31, 30, 31, 30, 31, 31,
                        30, 31, 30, 31][month]
-            when = first.replace(year=year, month=month + 1, day=min(first.day, lastday)) + \
-                datetime.timedelta(days=n * days, seconds=n * seconds)
+            wall = first_wall.replace(year=year, month=month + 1, day=min(first_wall.day, lastday)) + \
+                datetime.timedelta(days=n * days)
+            if zone:
+                from zoneinfo import ZoneInfo
+                wall = wall.replace(tzinfo=ZoneInfo(zone)).astimezone(datetime.timezone.utc).replace(tzinfo=None)
+            elif zoned:
+                wall = wall - (first.utcoffset() or datetime.timedelta(0))
+            when = wall + datetime.timedelta(seconds=n * seconds)
             if (forward and when > last) or (not forward and when < last):
                 break
             out.append(when.isoformat(sep=" ") + ("+00" if zoned else ""))
@@ -2836,6 +2960,8 @@ def convert(v, kind, scale):
         return dt.replace(tzinfo=datetime.timezone.utc) if kind == TSTZ else dt
     if kind == INTERVAL:
         if isinstance(v, str):            # an interval literal that reached the output as its text
-            return datetime.timedelta(seconds=modern.interval_seconds(v))
+            v = modern.interval_seconds(v)
+        if v in (float("inf"), float("-inf")):
+            return datetime.timedelta(0)  # what psycopg gives for an infinite interval
         return datetime.timedelta(seconds=float(v))
     return v

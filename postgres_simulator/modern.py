@@ -53,7 +53,10 @@ def prepare(text: str, version: int) -> str:
     if version >= 16:
         text = re.sub(r"'\+infinity'", "'infinity'", text)
     else:
-        text = re.sub(r"(?i)'epoch\s+[^']*'(\s*::\s*timestamp)", r"'epoch'\1", text)
+        # 15 takes 'epoch' or 'infinity' among other fields and keeps only that word
+        text = re.sub(r"(?i)'([^']*\b(epoch|infinity)\b[^']*)'(\s*::\s*(timestamp|timestamptz|date))",
+                      lambda m: f"'{m.group(2).lower()}'{m.group(3)}" if m.group(1).strip().lower() not in ("epoch", "infinity", "+infinity", "-infinity")
+                      else m.group(0), text)
     return text
 
 
@@ -340,6 +343,20 @@ def install(fn, version=17):
     fn("pg_uuid_version", 1, uuid_version)
     fn("pg_uuid_timestamp", 1, uuid_timestamp)
     fn("pg_size_bytes", 2, size_bytes)
+    def to_interval(v):
+        if v is None or isinstance(v, (int, float)):
+            return v
+        if version < 17 and re.fullmatch(r"\s*[+-]?infinity\s*", str(v), re.I):
+            raise errors.InvalidDatetimeFormat(f'invalid input syntax for type interval: "{v}"')
+        return interval_seconds(v)
+    fn("pg_to_interval", 1, to_interval)
+
+    def add_seconds(ts, seconds, sign):
+        if ts is None or seconds is None:
+            return None
+        when = datetime.datetime.fromisoformat(str(ts)) + datetime.timedelta(seconds=sign * float(seconds))
+        return when.strftime("%Y-%m-%d %H:%M:%S") + (f".{when.microsecond:06d}".rstrip("0") if when.microsecond else "")
+    fn("pg_add_seconds", 3, add_seconds)
     fn("pg_zoned_add", 4, zoned_add)
     fn("pg_to_timestamp_fmt", 2, lambda v, f: to_timestamp_fmt(v, f, version))
 
@@ -458,16 +475,22 @@ def rewrite(tree, version: int, probe):
                 out = exp.Boolean(this=ok)
                 out.meta["pgname"] = name
                 return out
-            if name == "date_subtract" and len(args) == 3:
-                return _zoned(args[0], args[1], args[2], exp.Sub, name)
+            if name == "date_subtract" and len(args) in (2, 3):
+                return _zoned(args[0], args[1], args[2] if len(args) == 3 else exp.Literal.string("UTC"), exp.Sub, name)
+        if isinstance(node, exp.DateAdd) and node.args.get("unit") is None and version >= 16:   # the session's zone
+            return _zoned(node.this, node.expression, exp.Literal.string("UTC"), exp.Add, "date_add")
         if isinstance(node, exp.DateAdd) and isinstance(node.args.get("unit"), exp.Var) and \
                 node.args["unit"].name.upper() not in ("DAY", "MONTH", "YEAR", "HOUR", "MINUTE", "SECOND", "WEEK"):
             return _zoned(node.this, node.expression, exp.Literal.string(node.args["unit"].name), exp.Add, "date_add")
         if isinstance(node, exp.Anonymous) and node.name.lower() == "pg_to_timestamp_fmt":
             return _call("pg_to_timestamp_fmt", *node.expressions, kind="timestamptz", pgname="to_timestamp")
         if isinstance(node, exp.Cast) and node.to.is_type("interval") and isinstance(node.this, exp.Literal) and \
-                node.this.is_string and isinstance(node.parent, (exp.Select, exp.Alias)):
-            out = exp.Literal.number(interval_seconds(node.this.name))     # an interval value shown as it is
+                node.this.is_string:
+            if isinstance(node.parent, (exp.Add, exp.Sub, exp.GenerateSeries, exp.ExplodingGenerateSeries, exp.DateAdd)):
+                # date arithmetic and series read the interval's text
+                return exp.Interval(this=exp.Literal.string(node.this.name))
+            seconds = interval_seconds(node.this.name)                      # elsewhere an interval is its seconds
+            out = exp.Literal.number(seconds if abs(seconds) != float("inf") else ("-9e999" if seconds < 0 else "9e999"))
             out.meta["pgtype"], out.meta["pgname"] = ("interval", None), "interval"
             return out
         if isinstance(node, exp.Rand) and node.args.get("lower") is not None:
@@ -591,6 +614,8 @@ def interval_seconds(text: str) -> float:
         total += -part if m.group(1) == "-" else part
     if re.search(r"\bago\b", t):
         total = -total
+    if re.fullmatch(r"[+-]?infinity", t):
+        return float("-inf") if t.startswith("-") else float("inf")
     return total
 
 
