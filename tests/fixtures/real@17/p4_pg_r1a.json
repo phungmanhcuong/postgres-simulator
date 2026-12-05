@@ -1,0 +1,2130 @@
+[
+ {
+  "name": "json_object_null_and_absent_on_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "def_null",
+     "abs_null",
+     "fmt_json"
+    ],
+    "rows": [
+     [
+      {
+       "a": 1,
+       "b": null
+      },
+      {
+       "a": 1
+      },
+      {
+       "nested": {
+        "x": 1
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "as_text",
+     "is_jsonb"
+    ],
+    "rows": [
+     [
+      "{\"k\" : \"v\", \"n\" : 2}",
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_object_zero_args_vs_legacy_array",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "legacy_obj"
+    ],
+    "rows": [
+     [
+      {
+       "k": "v",
+       "n": "1"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "empty_obj"
+    ],
+    "rows": [
+     [
+      {}
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "std_obj"
+    ],
+    "rows": [
+     [
+      {
+       "k": "v"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_object_unique_keys_and_null_key_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "dup_text",
+     "dup_jsonb"
+    ],
+    "rows": [
+     [
+      "{\"a\" : 1, \"a\" : 2}",
+      {
+       "a": 2
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22030",
+    "kind": "DuplicateJsonObjectKeyValue",
+    "message": "duplicate JSON object key value: \"a\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22004",
+    "kind": "NullValueNotAllowed",
+    "message": "null value not allowed for object key"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_array_absent_vs_null_on_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "empty_arr",
+     "def_absent"
+    ],
+    "rows": [
+     [
+      [],
+      [
+       1,
+       "x"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "with_null",
+     "fmt_arr"
+    ],
+    "rows": [
+     [
+      [
+       1,
+       null,
+       "x"
+      ],
+      [
+       {
+        "a": 1
+       },
+       "{\"a\":1}"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_array_subquery_constructor",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "desc_arr",
+     "empty_subq"
+    ],
+    "rows": [
+     [
+      [
+       "third",
+       "second",
+       "first"
+      ],
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_objectagg_null_handling_and_unique_keys",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "grp",
+     "keep_null",
+     "drop_null"
+    ],
+    "rows": [
+     [
+      "g1",
+      {
+       "a": 10,
+       "b": null
+      },
+      {
+       "a": 10
+      }
+     ],
+     [
+      "g2",
+      {
+       "x": null,
+       "y": null
+      },
+      {}
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "empty_agg"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22030",
+    "kind": "DuplicateJsonObjectKeyValue",
+    "message": "duplicate JSON object key value"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_arrayagg_order_null_and_filter",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "grp",
+     "def_abs",
+     "keep_null",
+     "filtered"
+    ],
+    "rows": [
+     [
+      "a",
+      [
+       30,
+       10
+      ],
+      [
+       10,
+       null,
+       30
+      ],
+      [
+       30
+      ]
+     ],
+     [
+      "b",
+      [],
+      [
+       null,
+       null
+      ],
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "is_json_predicates_over_table_values",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 7
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 7,
+    "columns": [
+     "id",
+     "is_j",
+     "not_j",
+     "is_obj",
+     "is_arr",
+     "is_scl",
+     "txt_uniq_obj",
+     "txt_uniq_arr",
+     "jb_uniq_obj"
+    ],
+    "rows": [
+     [
+      1,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true
+     ],
+     [
+      2,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+     ],
+     [
+      3,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+     ],
+     [
+      4,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+     ],
+     [
+      5,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+     ],
+     [
+      6,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+     ],
+     [
+      7,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_constructor_unique_keys_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "basic_j",
+     "dup_j",
+     "null_j"
+    ],
+    "rows": [
+     [
+      {
+       "a": 1,
+       "b": 2
+      },
+      "{\"a\": 1, \"a\": 2}",
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22030",
+    "kind": "DuplicateJsonObjectKeyValue",
+    "message": "duplicate JSON object key value"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_scalar_types_and_3way_is_json_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "j_int",
+     "j_num",
+     "j_bool",
+     "j_str",
+     "j_date",
+     "j_ts",
+     "j_null"
+    ],
+    "rows": [
+     [
+      42,
+      {
+       "$float": -12.5
+      },
+      true,
+      "a\"b",
+      "2025-06-15",
+      "2025-06-15T10:30:00+00:00",
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "check_scalar"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_serialize_text_bytea_and_error_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "j_txt",
+     "jb_vc",
+     "j_hex"
+    ],
+    "rows": [
+     [
+      1,
+      "{\"a\":1}",
+      "\u0001",
+      "7b2261223a317d"
+     ],
+     [
+      2,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type json"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_exists_lax_strict_and_on_error_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "lax_hit",
+     "strict_def",
+     "strict_true",
+     "strict_unk",
+     "pass_ok"
+    ],
+    "rows": [
+     [
+      1,
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     [
+      2,
+      false,
+      false,
+      true,
+      null,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "2203A",
+    "kind": "SqlJsonMemberNotFound",
+    "message": "JSON object does not contain key \"tags\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_value_returning_types_and_passing_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "name_txt",
+     "age_i",
+     "rate_n",
+     "act_b",
+     "dt",
+     "picked"
+    ],
+    "rows": [
+     [
+      "Ada",
+      36,
+      {
+       "$dec": "12.50"
+      },
+      true,
+      {
+       "$date": "2025-01-15"
+      },
+      9
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_value_on_empty_vs_on_error_lax_strict_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "lax_miss",
+     "strict_miss",
+     "cast_fail"
+    ],
+    "rows": [
+     [
+      10,
+      20,
+      20
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22035",
+    "kind": "NoSqlJsonItem",
+    "message": "no SQL/JSON item found for specified path"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type integer: \"abc\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_value_non_scalar_error_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "def_null",
+     "def_str"
+    ],
+    "rows": [
+     [
+      null,
+      "not_scalar"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "2203F",
+    "kind": "SqlJsonScalarRequired",
+    "message": "JSON path expression in JSON_VALUE must return single scalar item"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_query_wrappers_conditional_unconditional_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "s_raw",
+     "s_cond",
+     "s_uncond",
+     "arr_cond",
+     "arr_uncond",
+     "multi_null",
+     "multi_cond"
+    ],
+    "rows": [
+     [
+      1,
+      1,
+      [
+       1
+      ],
+      [
+       1,
+       2
+      ],
+      [
+       [
+        1,
+        2
+       ]
+      ],
+      null,
+      [
+       1,
+       2,
+       3
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22034",
+    "kind": "MoreThanOneSqlJsonItem",
+    "message": "JSON path expression in JSON_QUERY must return single item when no wrapper is requested"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_query_quotes_and_empty_clauses_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "keep_s",
+     "omit_s",
+     "omit_n",
+     "empty_arr",
+     "empty_obj",
+     "def_obj"
+    ],
+    "rows": [
+     [
+      "\"hi\"",
+      "hi",
+      "5",
+      [],
+      {},
+      {
+       "x": 0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22035",
+    "kind": "NoSqlJsonItem",
+    "message": "no SQL/JSON item found for specified path"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_basic_ordinality_types_exists_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "ord",
+     "name",
+     "qty",
+     "price",
+     "has_note",
+     "code"
+    ],
+    "rows": [
+     [
+      1,
+      "pen",
+      3,
+      {
+       "$dec": "1.50"
+      },
+      true,
+      10
+     ],
+     [
+      2,
+      "pad",
+      0,
+      {
+       "$dec": "4.25"
+      },
+      false,
+      -1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_path_and_format_json_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "dept_ord",
+     "dept",
+     "tags",
+     "emp_ord",
+     "emp"
+    ],
+    "rows": [
+     [
+      1,
+      "eng",
+      [
+       "be",
+       "db"
+      ],
+      1,
+      "al"
+     ],
+     [
+      1,
+      "eng",
+      [
+       "be",
+       "db"
+      ],
+      2,
+      "bo"
+     ],
+     [
+      2,
+      "ops",
+      "sre",
+      1,
+      "cy"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_error_empty_vs_error_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "x"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "2203A",
+    "kind": "SqlJsonMemberNotFound",
+    "message": "JSON object does not contain key \"missing\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_enhanced_literals_and_type_methods_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "pg16_lit"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "pg17_conv1"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "pg17_conv2"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sql_json_three_version_ladder",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "obj",
+     "ok"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "alpha": 7
+      },
+      true
+     ],
+     [
+      2,
+      {
+       "beta": 9
+      },
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "extracted",
+     "ser"
+    ],
+    "rows": [
+     [
+      1,
+      7,
+      "\u0001"
+     ],
+     [
+      2,
+      9,
+      "\u0001"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_objectagg_fed_to_json_query_3way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "agg_obj"
+    ],
+    "rows": [
+     [
+      {
+       "a": 10,
+       "b": 20,
+       "c": 30
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "vals"
+    ],
+    "rows": [
+     [
+      [
+       10,
+       20,
+       30
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_implicit_alias_trap_pg15",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?",
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      31,
+      15,
+      5,
+      1000
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_trailing_junk_breaking_change",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "trailing junk after numeric literal at or near \"123abc\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "trailing junk after numeric literal at or near \"1_000_\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "trailing junk after numeric literal at or near \"1__000\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_nondecimal_and_underscore_exprs",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sum_int",
+     "perm",
+     "sum_dec",
+     "sci"
+    ],
+    "rows": [
+     [
+      51,
+      1005,
+      {
+       "$dec": "1235.00"
+      },
+      {
+       "$dec": "1000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "as_bigint",
+     "as_numeric"
+    ],
+    "rows": [
+     [
+      4294967296,
+      {
+       "$dec": "18446744073709551616"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "text_to_int_nondecimal_and_underscore_casts",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "h_pos",
+     "h_neg",
+     "h_u",
+     "oct_s",
+     "bin_b",
+     "dec_u"
+    ],
+    "rows": [
+     [
+      16,
+      -31,
+      255,
+      15,
+      21,
+      1000000
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "p_hex",
+     "p_bin",
+     "p_under"
+    ],
+    "rows": [
+     [
+      42,
+      240,
+      2500
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "text_to_numeric_nondecimal_and_underscore_casts",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "big_hex",
+     "oct_n",
+     "bin_n",
+     "dec_n",
+     "neg_hex"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "18446744073709551616"
+      },
+      {
+       "$dec": "262143"
+      },
+      {
+       "$dec": "240"
+      },
+      {
+       "$dec": "1234.5678"
+      },
+      {
+       "$dec": "-255"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input syntax for type numeric: \"0x10.5\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "text_to_int_hex_overflow_sqlstate_diff",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "min_int4"
+    ],
+    "rows": [
+     [
+      -2147483648
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value \"0x80000000\" is out of range for type integer"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value \"0x8000\" is out of range for type smallint"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "subquery_in_from_no_alias_and_nested",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "grp",
+     "total"
+    ],
+    "rows": [
+     [
+      "a",
+      30
+     ],
+     [
+      "b",
+      15
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "column1",
+     "column2"
+    ],
+    "rows": [
+     [
+      1,
+      "one"
+     ],
+     [
+      2,
+      "two"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "subquery_no_alias_in_joins",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "name",
+     "spend"
+    ],
+    "rows": [
+     [
+      1,
+      "Ann",
+      75
+     ],
+     [
+      2,
+      "Bob",
+      40
+     ],
+     [
+      3,
+      "Cal",
+      0
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "name",
+     "cnt"
+    ],
+    "rows": [
+     [
+      1,
+      "Ann",
+      2
+     ],
+     [
+      2,
+      "Bob",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "factor"
+    ],
+    "rows": [
+     [
+      1,
+      10
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      3,
+      10
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "subquery_no_alias_ambiguous_column_sqlstate_diff",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42702",
+    "kind": "AmbiguousColumn",
+    "message": "column reference \"id\" is ambiguous"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "update_from_subquery_no_alias",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "price"
+    ],
+    "rows": [
+     [
+      1,
+      30
+     ],
+     [
+      2,
+      50
+     ],
+     [
+      3,
+      80
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "delete_using_subquery_no_alias",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "status"
+    ],
+    "rows": [
+     [
+      1,
+      "open"
+     ],
+     [
+      3,
+      "paid"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "math_erf_and_erfc_pg16",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "e0",
+     "ec0",
+     "e_inf",
+     "e_ninf",
+     "ec_inf",
+     "ec_ninf",
+     "e_null"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": -1.0
+      },
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 2.0
+      },
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "e1",
+     "ec1",
+     "identity_sum"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "0.842701"
+      },
+      {
+       "$dec": "0.157299"
+      },
+      {
+       "$dec": "1.000000000000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "math_to_bin_and_to_oct_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42725",
+    "kind": "AmbiguousFunction",
+    "message": "function to_bin(smallint) is not unique"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "b_neg32",
+     "b_neg64",
+     "o_neg32",
+     "o_neg64",
+     "o_big"
+    ],
+    "rows": [
+     [
+      "11111111111111111111111111111111",
+      "1111111111111111111111111111111111111111111111111111111111111111",
+      "37777777777",
+      "1777777777777777777777",
+      "20000000000"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "aggregate_any_value_nulls_and_groups_pg16",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "grp",
+     "av",
+     "av_filt"
+    ],
+    "rows": [
+     [
+      "a",
+      "same",
+      null
+     ],
+     [
+      "b",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "win_av"
+    ],
+    "rows": [
+     [
+      1,
+      "same"
+     ],
+     [
+      2,
+      "same"
+     ],
+     [
+      3,
+      "same"
+     ],
+     [
+      4,
+      "same"
+     ],
+     [
+      5,
+      null
+     ],
+     [
+      6,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_sample_deterministic_and_negative_error_pg16",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "sample size must be between 0 and 1"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "sample size must be between 0 and 2"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_shuffle_deterministic_and_length_pg16",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sh_one",
+     "sh_same",
+     "sh_empty",
+     "sh_null",
+     "sh_len"
+    ],
+    "rows": [
+     [
+      [
+       9
+      ],
+      [
+       5,
+       5,
+       5
+      ],
+      [],
+      null,
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "uuid_extract_version_variants_pg17",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 9
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 9,
+    "columns": [
+     "id",
+     "ver"
+    ],
+    "rows": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      3
+     ],
+     [
+      3,
+      4
+     ],
+     [
+      4,
+      5
+     ],
+     [
+      5,
+      7
+     ],
+     [
+      6,
+      null
+     ],
+     [
+      7,
+      null
+     ],
+     [
+      8,
+      null
+     ],
+     [
+      9,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]

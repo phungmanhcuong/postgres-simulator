@@ -1,0 +1,916 @@
+[
+ {
+  "name": "json_object_null_and_absent_on_null",
+  "service": "postgres",
+  "expect": "PG 15 fails with 42601 on SQL/JSON JSON_OBJECT syntax; PG 16 and 17 support VALUE/colon pairs, default NULL ON NULL vs ABSENT ON NULL, FORMAT JSON, RETURNING text and RETURNING jsonb.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_OBJECT('a' VALUE 1, 'b' VALUE NULL) AS def_null, JSON_OBJECT('a': 1, 'b': NULL ABSENT ON NULL) AS abs_null, JSON_OBJECT('nested': '{\"x\":1}' FORMAT JSON) AS fmt_json"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT('k': 'v', 'n': 2 RETURNING text) AS as_text, (JSON_OBJECT('k': 'v', 'n': 2 RETURNING jsonb) @> '{\"n\":2}'::jsonb) AS is_jsonb"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_object_zero_args_vs_legacy_array",
+  "service": "postgres",
+  "expect": "Legacy json_object(text[]) works on PG 15, 16 and 17, but zero-arg JSON_OBJECT() fails 42883 on PG 15 and JSON_OBJECT('k': 'v') fails 42601 on PG 15 while both succeed on PG 16 and 17.",
+  "steps": [
+   {
+    "sql": "SELECT json_object(ARRAY['k', 'v', 'n', '1']) AS legacy_obj"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT() AS empty_obj"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT('k': 'v') AS std_obj"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_object_unique_keys_and_null_key_errors",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on all forms; PG 16 and 17 allow duplicate keys with WITHOUT UNIQUE KEYS, deduplicate in RETURNING jsonb, fail 22030 on WITH UNIQUE KEYS and fail 22004 on a NULL key even with ABSENT ON NULL.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_OBJECT('a': 1, 'a': 2 WITHOUT UNIQUE KEYS RETURNING text) AS dup_text, JSON_OBJECT('a': 1, 'a': 2 RETURNING jsonb) AS dup_jsonb"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT('a': 1, 'a': 2 WITH UNIQUE KEYS)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECT(NULL::text: 1 ABSENT ON NULL)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_array_absent_vs_null_on_null",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883/42601 on JSON_ARRAY; PG 16 and 17 default JSON_ARRAY to ABSENT ON NULL (opposite of JSON_OBJECT), include NULL only with NULL ON NULL, and support FORMAT JSON and RETURNING jsonb.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_ARRAY() AS empty_arr, JSON_ARRAY(1, NULL, 'x') AS def_absent"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_ARRAY(1, NULL, 'x' NULL ON NULL) AS with_null, JSON_ARRAY('{\"a\":1}' FORMAT JSON, '{\"a\":1}' RETURNING jsonb) AS fmt_arr"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_array_subquery_constructor",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on JSON_ARRAY(SELECT ...); PG 16 and 17 build an ordered JSON array and return empty [] (not SQL NULL) when the subquery produces zero rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ja_items (id INT PRIMARY KEY, label TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO ja_items (id, label) VALUES (1, %s), (2, %s), (3, %s)",
+    "params": [
+     "first",
+     "second",
+     "third"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT JSON_ARRAY(SELECT label FROM ja_items ORDER BY id DESC RETURNING jsonb) AS desc_arr, JSON_ARRAY(SELECT label FROM ja_items WHERE id < 0) AS empty_subq"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_objectagg_null_handling_and_unique_keys",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on JSON_OBJECTAGG; PG 16 and 17 support NULL ON NULL vs ABSENT ON NULL (returning SQL NULL for empty input) and raise 22030 instead of 42601 on duplicate keys with WITH UNIQUE KEYS.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE joa_data (id INT PRIMARY KEY, grp TEXT NOT NULL, k TEXT NOT NULL, v INT)"
+   },
+   {
+    "sql": "INSERT INTO joa_data (id, grp, k, v) VALUES (1, 'g1', 'a', 10), (2, 'g1', 'b', NULL), (3, 'g2', 'x', NULL), (4, 'g2', 'y', NULL), (5, 'g3', 'd', 1), (6, 'g3', 'd', 2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, JSON_OBJECTAGG(k VALUE v NULL ON NULL RETURNING jsonb) AS keep_null, JSON_OBJECTAGG(k VALUE v ABSENT ON NULL RETURNING jsonb) AS drop_null FROM joa_data WHERE grp IN ('g1', 'g2') GROUP BY grp ORDER BY grp"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECTAGG(k: v RETURNING jsonb) AS empty_agg FROM joa_data WHERE id < 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECTAGG(k: v WITH UNIQUE KEYS RETURNING jsonb) FROM joa_data WHERE grp = 'g3'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_arrayagg_order_null_and_filter",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on JSON_ARRAYAGG; PG 16 and 17 default to ABSENT ON NULL (all-NULL group yields SQL NULL), include JSON nulls with NULL ON NULL, and honor inner ORDER BY, RETURNING jsonb and FILTER.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE jaa_data (id INT PRIMARY KEY, grp TEXT NOT NULL, v INT)"
+   },
+   {
+    "sql": "INSERT INTO jaa_data (id, grp, v) VALUES (1, 'a', 10), (2, 'a', NULL), (3, 'a', 30), (4, 'b', NULL), (5, 'b', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, JSON_ARRAYAGG(v ORDER BY id DESC) AS def_abs, JSON_ARRAYAGG(v ORDER BY id NULL ON NULL RETURNING jsonb) AS keep_null, JSON_ARRAYAGG(v ORDER BY id) FILTER (WHERE v > 15) AS filtered FROM jaa_data GROUP BY grp ORDER BY grp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "is_json_predicates_over_table_values",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on IS JSON predicates; PG 16 and 17 evaluate VALUE/OBJECT/ARRAY/SCALAR, return SQL NULL for NULL input, check recursive WITH UNIQUE KEYS on text/json, and see deduplicated jsonb as unique.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE json_docs (id INT PRIMARY KEY, raw_txt TEXT, jb JSONB)"
+   },
+   {
+    "sql": "INSERT INTO json_docs (id, raw_txt, jb) VALUES (1, '{\"a\":1,\"b\":2}', '{\"a\":1,\"b\":2}'), (2, '{\"a\":1,\"a\":2}', '{\"a\":1,\"a\":2}'), (3, '[{\"k\":1,\"k\":2}]', '[{\"k\":1,\"k\":2}]'), (4, '\"hello\"', '\"hello\"'), (5, 'null', 'null'), (6, '{not json', NULL), (7, NULL, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, raw_txt IS JSON AS is_j, raw_txt IS NOT JSON AS not_j, raw_txt IS JSON OBJECT AS is_obj, raw_txt IS JSON ARRAY AS is_arr, raw_txt IS JSON SCALAR AS is_scl, raw_txt IS JSON OBJECT WITH UNIQUE KEYS AS txt_uniq_obj, raw_txt IS JSON ARRAY WITH UNIQUE KEYS AS txt_uniq_arr, jb IS JSON OBJECT WITH UNIQUE KEYS AS jb_uniq_obj FROM json_docs ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_constructor_unique_keys_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42883/42601 on the SQL/JSON JSON() constructor; PG 17 parses JSON text with WITHOUT UNIQUE KEYS and raises 22030 (instead of 42601) on duplicate keys with WITH UNIQUE KEYS.",
+  "steps": [
+   {
+    "sql": "SELECT JSON('{\"a\": 1, \"b\": 2}') AS basic_j, JSON('{\"a\": 1, \"a\": 2}' WITHOUT UNIQUE KEYS)::text AS dup_j, JSON(NULL::text) AS null_j"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON('{\"a\": 1, \"a\": 2}' WITH UNIQUE KEYS)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_scalar_types_and_3way_is_json_pg17",
+  "service": "postgres",
+  "expect": "Step 1 fails 42883 on PG 15 and 16 and succeeds on PG 17 (returning SQL NULL for NULL input); Step 2 gives a 3-way split: 42601 on PG 15 (no IS JSON), 42883 on PG 16 (no JSON_SCALAR), and true on PG 17.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_SCALAR(42) AS j_int, JSON_SCALAR(-12.5) AS j_num, JSON_SCALAR(true) AS j_bool, JSON_SCALAR('a\"b') AS j_str, JSON_SCALAR(DATE '2025-06-15') AS j_date, JSON_SCALAR(TIMESTAMPTZ '2025-06-15 10:30:00+00') AS j_ts, JSON_SCALAR(NULL) AS j_null"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_SCALAR(42) IS JSON SCALAR AS check_scalar"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_serialize_text_bytea_and_error_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42883/42601 on JSON_SERIALIZE; PG 17 serializes json/jsonb to text, varchar or bytea and raises 22P02 (instead of 42883) on invalid JSON text input.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ser_docs (id INT PRIMARY KEY, j JSON, jb JSONB)"
+   },
+   {
+    "sql": "INSERT INTO ser_docs (id, j, jb) VALUES (1, '{\"a\":1}', '{\"a\": 1}'), (2, NULL, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, JSON_SERIALIZE(j) AS j_txt, JSON_SERIALIZE(jb RETURNING varchar(20)) AS jb_vc, encode(JSON_SERIALIZE(j RETURNING bytea), 'hex') AS j_hex FROM ser_docs ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_SERIALIZE('{broken')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_exists_lax_strict_and_on_error_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42883/42601 on JSON_EXISTS; PG 17 supports lax/strict paths, PASSING variables, FALSE/TRUE/UNKNOWN ON ERROR, and raises 2203A (instead of 42601) for strict missing key with ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE je_docs (id INT PRIMARY KEY, doc JSONB NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO je_docs (id, doc) VALUES (1, '{\"score\": 80, \"tags\": [\"ok\"]}'), (2, '{\"score\": 40}')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, JSON_EXISTS(doc, '$.tags') AS lax_hit, JSON_EXISTS(doc, 'strict $.tags') AS strict_def, JSON_EXISTS(doc, 'strict $.tags' TRUE ON ERROR) AS strict_true, JSON_EXISTS(doc, 'strict $.tags' UNKNOWN ON ERROR) AS strict_unk, JSON_EXISTS(doc, '$ ? (@.score >= $min)' PASSING 50 AS min) AS pass_ok FROM je_docs ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_EXISTS(doc, 'strict $.tags' ERROR ON ERROR) FROM je_docs WHERE id = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_value_returning_types_and_passing_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42883/42601 on JSON_VALUE; PG 17 returns unquoted text by default, coerces to RETURNING int/numeric/boolean/date, and evaluates PASSING variables in path filters.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE jv_docs (id INT PRIMARY KEY, doc JSONB NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO jv_docs (id, doc) VALUES (1, '{\"name\":\"Ada\",\"age\":36,\"rate\":12.50,\"active\":true,\"joined\":\"2025-01-15\",\"items\":[{\"k\":\"x\",\"v\":9},{\"k\":\"y\",\"v\":4}]}')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE(doc, '$.name') AS name_txt, JSON_VALUE(doc, '$.age' RETURNING int) AS age_i, JSON_VALUE(doc, '$.rate' RETURNING numeric(10,2)) AS rate_n, JSON_VALUE(doc, '$.active' RETURNING boolean) AS act_b, JSON_VALUE(doc, '$.joined' RETURNING date) AS dt, JSON_VALUE(doc, '$.items[*] ? (@.k == $target).v' PASSING %s AS target RETURNING int) AS picked FROM jv_docs",
+    "params": [
+     "x"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_value_on_empty_vs_on_error_lax_strict_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601; PG 17 routes lax missing keys to ON EMPTY (10) but strict missing keys and cast failures to ON ERROR (20), and raises 22035 on ERROR ON EMPTY and 22P02 on cast ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\": 1}'::jsonb, '$.b' RETURNING int DEFAULT 10 ON EMPTY DEFAULT 20 ON ERROR) AS lax_miss, JSON_VALUE('{\"a\": 1}'::jsonb, 'strict $.b' RETURNING int DEFAULT 10 ON EMPTY DEFAULT 20 ON ERROR) AS strict_miss, JSON_VALUE('{\"a\": \"abc\"}'::jsonb, '$.a' RETURNING int DEFAULT 10 ON EMPTY DEFAULT 20 ON ERROR) AS cast_fail"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\": 1}'::jsonb, '$.b' ERROR ON EMPTY)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\": \"abc\"}'::jsonb, '$.a' RETURNING int ERROR ON ERROR)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_value_non_scalar_error_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42883/42601 on JSON_VALUE; PG 17 treats array/object results as errors (default NULL ON ERROR or DEFAULT fallback) and raises 2203F (sql_json_scalar_required) with ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\": [1, 2]}'::jsonb, '$.a') AS def_null, JSON_VALUE('{\"a\": {\"k\": 1}}'::jsonb, '$.a' DEFAULT 'not_scalar' ON ERROR) AS def_str"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\": [1, 2]}'::jsonb, '$.a' ERROR ON ERROR)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_query_wrappers_conditional_unconditional_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_QUERY; PG 17 distinguishes WITHOUT, WITH CONDITIONAL (does not double-wrap arrays) and WITH UNCONDITIONAL WRAPPER, and raises 22036 on multi-item WITHOUT WRAPPER ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_QUERY('{\"a\": 1}'::jsonb, '$.a' WITHOUT WRAPPER) AS s_raw, JSON_QUERY('{\"a\": 1}'::jsonb, '$.a' WITH CONDITIONAL WRAPPER) AS s_cond, JSON_QUERY('{\"a\": 1}'::jsonb, '$.a' WITH UNCONDITIONAL WRAPPER) AS s_uncond, JSON_QUERY('{\"a\": [1, 2]}'::jsonb, '$.a' WITH CONDITIONAL WRAPPER) AS arr_cond, JSON_QUERY('{\"a\": [1, 2]}'::jsonb, '$.a' WITH UNCONDITIONAL WRAPPER) AS arr_uncond, JSON_QUERY('[1, 2, 3]'::jsonb, '$[*]' WITHOUT WRAPPER) AS multi_null, JSON_QUERY('[1, 2, 3]'::jsonb, '$[*]' WITH CONDITIONAL WRAPPER) AS multi_cond"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_QUERY('[1, 2, 3]'::jsonb, '$[*]' WITHOUT WRAPPER ERROR ON ERROR)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_query_quotes_and_empty_clauses_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_QUERY; PG 17 supports KEEP QUOTES vs OMIT QUOTES with RETURNING text, EMPTY ARRAY/OBJECT and DEFAULT ON EMPTY, and raises 22035 (instead of 42601) with ERROR ON EMPTY.",
+  "steps": [
+   {
+    "sql": "SELECT JSON_QUERY('{\"s\": \"hi\", \"n\": 5}'::jsonb, '$.s' RETURNING text KEEP QUOTES) AS keep_s, JSON_QUERY('{\"s\": \"hi\", \"n\": 5}'::jsonb, '$.s' RETURNING text OMIT QUOTES) AS omit_s, JSON_QUERY('{\"s\": \"hi\", \"n\": 5}'::jsonb, '$.n' RETURNING text OMIT QUOTES) AS omit_n, JSON_QUERY('{\"s\": \"hi\"}'::jsonb, '$.missing' EMPTY ARRAY ON EMPTY) AS empty_arr, JSON_QUERY('{\"s\": \"hi\"}'::jsonb, '$.missing' EMPTY OBJECT ON EMPTY) AS empty_obj, JSON_QUERY('{\"s\": \"hi\"}'::jsonb, '$.missing' DEFAULT '{\"x\":0}'::jsonb ON EMPTY) AS def_obj"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_QUERY('{\"s\": \"hi\"}'::jsonb, '$.missing' ERROR ON EMPTY)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_basic_ordinality_types_exists_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_TABLE; PG 17 expands a constant JSON document into typed rows with FOR ORDINALITY, implicit and explicit PATH, EXISTS PATH, DEFAULT ON EMPTY and DEFAULT ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT ord, name, qty, price, has_note, code FROM JSON_TABLE('[{\"name\":\"pen\",\"qty\":3,\"price\":1.50,\"note\":\"blue\",\"code\":\"10\"},{\"name\":\"pad\",\"price\":4.25,\"code\":\"bad\"}]'::jsonb, '$[*]' COLUMNS (ord FOR ORDINALITY, name text, qty int PATH '$.qty' DEFAULT 0 ON EMPTY, price numeric(6,2) PATH '$.price', has_note boolean EXISTS PATH '$.note', code int PATH '$.code' DEFAULT -1 ON ERROR)) AS jt ORDER BY ord"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_nested_path_and_format_json_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_TABLE; PG 17 supports NESTED PATH with independent inner FOR ORDINALITY counters, FORMAT JSON WITH CONDITIONAL WRAPPER, and PASSING variables over a constant document.",
+  "steps": [
+   {
+    "sql": "SELECT dept_ord, dept, tags, emp_ord, emp FROM JSON_TABLE('[{\"dept\":\"eng\",\"tags\":[\"be\",\"db\"],\"emps\":[{\"n\":\"al\",\"lvl\":2},{\"n\":\"bo\",\"lvl\":5}]},{\"dept\":\"ops\",\"tags\":\"sre\",\"emps\":[{\"n\":\"cy\",\"lvl\":4}]}]'::jsonb, '$[*]' PASSING 2 AS min_lvl COLUMNS (dept_ord FOR ORDINALITY, dept text PATH '$.dept', tags jsonb FORMAT JSON PATH '$.tags' WITH CONDITIONAL WRAPPER, NESTED PATH '$.emps[*] ? (@.lvl >= $min_lvl)' COLUMNS (emp_ord FOR ORDINALITY, emp text PATH '$.n'))) AS jt ORDER BY dept_ord, emp_ord"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_table_on_error_empty_vs_error_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42601 on JSON_TABLE; PG 17 returns 0 rows for a strict missing root path with EMPTY ON ERROR, and raises 2203A (instead of 42601) with ERROR ON ERROR.",
+  "steps": [
+   {
+    "sql": "SELECT x FROM JSON_TABLE('{\"a\": 1}'::jsonb, 'strict $.missing' COLUMNS (x int PATH '$') EMPTY ON ERROR) AS jt ORDER BY x"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT x FROM JSON_TABLE('{\"a\": 1}'::jsonb, 'strict $.missing' COLUMNS (x int PATH '$') ERROR ON ERROR) AS jt"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "jsonpath_enhanced_literals_and_type_methods_3way",
+  "service": "postgres",
+  "expect": "3-way split via jsonb @?: Step 1 (0xFF and 1_000 in jsonpath) fails 42601 on PG 15 and returns true on PG 16 and 17; Steps 2 and 3 (.integer(), .boolean(), .string(), .decimal()) fail 42601 on PG 15 and 16 and return true on PG 17.",
+  "steps": [
+   {
+    "sql": "SELECT '{\"n\": 255, \"big\": 1000}'::jsonb @? '$ ? (@.n == 0xFF && @.big == 1_000)' AS pg16_lit"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{\"n\": \"42\", \"flag\": \"true\"}'::jsonb @? '$ ? (@.n.integer() == 42 && @.flag.boolean() == true)' AS pg17_conv1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{\"v\": 123, \"d\": \"12.50\"}'::jsonb @? '$ ? (@.v.string() == \"123\" && @.d.decimal(5, 2) == 12.50)' AS pg17_conv2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sql_json_three_version_ladder",
+  "service": "postgres",
+  "expect": "3-way ladder: Step 1 (JSON_OBJECT + IS JSON) fails 42601 on PG 15 and succeeds on PG 16 and 17; Step 2 (JSON_VALUE + JSON_SERIALIZE on constructed jsonb) fails 42601 on PG 15 and 16 and succeeds on PG 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ladder_t (id INT PRIMARY KEY, k TEXT NOT NULL, v INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO ladder_t (id, k, v) VALUES (1, 'alpha', 7), (2, 'beta', 9)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, JSON_OBJECT(k: v RETURNING jsonb) AS obj, JSON_OBJECT(k: v) IS JSON OBJECT AS ok FROM ladder_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, JSON_VALUE(JSON_OBJECT('k': k, 'v': v RETURNING jsonb), '$.v' RETURNING int) AS extracted, JSON_SERIALIZE(JSON_OBJECT('k': k RETURNING jsonb)) AS ser FROM ladder_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_objectagg_fed_to_json_query_3way",
+  "service": "postgres",
+  "expect": "3-way split: JSON_OBJECTAGG fails 42601 on PG 15 and succeeds on PG 16 and 17; wrapping it in JSON_QUERY(... WITH UNCONDITIONAL WRAPPER) fails 42601 on PG 15 and 16 and succeeds on PG 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE kv_chain (id INT PRIMARY KEY, k TEXT NOT NULL, v INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO kv_chain (id, k, v) VALUES (1, 'a', 10), (2, 'b', 20), (3, 'c', 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECTAGG(k: v RETURNING jsonb) AS agg_obj FROM kv_chain"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_QUERY(JSON_OBJECTAGG(k: v RETURNING jsonb), '$.*' WITH UNCONDITIONAL WRAPPER) AS vals FROM kv_chain"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_implicit_alias_trap_pg15",
+  "service": "postgres",
+  "expect": "All three versions succeed without error, but return DIFFERENT values: PG 15 parses 0x1F, 0o17, 0b101, 1_000 as numeric literals with implicit column aliases (0, 0, 0, 1), while PG 16 and 17 parse them as (31, 15, 5, 1000).",
+  "steps": [
+   {
+    "sql": "SELECT 0x1F, 0o17, 0b101, 1_000"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_trailing_junk_breaking_change",
+  "service": "postgres",
+  "expect": "Breaking change in PG 16: PG 15 succeeds on 123abc, 1_000_ and 1__000 (treating the suffix as an implicit column alias and returning 123, 1, 1), whereas PG 16 and 17 reject each with 42601 (trailing junk after numeric literal).",
+  "steps": [
+   {
+    "sql": "SELECT 123abc"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 1_000_"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 1__000"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "numeric_literals_nondecimal_and_underscore_exprs",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on non-decimal and underscored literals in expressions; PG 16 and 17 evaluate hex/oct/bin with underscores (including 0o_1_755), decimal/exponent underscores, and automatic int4 -> int8 -> numeric promotion.",
+  "steps": [
+   {
+    "sql": "SELECT 0x1_F + 0o_17 + 0b10_1 AS sum_int, 0o_1_755 AS perm, 1_234.5_6 + 0.4_4 AS sum_dec, 1_0e2 AS sci"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 0x1_0000_0000 AS as_bigint, 0x1_0000_0000_0000_0000 AS as_numeric"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "text_to_int_nondecimal_and_underscore_casts",
+  "service": "postgres",
+  "expect": "PG 15 fails 22P02 when casting hex, octal, binary or underscored text strings to smallint/int/bigint; PG 16 and 17 parse them cleanly for both literals and bound parameters.",
+  "steps": [
+   {
+    "sql": "SELECT '0x10'::int AS h_pos, '-0x1F'::int AS h_neg, '+0xF_F'::int AS h_u, '0o17'::smallint AS oct_s, '0b10101'::bigint AS bin_b, '1_000_000'::int AS dec_u"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT %s::int AS p_hex, %s::bigint AS p_bin, %s::int AS p_under",
+    "params": [
+     "0x2A",
+     "0b1111_0000",
+     "2_500"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "text_to_numeric_nondecimal_and_underscore_casts",
+  "service": "postgres",
+  "expect": "PG 15 fails 22P02 when casting arbitrary-precision hex/oct/bin or underscored decimal strings to numeric; PG 16 and 17 succeed, while fractional hex '0x10.5'::numeric still fails 22P02 on all versions.",
+  "steps": [
+   {
+    "sql": "SELECT '0x1_0000_0000_0000_0000'::numeric AS big_hex, '0o777_777'::numeric AS oct_n, '0b1111_0000'::numeric AS bin_n, '1_234.567_8'::numeric AS dec_n, '-0xFF'::numeric AS neg_hex"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '0x10.5'::numeric"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "text_to_int_hex_overflow_sqlstate_diff",
+  "service": "postgres",
+  "expect": "PG 15 raises 22P02 on all three; PG 16 and 17 accept '-0x80000000'::int (-2147483648) and raise 22003 (numeric_value_out_of_range, instead of 22P02) on '0x80000000'::int and '0x8000'::smallint.",
+  "steps": [
+   {
+    "sql": "SELECT '-0x80000000'::int AS min_int4"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '0x80000000'::int"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '0x8000'::smallint"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "subquery_in_from_no_alias_and_nested",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 (subquery/VALUES in FROM must have an alias); PG 16 and 17 allow omitting aliases on simple subqueries, nested subqueries and VALUES in FROM.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sq_sales (id INT PRIMARY KEY, grp TEXT NOT NULL, amt INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO sq_sales (id, grp, amt) VALUES (1, 'a', 10), (2, 'a', 20), (3, 'b', 5), (4, 'b', 15)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, total FROM (SELECT grp, SUM(amt) AS total FROM (SELECT grp, amt FROM sq_sales WHERE amt >= 10) GROUP BY grp) ORDER BY grp"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT column1, column2 FROM (VALUES (2, 'two'), (1, 'one')) ORDER BY column1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "subquery_no_alias_in_joins",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 when an unaliased subquery appears on the right side of INNER JOIN, LEFT JOIN USING or CROSS JOIN; PG 16 and 17 succeed.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j_users (id INT PRIMARY KEY, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE j_orders (oid INT PRIMARY KEY, uid INT NOT NULL, total INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO j_users (id, name) VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cal')"
+   },
+   {
+    "sql": "INSERT INTO j_orders (oid, uid, total) VALUES (10, 1, 50), (11, 1, 25), (12, 2, 40)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT j_users.id, j_users.name, COALESCE(sum_tot, 0) AS spend FROM j_users LEFT JOIN (SELECT uid, SUM(total) AS sum_tot FROM j_orders GROUP BY uid) ON j_users.id = uid ORDER BY j_users.id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, name, cnt FROM j_users JOIN (SELECT uid AS id, COUNT(*) AS cnt FROM j_orders GROUP BY uid) USING (id) ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT j_users.id, factor FROM j_users CROSS JOIN (SELECT 10 AS factor) ORDER BY j_users.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "subquery_no_alias_ambiguous_column_sqlstate_diff",
+  "service": "postgres",
+  "expect": "SQLSTATE differs: PG 15 fails at parse time with 42601 (subquery in FROM must have an alias), whereas PG 16 and 17 parse the unaliased subquery join and fail at analysis time with 42702 (ambiguous_column).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE amb_a (id INT PRIMARY KEY, v INT NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE amb_b (id INT PRIMARY KEY, w INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO amb_a (id, v) VALUES (1, 10)"
+   },
+   {
+    "sql": "INSERT INTO amb_b (id, w) VALUES (1, 20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, w FROM amb_a JOIN (SELECT id, w FROM amb_b) ON amb_a.id = id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "update_from_subquery_no_alias",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on UPDATE ... FROM (SELECT ...) without an alias; PG 16 and 17 execute the update and modify only the matching rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE upd_prod (id INT PRIMARY KEY, price INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO upd_prod (id, price) VALUES (1, 20), (2, 40), (3, 80)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE upd_prod SET price = new_price FROM (SELECT id AS pid, price + 10 AS new_price FROM upd_prod WHERE price < 50) WHERE upd_prod.id = pid"
+   },
+   {
+    "sql": "SELECT id, price FROM upd_prod ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "delete_using_subquery_no_alias",
+  "service": "postgres",
+  "expect": "PG 15 fails 42601 on DELETE ... USING (SELECT ...) without an alias; PG 16 and 17 delete the matching rows and leave the remaining rows intact.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE del_ord (id INT PRIMARY KEY, status TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO del_ord (id, status) VALUES (1, 'open'), (2, 'void'), (3, 'paid'), (4, 'void')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DELETE FROM del_ord USING (SELECT id AS oid FROM del_ord WHERE status = %s) WHERE del_ord.id = oid",
+    "params": [
+     "void"
+    ]
+   },
+   {
+    "sql": "SELECT id, status FROM del_ord ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "math_erf_and_erfc_pg16",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 (erf/erfc do not exist); PG 16 and 17 compute exact results at 0, +/-Infinity and NULL, and consistent rounded values at 0.5 and 1.",
+  "steps": [
+   {
+    "sql": "SELECT erf(0) AS e0, erfc(0) AS ec0, erf('Infinity'::float8) AS e_inf, erf('-Infinity'::float8) AS e_ninf, erfc('Infinity'::float8) AS ec_inf, erfc('-Infinity'::float8) AS ec_ninf, erf(NULL::float8) AS e_null"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT round(erf(1)::numeric, 6) AS e1, round(erfc(1)::numeric, 6) AS ec1, round((erf(0.5) + erfc(0.5))::numeric, 12) AS identity_sum"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "math_to_bin_and_to_oct_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42883 (to_bin/to_oct do not exist); PG 17 formats smallint/int/bigint to binary and octal strings including 32-bit vs 64-bit two's-complement representations for negative values.",
+  "steps": [
+   {
+    "sql": "SELECT to_bin(0) AS b0, to_bin(42) AS b42, to_bin(15::smallint) AS bs, to_oct(0) AS o0, to_oct(255) AS o255, to_bin(NULL::int) AS bnull"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT to_bin(-1) AS b_neg32, to_bin(-1::bigint) AS b_neg64, to_oct(-1) AS o_neg32, to_oct(-1::bigint) AS o_neg64, to_oct(2147483648::bigint) AS o_big"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "aggregate_any_value_nulls_and_groups_pg16",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 (any_value does not exist); PG 16 and 17 skip NULL inputs in GROUP BY and window PARTITION BY (returning SQL NULL only when all values are NULL or filtered out).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE av_t (id INT PRIMARY KEY, grp TEXT NOT NULL, v TEXT)"
+   },
+   {
+    "sql": "INSERT INTO av_t (id, grp, v) VALUES (1, 'a', NULL), (2, 'a', 'same'), (3, 'a', NULL), (4, 'a', 'same'), (5, 'b', NULL), (6, 'b', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, any_value(v) AS av, any_value(v) FILTER (WHERE id = 1) AS av_filt FROM av_t GROUP BY grp ORDER BY grp"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, any_value(v) OVER (PARTITION BY grp) AS win_av FROM av_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_sample_deterministic_and_negative_error_pg16",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 on array_sample; PG 16 and 17 return deterministic results on identical/singleton/empty/zero-sample arrays (clamping size above length) and raise 22023 (instead of 42883) on negative sample size.",
+  "steps": [
+   {
+    "sql": "SELECT array_sample(ARRAY[7, 7, 7], 2) AS s_same, array_sample(ARRAY[42], 5) AS s_clamp, array_sample(ARRAY[1, 2, 3], 0) AS s_zero, array_sample(ARRAY[]::int[], 2) AS s_empty"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT array_sample(ARRAY[1, 2], -1)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_shuffle_deterministic_and_length_pg16",
+  "service": "postgres",
+  "expect": "PG 15 fails 42883 on array_shuffle; PG 16 and 17 preserve singleton, uniform, empty and NULL arrays and keep array cardinality unchanged.",
+  "steps": [
+   {
+    "sql": "SELECT array_shuffle(ARRAY[9]) AS sh_one, array_shuffle(ARRAY[5, 5, 5]) AS sh_same, array_shuffle(ARRAY[]::int[]) AS sh_empty, array_shuffle(NULL::int[]) AS sh_null, cardinality(array_shuffle(ARRAY[10, 20, 30])) AS sh_len"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "uuid_extract_version_variants_pg17",
+  "service": "postgres",
+  "expect": "PG 15 and 16 fail 42883 (uuid_extract_version does not exist); PG 17 returns smallint version 1/3/4/5/7 for RFC 4122 variant UUIDs and SQL NULL for nil, max, non-RFC-4122 variant and NULL inputs.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE uuid_cases (id INT PRIMARY KEY, u UUID)"
+   },
+   {
+    "sql": "INSERT INTO uuid_cases (id, u) VALUES (1, '6ba7b810-9dad-11d1-80b4-00c04fd430c8'), (2, '6fa459ea-ee8a-3ca4-894e-db77e160355e'), (3, '550e8400-e29b-41d4-a716-446655440000'), (4, '886313e1-3b8a-5372-9b90-0c9aee199e5d'), (5, '018f2b1c-7e20-7000-8000-000000000001'), (6, '00000000-0000-0000-0000-000000000000'), (7, 'ffffffff-ffff-ffff-ffff-ffffffffffff'), (8, '550e8400-e29b-41d4-c716-446655440000'), (9, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, uuid_extract_version(u) AS ver FROM uuid_cases ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

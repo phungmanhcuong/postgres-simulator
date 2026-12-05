@@ -244,8 +244,14 @@ def install(db, fail, version=17):
             return v
         text = str(v).strip()
         if not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", text):
-            raise errors.InvalidTextRepresentation(f'invalid input syntax for type numeric: "{v}"')
-        return float(text) if ("." in text or "e" in text.lower()) else int(text)
+            n = versions.text_to_int(text, version)                  # 0x1F, 0o17, 0b1 from 16 on
+            if n is not None:
+                return n if abs(n) < 2 ** 63 else float(n)
+            if version >= 16 and re.fullmatch(r"[+-]?\d+(_\d+)*(\.\d+(_\d+)*)?([eE][+-]?\d+)?", text):
+                text = text.replace("_", "")
+            else:
+                raise errors.InvalidTextRepresentation(f'invalid input syntax for type numeric: "{v}"')
+        return float(text) if ("." in text or "e" in text.lower() or abs(int(text)) >= 2 ** 63) else int(text)
 
     def to_bool(v):
         if v is None or isinstance(v, int):
@@ -592,7 +598,11 @@ def install(db, fail, version=17):
     fn("pg_to_bigint", 1, lambda v: to_int(v, 63))
     fn("pg_to_smallint", 1, lambda v: to_int(v, 15))
     fn("pg_to_numeric", 1, to_numeric)
-    fn("pg_to_float", 1, lambda v: None if v is None else float(to_numeric(v)))
+    def to_float(v):
+        if isinstance(v, str) and v.strip().lower() in ("infinity", "+infinity", "-infinity", "inf", "+inf", "-inf", "nan"):
+            return float(v.strip().lower().replace("infinity", "inf"))
+        return None if v is None else float(to_numeric(v))
+    fn("pg_to_float", 1, to_float)
     fn("pg_to_bool", 1, to_bool)
     fn("pg_to_date", 1, to_date)
     fn("pg_to_timestamp", 1, to_timestamp)

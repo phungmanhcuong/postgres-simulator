@@ -341,6 +341,25 @@ def install(fn, version=17):
     fn("pg_uuid_version", 1, uuid_version)
     fn("pg_uuid_timestamp", 1, uuid_timestamp)
     fn("pg_size_bytes", 2, size_bytes)
+
+    def to_array(v):
+        if v is None:
+            return None
+        text = str(v).strip()
+        if text.startswith("["):
+            return text
+        if text.startswith("{") and text.endswith("}"):
+            body = text[1:-1].strip()
+            if not body:
+                return "[]"
+            items = []
+            for part in re.findall(r'"((?:[^"\\]|\\.)*)"|([^,]+)', body):
+                quoted, plain = part
+                value = quoted if quoted or plain == "" else plain.strip()
+                items.append(None if not quoted and value.upper() == "NULL" else value)
+            return json.dumps([_number_or_text(x) for x in items])
+        raise errors.Error(f'malformed array literal: "{v}"', "22P02")
+    fn("pg_to_array", 1, to_array)
     def to_interval(v):
         if v is None or isinstance(v, (int, float)):
             return v
@@ -448,9 +467,9 @@ def rewrite(tree, version: int, probe):
                 mean = args[0] if args else exp.Literal.number(0)
                 sd = args[1] if len(args) > 1 else exp.Literal.number(1)
                 return _call("pg_random_normal", mean, sd, kind="float", pgname=name)
-            if name in ("to_bin", "to_oct"):
-                return _call("pg_to_base", args[0], exp.Literal.number(2 if name == "to_bin" else 8),
-                             exp.Literal.number(32), kind="text", pgname=name)
+            if name in ("to_bin", "to_oct"):                 # the width of the argument's type is known later
+                return _call("pg_to_base_typed", args[0], exp.Literal.number(2 if name == "to_bin" else 8),
+                             kind="text", pgname=name)
             if name == "array_shuffle":
                 node2 = _call("pg_array_shuffle", args[0], pgname=name)
                 node2.meta["pgarray"] = args[0]
@@ -531,7 +550,21 @@ def rewrite(tree, version: int, probe):
             return sub
         return node
 
-    return tree.transform(change)
+    tree = tree.transform(change)
+    for _ in range(8):                  # calls inside the calls made above, which the walk does not enter
+        changed = False
+        for node in list(tree.find_all(exp.Column, exp.Anonymous, exp.JSONBPathExists, exp.MatchAgainst)):
+            if isinstance(node, exp.Anonymous) and node.meta.get("pgname"):
+                continue
+            if isinstance(node, exp.Column) and not (node.name == "_sj_first" and node.table == "_sj_q"):
+                continue
+            done = _sqljson_node(node, version, probe)
+            if done is not None and done is not node:
+                node.replace(done)
+                changed = True
+        if not changed:
+            break
+    return tree
 
 
 def _zoned(ts, interval, zone, op, name):
@@ -867,3 +900,15 @@ def _sj_table(node, version, probe):
     else:
         body = "SELECT " + ", ".join(f'CAST(NULL AS {k}) AS "{n}"' for n, k in zip(names, kinds)) + " WHERE false"
     return sqlglot.parse_one(f"SELECT * FROM ({body}) AS {alias}", read="postgres").args["from_"].this
+
+
+def _number_or_text(x):
+    if x is None:
+        return None
+    try:
+        return int(x)
+    except ValueError:
+        try:
+            return float(x)
+        except ValueError:
+            return x

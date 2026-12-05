@@ -1,0 +1,1508 @@
+[
+ {
+  "name": "merge_when_forms_and_conditions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "bal",
+     "status"
+    ],
+    "rows": [
+     [
+      1,
+      125,
+      "credited"
+     ],
+     [
+      3,
+      5,
+      "debited"
+     ],
+     [
+      4,
+      80,
+      "new"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_do_nothing_blocks_later_when",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "qty"
+    ],
+    "rows": [
+     [
+      1,
+      10
+     ],
+     [
+      2,
+      25
+     ],
+     [
+      4,
+      7
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_when_not_matched_by_target",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_when_not_matched_by_source_delete",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_when_not_matched_by_source_cond_update_and_do_nothing",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_merge_action_single_row",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_merge_action_all_actions_cte",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"BY\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_target_row_matched_twice",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "val"
+    ],
+    "rows": [
+     [
+      1,
+      17
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "21000",
+    "kind": "CardinalityViolation",
+    "message": "MERGE command cannot affect row a second time"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "val"
+    ],
+    "rows": [
+     [
+      1,
+      10
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_into_simple_view",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "cannot execute MERGE on relation \"active_v\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "merge_transaction_rollback",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "bal"
+    ],
+    "rows": [
+     [
+      1,
+      150
+     ],
+     [
+      3,
+      300
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "bal"
+    ],
+    "rows": [
+     [
+      1,
+      100
+     ],
+     [
+      2,
+      200
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_col_insert_error_and_default",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "428C9",
+    "kind": "GeneratedAlways",
+    "message": "cannot insert a non-DEFAULT value into column \"area\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "w",
+     "h",
+     "area"
+    ],
+    "rows": [
+     [
+      1,
+      3,
+      4,
+      12
+     ],
+     [
+      2,
+      5,
+      6,
+      30
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_col_update_error_and_recompute",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "total"
+    ],
+    "rows": [
+     [
+      1,
+      50
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "428C9",
+    "kind": "GeneratedAlways",
+    "message": "column \"total\" can only be updated to DEFAULT"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "total"
+    ],
+    "rows": [
+     [
+      1,
+      50
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_col_alter_set_expression",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_col_set_expression_rollback",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "x",
+     "y"
+    ],
+    "rows": [
+     [
+      1,
+      7,
+      17
+     ],
+     [
+      2,
+      3,
+      13
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_ordering_comparison_and_invalid_label",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "p"
+    ],
+    "rows": [
+     [
+      2,
+      "low"
+     ],
+     [
+      3,
+      "medium"
+     ],
+     [
+      1,
+      "high"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "lt1",
+     "lt2",
+     "gt1"
+    ],
+    "rows": [
+     [
+      true,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22P02",
+    "kind": "InvalidTextRepresentation",
+    "message": "invalid input value for enum prio: \"urgent\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_before_and_after_ordering",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "id",
+     "s"
+    ],
+    "rows": [
+     [
+      3,
+      "idea"
+     ],
+     [
+      5,
+      "draft"
+     ],
+     [
+      2,
+      "review"
+     ],
+     [
+      4,
+      "published"
+     ],
+     [
+      1,
+      "archived"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_new_value_same_txn_committed_type_fails",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "55P04",
+    "kind": "UnsafeNewEnumValueUsage",
+    "message": "unsafe use of new value \"green\" of enum type color"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_new_value_same_txn_created_type",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "55P04",
+    "kind": "UnsafeNewEnumValueUsage",
+    "message": "unsafe use of new value \"pending\" of enum type status_t"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_before_same_txn_created_type",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "55P04",
+    "kind": "UnsafeNewEnumValueUsage",
+    "message": "unsafe use of new value \"silver\" of enum type rank_t"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "enum_drop_type_while_in_use",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "2BP01",
+    "kind": "DependentObjectsStillExist",
+    "message": "cannot drop type flag_t because other objects depend on it"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_not_distinct_column_form",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"t_nnd_col_a_key\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "a",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      null,
+      null
+     ],
+     [
+      2,
+      10,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_not_distinct_table_form",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"uq_ab\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"uq_ab\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "a",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      1,
+      null
+     ],
+     [
+      2,
+      2,
+      null
+     ],
+     [
+      3,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_not_distinct_index_form",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"idx_code_nnd\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "code"
+    ],
+    "rows": [
+     [
+      1,
+      null
+     ],
+     [
+      2,
+      "x"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "add_primary_key_using_nulls_not_distinct_index",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "val"
+    ],
+    "rows": [
+     [
+      1,
+      "a"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "add_primary_key_using_regular_unique_index",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23502",
+    "kind": "NotNullViolation",
+    "message": "null value in column \"id\" of relation \"t_pk_reg\" violates not-null constraint"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "val"
+    ],
+    "rows": [
+     [
+      1,
+      "a"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "datetime_plus_infinity_input",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type date: \"+infinity\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "datetime_plus_infinity_insert_and_compare",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type timestamp with time zone: \"+infinity\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "datetime_epoch_with_other_fields",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ts"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "1970-01-01T00:00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "datetime_infinity_with_other_fields",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": null,
+    "kind": "DataError",
+    "message": "timestamp too large (after year 10K): 'infinity'"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "interval_ago_in_middle_vs_end",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "trailing_ago"
+    ],
+    "rows": [
+     [
+      {
+       "$interval": -93600.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "middle_ago"
+    ],
+    "rows": [
+     [
+      {
+       "$interval": -93600.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "interval_infinity_literals_and_table_order",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"infinity\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "date_add_and_date_subtract_with_timezone",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function date_add(timestamp with time zone, interval) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_tzh_tzm_baseline",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ts_plus",
+     "ts_minus"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-06-15T05:00:00+00:00"
+      },
+      {
+       "$ts": "2024-06-15T14:30:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_of_format_code",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "formatting field \"OF\" is only supported in to_char"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generate_series_timestamps_four_args",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "ts"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-03-09T12:00:00+00:00"
+      }
+     ],
+     [
+      {
+       "$ts": "2024-03-10T12:00:00+00:00"
+      }
+     ],
+     [
+      {
+       "$ts": "2024-03-11T12:00:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function generate_series(timestamp with time zone, timestamp with time zone, interval, unknown) does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]

@@ -1,0 +1,910 @@
+[
+ {
+  "name": "merge_when_forms_and_conditions",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: first matching WHEN clause wins (row 2 deleted, 1 credited, 3 debited, 4 inserted, 5 skipped, rowcount 4); traps emulators that fire multiple WHEN clauses per row.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE acct (id INT PRIMARY KEY, bal INT NOT NULL, status TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO acct (id, bal, status) VALUES (1, 100, 'open'), (2, 50, 'open'), (3, 10, 'open')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO acct AS t USING (VALUES (1, 25), (2, -50), (3, -5), (4, 80), (5, -10)) AS s(id, delta) ON t.id = s.id WHEN MATCHED AND t.bal + s.delta <= 0 THEN DELETE WHEN MATCHED AND s.delta > 0 THEN UPDATE SET bal = t.bal + s.delta, status = 'credited' WHEN MATCHED THEN UPDATE SET bal = t.bal + s.delta, status = 'debited' WHEN NOT MATCHED AND s.delta > 0 THEN INSERT (id, bal, status) VALUES (s.id, s.delta, 'new')"
+   },
+   {
+    "sql": "SELECT id, bal, status FROM acct ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_do_nothing_blocks_later_when",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: DO NOTHING consumes the candidate row so later WHEN clauses do not run and rowcount is 2 (not 4); traps emulators that fall through or count DO NOTHING.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE inv (id INT PRIMARY KEY, qty INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO inv (id, qty) VALUES (1, 10), (2, 20)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO inv AS t USING (VALUES (1, 0), (2, 5), (3, 0), (4, 7)) AS s(id, delta) ON t.id = s.id WHEN MATCHED AND s.delta = 0 THEN DO NOTHING WHEN MATCHED THEN UPDATE SET qty = t.qty + s.delta WHEN NOT MATCHED AND s.delta <= 0 THEN DO NOTHING WHEN NOT MATCHED THEN INSERT (id, qty) VALUES (s.id, s.delta)"
+   },
+   {
+    "sql": "SELECT id, qty FROM inv ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_when_not_matched_by_target",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 reject WHEN NOT MATCHED BY TARGET with 42601 (SELECT then fails 25P02); 17 accepts BY TARGET and updates row 1 plus inserts row 2.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id INT PRIMARY KEY, label TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO items (id, label) VALUES (1, 'a')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO items AS t USING (VALUES (1, 'a2'), (2, 'b')) AS s(id, label) ON t.id = s.id WHEN MATCHED THEN UPDATE SET label = s.label WHEN NOT MATCHED BY TARGET THEN INSERT (id, label) VALUES (s.id, s.label)"
+   },
+   {
+    "sql": "SELECT id, label FROM items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_when_not_matched_by_source_delete",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 reject WHEN NOT MATCHED BY SOURCE with 42601 (SELECT fails 25P02); 17 deletes unmatched target rows 1 and 3, updates 2, inserts 4 (rowcount 4).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE stock (id INT PRIMARY KEY, qty INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO stock (id, qty) VALUES (1, 10), (2, 20), (3, 30)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO stock AS t USING (VALUES (2, 25), (4, 40)) AS s(id, qty) ON t.id = s.id WHEN MATCHED THEN UPDATE SET qty = s.qty WHEN NOT MATCHED THEN INSERT (id, qty) VALUES (s.id, s.qty) WHEN NOT MATCHED BY SOURCE THEN DELETE"
+   },
+   {
+    "sql": "SELECT id, qty FROM stock ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_when_not_matched_by_source_cond_update_and_do_nothing",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 fail 42601 (SELECT fails 25P02); 17 runs conditional BY SOURCE clauses in order (skips 2 via DO NOTHING, deactivates 3, deletes 4, updates 1, rowcount 3).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE members (id INT PRIMARY KEY, active BOOLEAN NOT NULL, score INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO members (id, active, score) VALUES (1, true, 50), (2, true, 120), (3, true, 40), (4, false, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO members AS m USING (VALUES (1, 60)) AS s(id, score) ON m.id = s.id WHEN MATCHED THEN UPDATE SET score = s.score WHEN NOT MATCHED BY SOURCE AND m.score >= 100 THEN DO NOTHING WHEN NOT MATCHED BY SOURCE AND m.active THEN UPDATE SET active = false WHEN NOT MATCHED BY SOURCE THEN DELETE"
+   },
+   {
+    "sql": "SELECT id, active, score FROM members ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_merge_action_single_row",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 fail 42601 on MERGE ... RETURNING; 17 succeeds and returns ('UPDATE', 1, 'new') via merge_action().",
+  "steps": [
+   {
+    "sql": "CREATE TABLE kv (k INT PRIMARY KEY, v TEXT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO kv (k, v) VALUES (1, 'old')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO kv AS t USING (VALUES (1, 'new')) AS s(k, v) ON t.k = s.k WHEN MATCHED THEN UPDATE SET v = s.v WHEN NOT MATCHED THEN INSERT (k, v) VALUES (s.k, s.v) RETURNING merge_action() AS action, t.k, t.v"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_merge_action_all_actions_cte",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 fail 42601; 17 executes MERGE RETURNING inside a CTE and returns UPDATE (1), DELETE (3), INSERT (5) while omitting DO NOTHING rows 2 and 4.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ledger (id INT PRIMARY KEY, amt INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO ledger (id, amt) VALUES (1, 10), (2, 20), (3, 30), (4, 40)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH m AS (MERGE INTO ledger AS t USING (VALUES (1, 15), (2, 20), (5, 50)) AS s(id, amt) ON t.id = s.id WHEN MATCHED AND t.amt = s.amt THEN DO NOTHING WHEN MATCHED THEN UPDATE SET amt = s.amt WHEN NOT MATCHED BY TARGET THEN INSERT (id, amt) VALUES (s.id, s.amt) WHEN NOT MATCHED BY SOURCE AND t.id = 3 THEN DELETE WHEN NOT MATCHED BY SOURCE THEN DO NOTHING RETURNING merge_action() AS act, t.id, t.amt) SELECT act, id, amt FROM m ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_target_row_matched_twice",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: matching a target row twice succeeds when one branch is DO NOTHING, but fails with 21000 when two source rows both modify the same target row.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE dup_t (id INT PRIMARY KEY, val INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO dup_t (id, val) VALUES (1, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO dup_t AS t USING (VALUES (1, true, 5), (1, false, 7)) AS s(id, skip, delta) ON t.id = s.id WHEN MATCHED AND s.skip THEN DO NOTHING WHEN MATCHED THEN UPDATE SET val = t.val + s.delta"
+   },
+   {
+    "sql": "SELECT id, val FROM dup_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "MERGE INTO dup_t AS t USING (VALUES (1, 5), (1, 7)) AS s(id, delta) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = t.val + s.delta"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, val FROM dup_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_into_simple_view",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 reject MERGE on a view with 42809 (SELECT fails 25P02); 17 merges through auto-updatable view active_v, updating row 1 and inserting row 3.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE base_t (id INT PRIMARY KEY, val INT NOT NULL, active BOOLEAN NOT NULL DEFAULT true)"
+   },
+   {
+    "sql": "INSERT INTO base_t (id, val, active) VALUES (1, 10, true), (2, 20, false)"
+   },
+   {
+    "sql": "CREATE VIEW active_v AS SELECT id, val FROM base_t WHERE active"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO active_v AS v USING (VALUES (1, 15), (3, 30)) AS s(id, val) ON v.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val) VALUES (s.id, s.val)"
+   },
+   {
+    "sql": "SELECT id, val, active FROM base_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "merge_transaction_rollback",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: MERGE changes (update, delete, insert) are visible inside the transaction and completely undone after ROLLBACK.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tx_t (id INT PRIMARY KEY, bal INT NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO tx_t (id, bal) VALUES (1, 100), (2, 200)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO tx_t AS t USING (VALUES (1, 50), (2, -200), (3, 300)) AS s(id, delta) ON t.id = s.id WHEN MATCHED AND t.bal + s.delta = 0 THEN DELETE WHEN MATCHED THEN UPDATE SET bal = t.bal + s.delta WHEN NOT MATCHED THEN INSERT (id, bal) VALUES (s.id, s.delta)"
+   },
+   {
+    "sql": "SELECT id, bal FROM tx_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, bal FROM tx_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_col_insert_error_and_default",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: omitting a STORED generated column or passing DEFAULT succeeds, while inserting an explicit value fails with 428C9; baseline alongside PG 17 SET EXPRESSION.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE rect (id INT PRIMARY KEY, w INT NOT NULL, h INT NOT NULL, area INT GENERATED ALWAYS AS (w * h) STORED)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO rect (id, w, h) VALUES (1, 3, 4)"
+   },
+   {
+    "sql": "INSERT INTO rect (id, w, h, area) VALUES (2, 5, 6, DEFAULT)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO rect (id, w, h, area) VALUES (3, 2, 5, 10)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, w, h, area FROM rect ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_col_update_error_and_recompute",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: updating base column recomputes STORED column and SET total = DEFAULT succeeds, while SET total = 99 fails with 428C9.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE item (id INT PRIMARY KEY, price INT NOT NULL, qty INT NOT NULL, total INT GENERATED ALWAYS AS (price * qty) STORED)"
+   },
+   {
+    "sql": "INSERT INTO item (id, price, qty) VALUES (1, 10, 3)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE item SET qty = 5 WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, total FROM item ORDER BY id"
+   },
+   {
+    "sql": "UPDATE item SET total = DEFAULT WHERE id = 1"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE item SET total = 99 WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, total FROM item ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_col_alter_set_expression",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 fail 42601 on ALTER COLUMN ... SET EXPRESSION AS (following steps fail 25P02); 17 rewrites existing rows to base*3+1 (16, 31) and computes new row (13).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE prod (id INT PRIMARY KEY, base INT NOT NULL, calc INT GENERATED ALWAYS AS (base * 2) STORED)"
+   },
+   {
+    "sql": "INSERT INTO prod (id, base) VALUES (1, 5), (2, 10)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE prod ALTER COLUMN calc SET EXPRESSION AS (base * 3 + 1)"
+   },
+   {
+    "sql": "INSERT INTO prod (id, base) VALUES (3, 4)"
+   },
+   {
+    "sql": "SELECT id, base, calc FROM prod ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_col_set_expression_rollback",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 fail 42601 on SET EXPRESSION (SELECT fails 25P02); 17 applies x*x (y=49) then ROLLBACK reverts both stored value and expression back to x+10 (17, 13).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE metrics (id INT PRIMARY KEY, x INT NOT NULL, y INT GENERATED ALWAYS AS (x + 10) STORED)"
+   },
+   {
+    "sql": "INSERT INTO metrics (id, x) VALUES (1, 7)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE metrics ALTER COLUMN y SET EXPRESSION AS (x * x)"
+   },
+   {
+    "sql": "SELECT id, x, y FROM metrics ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO metrics (id, x) VALUES (2, 3)"
+   },
+   {
+    "sql": "SELECT id, x, y FROM metrics ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_ordering_comparison_and_invalid_label",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: enum sorts and compares by declaration order ('low' < 'medium' < 'high', not alphabetical) and rejects unknown label 'urgent' with 22P02.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE prio AS ENUM ('low', 'medium', 'high')"
+   },
+   {
+    "sql": "CREATE TABLE tasks (id INT PRIMARY KEY, p prio NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO tasks (id, p) VALUES (1, 'high'), (2, 'low'), (3, 'medium')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, p FROM tasks ORDER BY p, id"
+   },
+   {
+    "sql": "SELECT 'low'::prio < 'medium'::prio AS lt1, 'medium'::prio < 'high'::prio AS lt2, 'high'::prio > 'low'::prio AS gt1"
+   },
+   {
+    "sql": "INSERT INTO tasks (id, p) VALUES (4, 'urgent')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_before_and_after_ordering",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: ALTER TYPE ADD VALUE BEFORE/AFTER committed labels sets exact sort order idea < draft < review < published < archived after COMMIT.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE stage AS ENUM ('draft', 'published')"
+   },
+   {
+    "sql": "CREATE TABLE docs (id INT PRIMARY KEY, s stage NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TYPE stage ADD VALUE 'review' AFTER 'draft'"
+   },
+   {
+    "sql": "ALTER TYPE stage ADD VALUE 'idea' BEFORE 'draft'"
+   },
+   {
+    "sql": "ALTER TYPE stage ADD VALUE 'archived' AFTER 'published'"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO docs (id, s) VALUES (1, 'archived'), (2, 'review'), (3, 'idea'), (4, 'published'), (5, 'draft')"
+   },
+   {
+    "sql": "SELECT id, s FROM docs ORDER BY s, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_new_value_same_txn_committed_type_fails",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: using a newly ADD VALUE'd label in the same transaction fails with 55P04 even on PG 17 when the enum type was created in a prior committed transaction.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE color AS ENUM ('red', 'blue')"
+   },
+   {
+    "sql": "CREATE TABLE paint (id INT PRIMARY KEY, c color NOT NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TYPE color ADD VALUE 'green'"
+   },
+   {
+    "sql": "INSERT INTO paint (id, c) VALUES (1, 'green')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_new_value_same_txn_created_type",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 fail with 55P04 when using an ADD VALUE'd enum label in the same transaction (SELECT fails 25P02); 17 allows it when CREATE TYPE ran in that same transaction.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE status_t AS ENUM ('open', 'closed')"
+   },
+   {
+    "sql": "CREATE TABLE tickets (id INT PRIMARY KEY, st status_t NOT NULL)"
+   },
+   {
+    "sql": "ALTER TYPE status_t ADD VALUE 'pending'"
+   },
+   {
+    "sql": "INSERT INTO tickets (id, st) VALUES (1, 'open'), (2, 'pending')"
+   },
+   {
+    "sql": "SELECT id, st FROM tickets ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_add_value_before_same_txn_created_type",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 fail 55P04 on INSERT (SELECT fails 25P02); 17 allows ADD VALUE ... BEFORE and immediate use in the creating transaction, sorting bronze < silver < gold.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE rank_t AS ENUM ('bronze', 'gold')"
+   },
+   {
+    "sql": "CREATE TABLE medals (id INT PRIMARY KEY, r rank_t NOT NULL)"
+   },
+   {
+    "sql": "ALTER TYPE rank_t ADD VALUE 'silver' BEFORE 'gold'"
+   },
+   {
+    "sql": "INSERT INTO medals (id, r) VALUES (1, 'gold'), (2, 'silver'), (3, 'bronze')"
+   },
+   {
+    "sql": "SELECT id, r FROM medals ORDER BY r, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "enum_drop_type_while_in_use",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: DROP TYPE without CASCADE fails with 2BP01 while referenced by a table column, and succeeds once the dependent table is dropped.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE flag_t AS ENUM ('yes', 'no')"
+   },
+   {
+    "sql": "CREATE TABLE flags (id INT PRIMARY KEY, f flag_t)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DROP TYPE flag_t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DROP TABLE flags"
+   },
+   {
+    "sql": "DROP TYPE flag_t"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_not_distinct_column_form",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: column UNIQUE NULLS NOT DISTINCT allows one NULL and rejects a second NULL with 23505, whereas plain UNIQUE allows multiple NULLs.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_nnd_col (id INT PRIMARY KEY, a INT UNIQUE NULLS NOT DISTINCT, b INT UNIQUE)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_nnd_col (id, a, b) VALUES (1, NULL, NULL)"
+   },
+   {
+    "sql": "INSERT INTO t_nnd_col (id, a, b) VALUES (2, 10, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_nnd_col (id, a, b) VALUES (3, NULL, 20)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, a, b FROM t_nnd_col ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_not_distinct_table_form",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: table-level composite UNIQUE NULLS NOT DISTINCT (a, b) rejects duplicate (1, NULL) and duplicate (NULL, NULL) with 23505 while allowing (1, NULL) with (2, NULL).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_nnd_tbl (id INT PRIMARY KEY, a INT, b INT, CONSTRAINT uq_ab UNIQUE NULLS NOT DISTINCT (a, b))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_nnd_tbl (id, a, b) VALUES (1, 1, NULL), (2, 2, NULL), (3, NULL, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_nnd_tbl (id, a, b) VALUES (4, 1, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t_nnd_tbl (id, a, b) VALUES (5, NULL, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, a, b FROM t_nnd_tbl ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unique_nulls_not_distinct_index_form",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: CREATE UNIQUE INDEX ... NULLS NOT DISTINCT enforces single-NULL uniqueness and rejects a second NULL with 23505.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_nnd_idx (id INT PRIMARY KEY, code TEXT)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_code_nnd ON t_nnd_idx (code) NULLS NOT DISTINCT"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_nnd_idx (id, code) VALUES (1, NULL), (2, 'x')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_nnd_idx (id, code) VALUES (3, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, code FROM t_nnd_idx ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "add_primary_key_using_nulls_not_distinct_index",
+  "service": "postgres",
+  "expect": "Differs: 15 allows ALTER TABLE ADD PRIMARY KEY USING INDEX on a NULLS NOT DISTINCT unique index; 16 and 17 reject it with 0A000 (subsequent steps fail 25P02).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_pk_nnd (id INT NOT NULL, val TEXT)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_pk_nnd ON t_pk_nnd (id) NULLS NOT DISTINCT"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t_pk_nnd ADD PRIMARY KEY USING INDEX idx_pk_nnd"
+   },
+   {
+    "sql": "INSERT INTO t_pk_nnd (id, val) VALUES (1, 'a')"
+   },
+   {
+    "sql": "SELECT id, val FROM t_pk_nnd ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "add_primary_key_using_regular_unique_index",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: control pair for NULLS NOT DISTINCT PK test; regular unique index backs ADD PRIMARY KEY USING INDEX and marks id NOT NULL so NULL insert fails 23502.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_pk_reg (id INT, val TEXT)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_pk_reg ON t_pk_reg (id)"
+   },
+   {
+    "sql": "INSERT INTO t_pk_reg (id, val) VALUES (1, 'a')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t_pk_reg ADD PRIMARY KEY USING INDEX idx_pk_reg"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_pk_reg (id, val) VALUES (NULL, 'b')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, val FROM t_pk_reg ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "datetime_plus_infinity_input",
+  "service": "postgres",
+  "expect": "Differs: 15 rejects '+infinity' for date, timestamp, and timestamptz with 22007; 16 and 17 accept '+infinity' as positive infinity.",
+  "steps": [
+   {
+    "sql": "SELECT '+infinity'::date AS d, '+infinity'::timestamp AS ts, '+infinity'::timestamptz AS tstz"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "datetime_plus_infinity_insert_and_compare",
+  "service": "postgres",
+  "expect": "Differs: 15 rejects parameterized '+infinity' on INSERT with 22007 (SELECT fails 25P02); 16 and 17 insert it, equate it to 'infinity', and sort it after finite timestamps.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ev (id INT PRIMARY KEY, ts TIMESTAMPTZ NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO ev (id, ts) VALUES (1, '-infinity'), (2, '2024-01-01 00:00:00+00')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO ev (id, ts) VALUES (3, %s)",
+    "params": [
+     "+infinity"
+    ]
+   },
+   {
+    "sql": "SELECT id, ts, ts = 'infinity'::timestamptz AS eq_inf FROM ev ORDER BY ts, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "datetime_epoch_with_other_fields",
+  "service": "postgres",
+  "expect": "Differs: 15 accepts '1995-08-06 epoch'::timestamp (returning 1970-01-01 00:00:00); 16 and 17 reject combining epoch with other datetime fields with 22007.",
+  "steps": [
+   {
+    "sql": "SELECT '1995-08-06 epoch'::timestamp AS ts"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "datetime_infinity_with_other_fields",
+  "service": "postgres",
+  "expect": "Differs: 15 accepts '1995-08-06 infinity'::timestamp (returning infinity); 16 and 17 reject combining infinity with other datetime fields with 22007.",
+  "steps": [
+   {
+    "sql": "SELECT '1995-08-06 infinity'::timestamp AS ts"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "interval_ago_in_middle_vs_end",
+  "service": "postgres",
+  "expect": "Differs: trailing 'ago' works on 15, 16, 17, but '1 day ago 2 hours'::interval succeeds on 15 and 16 (-1 day -02:00:00) and fails with 22007 on 17.",
+  "steps": [
+   {
+    "sql": "SELECT '1 day 2 hours ago'::interval AS trailing_ago"
+   },
+   {
+    "sql": "SELECT '1 day ago 2 hours'::interval AS middle_ago"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "interval_infinity_literals_and_table_order",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 reject infinite interval literals with 22007 (SELECT fails 25P02); 17 accepts 'infinity', '-infinity', and '+infinity' and orders them around finite intervals.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE spans (id INT PRIMARY KEY, dur INTERVAL NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO spans (id, dur) VALUES (1, '1 day'), (2, '-5 hours')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO spans (id, dur) VALUES (3, 'infinity'), (4, '-infinity'), (5, '+infinity')"
+   },
+   {
+    "sql": "SELECT id, dur, dur = 'infinity'::interval AS is_inf FROM spans ORDER BY dur, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "date_add_and_date_subtract_with_timezone",
+  "service": "postgres",
+  "expect": "Differs: 15 lacks date_add/date_subtract (42883); 16 and 17 compute UTC 24h shift vs 23h America/New_York spring-forward DST shift on 2024-03-10.",
+  "steps": [
+   {
+    "sql": "SELECT date_add('2024-03-09 12:00:00+00'::timestamptz, '1 day'::interval) AS add_utc, date_add('2024-03-09 12:00:00+00'::timestamptz, '1 day'::interval, 'America/New_York') AS add_ny_dst, date_subtract('2024-03-10 11:00:00+00'::timestamptz, '1 day'::interval, 'America/New_York') AS sub_ny_dst"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_tzh_tzm_baseline",
+  "service": "postgres",
+  "expect": "Same on 15, 16, 17: to_timestamp with TZH:TZM parses positive and negative numeric offsets to UTC; control pair for PG 17's OF specifier.",
+  "steps": [
+   {
+    "sql": "SELECT to_timestamp('2024-06-15 10:30:00+05:30', 'YYYY-MM-DD HH24:MI:SSTZH:TZM') AS ts_plus, to_timestamp('2024-06-15 10:30:00-04:00', 'YYYY-MM-DD HH24:MI:SSTZH:TZM') AS ts_minus"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "to_timestamp_of_format_code",
+  "service": "postgres",
+  "expect": "Differs: 15 and 16 reject OF in to_timestamp with 0A000; 17 accepts OF for both +HH:MM and -HH numeric offsets.",
+  "steps": [
+   {
+    "sql": "SELECT to_timestamp('2024-06-15 10:30:00+05:30', 'YYYY-MM-DD HH24:MI:SSOF') AS ts_hm, to_timestamp('2024-06-15 10:30:00-04', 'YYYY-MM-DD HH24:MI:SSOF') AS ts_h"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generate_series_timestamps_four_args",
+  "service": "postgres",
+  "expect": "Differs: 3-arg generate_series works on 15, 16, 17, but 4-arg timezone form fails with 42883 on 15 and succeeds on 16 and 17 with America/New_York DST shift (12:00, 11:00, 11:00 UTC).",
+  "steps": [
+   {
+    "sql": "SELECT ts FROM generate_series('2024-03-09 12:00:00+00'::timestamptz, '2024-03-11 12:00:00+00'::timestamptz, '1 day'::interval) AS ts ORDER BY ts"
+   },
+   {
+    "sql": "SELECT ts FROM generate_series('2024-03-09 12:00:00+00'::timestamptz, '2024-03-11 12:00:00+00'::timestamptz, '1 day'::interval, 'America/New_York') AS ts ORDER BY ts"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

@@ -25,6 +25,7 @@ def _syntax(near: str):
 # (pattern on the SQL words, first version that has it, error of the versions before)
 ADDED = [
     (r"\bIS\s+(NOT\s+)?JSON\b", 16, lambda m: _syntax("JSON")),
+    (r"\bJSON_ARRAY\s*\(\s*(SELECT|WITH|VALUES)\b", 16, lambda m: _syntax(m.group(1))),
     (r"\bJSON_OBJECT(AGG)?\s*\([^)]*:", 16, lambda m: _syntax(":")),
     (r"\bJSON_ARRAY(AGG)?\s*\([^)]*\b(NULL|ABSENT)\s+ON\s+NULL\b", 16, lambda m: _syntax("NULL")),
     (r"\b(JSON_ARRAY|JSON_ARRAYAGG|ANY_VALUE|PG_INPUT_IS_VALID|PG_INPUT_ERROR_INFO|ERFC?|ARRAY_SHUFFLE|ARRAY_SAMPLE|"
@@ -63,19 +64,28 @@ def arguments(words: str, start: int) -> int:
     return count
 
 
-def gate(text: str, version: int):
-    """Raise the error the chosen version gives for something it does not have."""
+def gate(text: str, version: int, missing=None):
+    """Raise the error the chosen version gives for something it does not have: a syntax error first (the parser
+    runs before functions are looked up), then an unknown function (`missing`, found by the SQL/JSON gate)."""
     words = outside(text)
     if version < 16:
         for m in re.finditer(r"\bgenerate_series\s*\(", words, re.I):
             if arguments(words, m.end() - 1) == 4:
                 raise errors.UndefinedFunction("function generate_series(timestamp with time zone, timestamp with time "
                                                "zone, interval, unknown) does not exist")
+    found = []
     for pattern, first, error in ADDED:
         if version < first:
             m = re.search(pattern, words, re.I | re.S)
             if m:
-                raise error(m)
+                found.append(error(m))
+    if missing is not None:
+        found.append(missing)
+    for e in found:
+        if isinstance(e, errors.SyntaxError):
+            raise e
+    if found:
+        raise found[0]
 
 
 def gate_tree(tree, version: int):
@@ -121,11 +131,13 @@ def literals(text: str, version: int) -> str:
                                          f'integer at or near "{token}"')
             try:
                 value = str(int(digits, base))
+                if int(value) >= 2 ** 63:                  # beyond bigint the literal is numeric
+                    value = f"CAST('{value}' AS NUMERIC)"
             except ValueError:
                 raise errors.SyntaxError(f'trailing junk after numeric literal at or near "{token}"') from None
         else:
             if "__" in token or token.endswith("_") or "_." in token or "._" in token or \
-                    not re.fullmatch(r"[\d_]+(\.[\d_]*)?", token):
+                    not re.fullmatch(r"[\d_]+(\.[\d_]*)?([eE][+-]?\d+)?", token):
                 raise errors.SyntaxError(f'trailing junk after numeric literal at or near "{token}"')
             value = token.replace("_", "")
         out.append(text[pos:m.start(1)] + value)

@@ -798,9 +798,10 @@ def install(fn, version):
 
 
 def gate(text: str, version: int):
-    """What a version without SQL/JSON clause syntax says about it: a syntax error at the first clause word, or an
-    unknown function."""
+    """What a version without SQL/JSON clause syntax says about it: a syntax error at the first clause word anywhere in
+    the statement (the parser runs before functions are looked up), else an unknown function."""
     words = outside(text)
+    missing = None
     for m in _START.finditer(words):
         name = m.group(1).upper()
         if name == "JSON" and re.search(r"(?i)\bIS\s+(NOT\s+)?$", words[:m.start()]):
@@ -808,7 +809,7 @@ def gate(text: str, version: int):
         open_at = m.end() - 1
         inner = text[open_at + 1:_close(words, open_at)]
         toks = _tokens(inner)
-        if version < 17 and name in ("JSON_VALUE", "JSON_QUERY", "JSON_EXISTS", "JSON"):
+        if version < 17 and name in ("JSON_VALUE", "JSON_QUERY", "JSON_EXISTS", "JSON", "JSON_SERIALIZE", "JSON_SCALAR"):
             stops = {"RETURNING", "PASSING", "WRAPPER", "QUOTES", "ON", "FORMAT", "UNIQUE"}
             c = Clauses(inner, toks, 0)
             while c.k < len(toks) and not c.is_clause(stops):
@@ -816,11 +817,12 @@ def gate(text: str, version: int):
             if c.k < len(toks):
                 tok = toks[c.k]
                 raise errors.SyntaxError(f'syntax error at or near "{inner[tok[1]:tok[2]]}"')
-            if name != "JSON":
-                raise errors.UndefinedFunction(f"function {name.lower()} does not exist")
+            if name != "JSON" and missing is None:
+                missing = errors.UndefinedFunction(f"function {name.lower()} does not exist")
         if version < 16 and name in ("JSON_OBJECT", "JSON_OBJECTAGG"):
-            if not toks:
-                raise errors.UndefinedFunction(f"function {name.lower()}() does not exist")
             for tok in toks:
                 if tok[0] == "VALUE":
                     raise errors.SyntaxError('syntax error at or near "VALUE"')
+            if not toks and missing is None:
+                missing = errors.UndefinedFunction(f"function {name.lower()}() does not exist")
+    return missing

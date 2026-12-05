@@ -51,6 +51,9 @@ class Column:
 
 def datatype(node: exp.DataType) -> Column:
     name = node.this.name if isinstance(node.this, exp.DataType.Type) else str(node.this)
+    if node.this == exp.DataType.Type.ARRAY and node.expressions:              # int[], text[]: kept as JSON lists
+        inner = datatype(node.expressions[0])
+        return Column(f"array:{inner.kind}", inner.scale, None, "ARRAY", node.sql(dialect="postgres"))
     if name.upper() == "USERDEFINED" and node.args.get("kind") is not None:      # an enum type, checked by the engine
         label = node.args["kind"].name.lower()
         return Column(TEXT, None, None, "ENUM:" + label, label)
@@ -147,7 +150,7 @@ class Typer:
             if col.kind == NUM and col.scale is None and not e.to.expressions:
                 inner = e.this
                 if isinstance(inner, exp.Literal) and inner.is_string and "." in inner.name:
-                    return NUM, len(inner.name.strip().split(".")[1])
+                    return NUM, len(re.split(r"[eE]", inner.name.strip().split(".")[1])[0].replace("_", ""))
                 k, s = self.of(inner)
                 return NUM, (s if k == NUM else 0 if k == INT else None)
             return col.kind, col.scale
@@ -552,8 +555,7 @@ class Database:
                 versions.explain(head, self.version)
             if self.state != "failed":
                 self.begin()                      # a refused statement still opens (and then fails) the transaction
-                sqljson.gate(text, self.version)
-                versions.gate(text, self.version)
+                versions.gate(text, self.version, sqljson.gate(text, self.version))
                 text = versions.literals(text, self.version)
                 text = sqljson.prepare(text, self.version)
                 text = modern.prepare(text, self.version)
@@ -639,7 +641,9 @@ class Database:
             rows = tree.expression.expressions
             is_default = lambda x: isinstance(x, exp.Var) and x.name.upper() == "DEFAULT" or (  # noqa: E731
                 isinstance(x, exp.Column) and not x.table and x.name.upper() == "DEFAULT")
-            if not any(is_default(x) for r in rows for x in r.expressions):
+            serial = self.meta[table].get("serial")
+            if not any(is_default(x) for r in rows for i, x in enumerate(r.expressions)
+                       if i >= len(cols) or cols[i] != serial):
                 return
             made = self.meta[table].get("generated", {})
             drop = []
@@ -652,6 +656,8 @@ class Database:
                         raise errors.Error(f'cannot insert a non-DEFAULT value into column "{c}"', "428C9")
                     continue
                 col = self.schema[table].get(c)
+                if self.meta[table].get("serial") == c:      # serial and identity: the engine's own DEFAULT handling
+                    continue
                 for r in rows:
                     if i < len(r.expressions) and is_default(r.expressions[i]):
                         default = col.default if col is not None else None
@@ -1615,6 +1621,14 @@ class Database:
             done = rewrite_json(node)
             if done is not None:
                 return done
+            if isinstance(node, exp.Anonymous) and node.name == "pg_to_base_typed":
+                arg, base = node.expressions
+                bits = width(arg) if typer.of(arg)[0] == INT else 31
+                if bits == 15:
+                    raise errors.Error(f"function {node.meta.get('pgname')}(smallint) is not unique", "42725")
+                out = call("pg_to_base", arg, base, exp.Literal.number(64 if bits == 63 else 32))
+                out.meta.update(node.meta)
+                return out
             if isinstance(node, (exp.Neg, exp.Abs)) and typer.of(node.this)[0] == INT and width(node.this) < 63 and \
                     not isinstance(node.this.unnest(), exp.Literal):
                 # -(-32768)::smallint and abs() of it do not fit the type
@@ -1779,6 +1793,8 @@ class Database:
                     return call("pg_to_time", node.this)
                 if col.kind == INTERVAL:                      # intervals are kept as seconds
                     return call("pg_to_interval", node.this)
+                if col.kind.startswith("array:"):
+                    return call("pg_to_array", node.this)
                 if col.kind in (JSON, JSONB):
                     return call("pg_jsonb" if col.kind == JSONB else "pg_json", node.this)
                 if col.kind == INT:
