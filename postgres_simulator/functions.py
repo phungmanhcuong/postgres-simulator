@@ -1,0 +1,391 @@
+"""PostgreSQL functions and operators that SQLite lacks or answers differently, as Python functions for SQLite."""
+from __future__ import annotations
+
+import datetime
+import decimal
+import re
+from decimal import Decimal
+
+from . import errors
+
+HALF_UP = decimal.ROUND_HALF_UP
+
+
+class Raised(Exception):
+    """Carries a PostgreSQL error out of a SQLite function call (SQLite itself only reports that one failed)."""
+
+
+def _date(v) -> datetime.date:
+    return datetime.date.fromisoformat(str(v)[:10])
+
+
+def _stamp(v) -> datetime.datetime:
+    text = str(v).replace("T", " ")
+    if len(text) <= 10:
+        return datetime.datetime.combine(datetime.date.fromisoformat(text), datetime.time())
+    return datetime.datetime.fromisoformat(text[:26])
+
+
+def _text(dt: datetime.datetime) -> str:
+    return dt.strftime("%Y-%m-%d %H:%M:%S") + (f".{dt.microsecond:06d}".rstrip("0") if dt.microsecond else "")
+
+
+def install(db, fail):
+    """Register the functions on a SQLite connection. `fail(exc)` remembers a PostgreSQL error and raises."""
+    def fn(name, n, f, deterministic=True):
+        def wrapped(*args):
+            try:
+                return f(*args)
+            except errors.Error as e:
+                fail(e)
+            except (ValueError, TypeError, ArithmeticError) as e:
+                fail(errors.DataError(str(e), "22000"))
+        db.create_function(name, n, wrapped, deterministic=deterministic)
+
+    def div(a, b, kind):
+        if a is None or b is None:
+            return None
+        if b == 0:
+            raise errors.DivisionByZero("division by zero")
+        if kind == "int":
+            q = abs(int(a)) // abs(int(b))
+            return q if (a >= 0) == (b >= 0) else -q
+        if kind == "float":
+            return float(a) / float(b)
+        return float(Decimal(str(a)) / Decimal(str(b)))
+
+    def mod(a, b):
+        if a is None or b is None:
+            return None
+        if b == 0:
+            raise errors.DivisionByZero("division by zero")
+        r = abs(a) % abs(b)
+        return r if a >= 0 else -r
+
+    def to_int(v, bits=31):
+        if v is None:
+            return None
+        if isinstance(v, (int, float)):
+            n = int(Decimal(str(v)).quantize(Decimal(1), rounding=decimal.ROUND_HALF_EVEN if isinstance(v, float) else HALF_UP))
+        else:
+            text = str(v).strip()
+            if not re.fullmatch(r"[+-]?\d+", text):
+                raise errors.InvalidTextRepresentation(f'invalid input syntax for type integer: "{v}"')
+            n = int(text)
+        if abs(n) >= 2 ** bits:
+            raise errors.NumericValueOutOfRange("integer out of range")
+        return n
+
+    def to_numeric(v):
+        if v is None or isinstance(v, (int, float)):
+            return v
+        text = str(v).strip()
+        if not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", text):
+            raise errors.InvalidTextRepresentation(f'invalid input syntax for type numeric: "{v}"')
+        return float(text) if ("." in text or "e" in text.lower()) else int(text)
+
+    def to_bool(v):
+        if v is None or isinstance(v, int):
+            return v if v is None else int(bool(v))
+        text = str(v).strip().lower()
+        if text in ("t", "true", "y", "yes", "on", "1"):
+            return 1
+        if text in ("f", "false", "n", "no", "off", "0"):
+            return 0
+        raise errors.InvalidTextRepresentation(f'invalid input syntax for type boolean: "{v}"')
+
+    def to_date(v):
+        if v is None:
+            return None
+        text = str(v).strip()
+        m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})([ T].*)?", text)
+        if not m:
+            raise errors.InvalidDatetimeFormat(f'invalid input syntax for type date: "{v}"')
+        try:
+            return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        except ValueError:
+            raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"') from None
+
+    def to_timestamp(v):
+        if v is None:
+            return None
+        text = str(v).strip()
+        m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?", text)
+        if not m:
+            raise errors.InvalidDatetimeFormat(f'invalid input syntax for type timestamp: "{v}"')
+        try:
+            y, mo, d, h, mi, s, frac = m.groups()
+            dt = datetime.datetime(int(y), int(mo), int(d), int(h or 0), int(mi or 0), int(s or 0),
+                                   int(round(float(frac or 0) * 1e6)))
+        except ValueError:
+            raise errors.DatetimeFieldOverflow(f'date/time field value out of range: "{v}"') from None
+        return _text(dt)
+
+    def to_text(v, kind):
+        if v is None:
+            return None
+        if kind == "bool":
+            return "true" if v else "false"
+        if isinstance(v, float) and v == int(v) and kind == "int":
+            return str(int(v))
+        return str(v)
+
+    def date_add(d, n):
+        return None if d is None or n is None else (_date(d) + datetime.timedelta(days=int(n))).isoformat()
+
+    def date_diff(a, b):
+        return None if a is None or b is None else (_date(a) - _date(b)).days
+
+    def interval(text: str) -> tuple:
+        """(months, timedelta) of an interval literal such as '1 month 2 days' or '3 hours'."""
+        months, delta = 0, datetime.timedelta()
+        for num, unit in re.findall(r"([+-]?\d+(?:\.\d+)?)\s*([a-zA-Z]+)", str(text)):
+            n, u = float(num), unit.lower().rstrip("s")
+            if u in ("year", "yr", "y"):
+                months += int(n * 12)
+            elif u in ("month", "mon"):
+                months += int(n)
+            elif u in ("week", "w"):
+                delta += datetime.timedelta(weeks=n)
+            elif u in ("day", "d"):
+                delta += datetime.timedelta(days=n)
+            elif u in ("hour", "hr", "h"):
+                delta += datetime.timedelta(hours=n)
+            elif u in ("minute", "min", "m"):
+                delta += datetime.timedelta(minutes=n)
+            elif u in ("second", "sec"):
+                delta += datetime.timedelta(seconds=n)
+            else:
+                raise errors.InvalidDatetimeFormat(f'invalid input syntax for type interval: "{text}"')
+        m = re.fullmatch(r"\s*(\d+):(\d{2})(?::(\d{2}))?\s*", str(text))
+        if m:
+            delta += datetime.timedelta(hours=int(m.group(1)), minutes=int(m.group(2)), seconds=int(m.group(3) or 0))
+        return months, delta
+
+    def add_interval(v, text, sign=1):
+        if v is None or text is None:
+            return None
+        months, delta = interval(text)
+        dt = _stamp(v)
+        total = dt.year * 12 + dt.month - 1 + sign * months
+        year, month = divmod(total, 12)
+        last = [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month]
+        dt = dt.replace(year=year, month=month + 1, day=min(dt.day, last)) + sign * delta
+        return _text(dt)
+
+    def extract(part, v):
+        if v is None:
+            return None
+        dt, p = _stamp(v), str(part).lower()
+        if p == "year":
+            return dt.year
+        if p == "month":
+            return dt.month
+        if p == "day":
+            return dt.day
+        if p == "hour":
+            return dt.hour
+        if p == "minute":
+            return dt.minute
+        if p == "second":
+            return dt.second + dt.microsecond / 1e6
+        if p == "dow":
+            return (dt.weekday() + 1) % 7
+        if p == "isodow":
+            return dt.weekday() + 1
+        if p == "doy":
+            return dt.timetuple().tm_yday
+        if p == "quarter":
+            return (dt.month - 1) // 3 + 1
+        if p == "week":
+            return dt.isocalendar()[1]
+        if p == "epoch":
+            return dt.replace(tzinfo=datetime.timezone.utc).timestamp()
+        raise errors.FeatureNotSupported(f'unit "{part}" not supported')
+
+    def date_trunc(unit, v):
+        if v is None:
+            return None
+        dt, u = _stamp(v), str(unit).lower()
+        if u == "year":
+            dt = dt.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+        elif u == "quarter":
+            dt = dt.replace(month=(dt.month - 1) // 3 * 3 + 1, day=1, hour=0, minute=0, second=0, microsecond=0)
+        elif u == "month":
+            dt = dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        elif u == "week":
+            dt = (dt - datetime.timedelta(days=dt.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        elif u == "day":
+            dt = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        elif u == "hour":
+            dt = dt.replace(minute=0, second=0, microsecond=0)
+        elif u == "minute":
+            dt = dt.replace(second=0, microsecond=0)
+        elif u == "second":
+            dt = dt.replace(microsecond=0)
+        else:
+            raise errors.FeatureNotSupported(f'unit "{unit}" not recognized for type timestamp')
+        return _text(dt)
+
+    def age(a, b):
+        """Seconds of age(a, b) as psycopg returns the interval: months count 30 days."""
+        if a is None or b is None:
+            return None
+        x, y = _stamp(a), _stamp(b)
+        sign = 1
+        if x < y:
+            x, y, sign = y, x, -1
+        months = (x.year - y.year) * 12 + x.month - y.month
+        days = x.day - y.day
+        if days < 0:
+            months -= 1
+            first_next = (y.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+            days += (first_next - datetime.timedelta(days=1)).day        # PostgreSQL borrows the days of the earlier date's month
+        rest = (x - x.replace(hour=0, minute=0, second=0, microsecond=0)) - (y - y.replace(hour=0, minute=0, second=0, microsecond=0))
+        return sign * ((months * 30 + days) * 86400 + rest.total_seconds())
+
+    def round_(v, n=0):
+        if v is None or n is None:
+            return None
+        d = Decimal(str(v)).quantize(Decimal(1).scaleb(-int(n)), rounding=HALF_UP)
+        return float(d) if int(n) > 0 else int(d)
+
+    def trunc(v, n=0):
+        if v is None:
+            return None
+        d = Decimal(str(v)).quantize(Decimal(1).scaleb(-int(n or 0)), rounding=decimal.ROUND_DOWN)
+        return float(d) if n else int(d)
+
+    def greatest(*a):
+        vals = [x for x in a if x is not None]
+        return max(vals) if vals else None
+
+    def least(*a):
+        vals = [x for x in a if x is not None]
+        return min(vals) if vals else None
+
+    def lpad(s, n, fill=" "):
+        if s is None or n is None:
+            return None
+        s, n = str(s), int(n)
+        return s[:n] if len(s) >= n else ((fill * n)[:n - len(s)] + s if fill else s)
+
+    def rpad(s, n, fill=" "):
+        if s is None or n is None:
+            return None
+        s, n = str(s), int(n)
+        return s[:n] if len(s) >= n else (s + (fill * n)[:n - len(s)] if fill else s)
+
+    def split_part(s, sep, n):
+        if s is None or sep is None or n is None:
+            return None
+        parts = str(s).split(str(sep)) if sep != "" else [str(s)]
+        n = int(n)
+        if n == 0:
+            raise errors.DataError("field position must not be zero", "22023")
+        return (parts[n - 1] if 0 < n <= len(parts) else parts[n] if -len(parts) <= n < 0 else "")
+
+    def strftime(v, fmt):
+        return None if v is None or fmt is None else _stamp(v).strftime(fmt)
+
+    def left(s, n):
+        return None if s is None or n is None else (str(s)[:int(n)] if int(n) >= 0 else str(s)[:int(n)] if int(n) else "")
+
+    def right(s, n):
+        if s is None or n is None:
+            return None
+        s, n = str(s), int(n)
+        return s[-n:] if n > 0 else s[-n:] if n < 0 else ""
+
+    fn("pg_div", 3, div)
+    fn("pg_mod", 2, mod)
+    fn("pg_to_int", 1, to_int)
+    fn("pg_to_bigint", 1, lambda v: to_int(v, 63))
+    fn("pg_to_smallint", 1, lambda v: to_int(v, 15))
+    fn("pg_to_numeric", 1, to_numeric)
+    fn("pg_to_float", 1, lambda v: None if v is None else float(to_numeric(v)))
+    fn("pg_to_bool", 1, to_bool)
+    fn("pg_to_date", 1, to_date)
+    fn("pg_to_timestamp", 1, to_timestamp)
+    fn("pg_to_text", 2, to_text)
+    fn("pg_date_add", 2, date_add)
+    fn("pg_date_diff", 2, date_diff)
+    fn("pg_add_interval", 2, add_interval)
+    fn("pg_sub_interval", 2, lambda v, t: add_interval(v, t, -1))
+    fn("pg_extract", 2, extract)
+    fn("pg_date_trunc", 2, date_trunc)
+    fn("pg_age", 2, age)
+    fn("pg_round", 1, round_)
+    fn("pg_round", 2, round_)
+    fn("pg_trunc", 1, trunc)
+    fn("pg_trunc", 2, trunc)
+    fn("pg_ceil", 1, lambda v: None if v is None else int(Decimal(str(v)).to_integral_value(rounding=decimal.ROUND_CEILING)))
+    fn("pg_floor", 1, lambda v: None if v is None else int(Decimal(str(v)).to_integral_value(rounding=decimal.ROUND_FLOOR)))
+    fn("pg_greatest", -1, greatest)
+    fn("pg_least", -1, least)
+    fn("pg_concat", -1, lambda *a: "".join(to_text(x, "") for x in a if x is not None))
+    fn("pg_strftime", 2, strftime)
+    fn("power", 2, lambda a, b: None if a is None or b is None else float(a) ** float(b))
+    fn("regexp", 2, lambda pattern, s: None if s is None or pattern is None else int(re.search(pattern, str(s)) is not None))
+    fn("pg_iregexp", 2, lambda pattern, s: None if s is None or pattern is None else int(re.search(pattern, str(s), re.I) is not None))
+    fn("left", 2, left)
+    fn("right", 2, right)
+    fn("lpad", 2, lpad)
+    fn("lpad", 3, lpad)
+    fn("rpad", 2, rpad)
+    fn("rpad", 3, rpad)
+    fn("initcap", 1, lambda s: None if s is None else re.sub(r"[A-Za-z0-9]+", lambda m: m.group().capitalize(), str(s)))
+    fn("split_part", 3, split_part)
+    fn("reverse", 1, lambda s: None if s is None else str(s)[::-1])
+    fn("repeat", 2, lambda s, n: None if s is None or n is None else str(s) * max(0, int(n)))
+    fn("strpos", 2, lambda s, sub: None if s is None or sub is None else str(s).find(str(sub)) + 1)
+    fn("char_length", 1, lambda s: None if s is None else len(str(s)))
+    fn("btrim", 1, lambda s: None if s is None else str(s).strip(" "))
+    fn("btrim", 2, lambda s, c: None if s is None or c is None else str(s).strip(str(c)))
+    fn("md5", 1, lambda s: None if s is None else __import__("hashlib").md5(str(s).encode()).hexdigest())
+    fn("starts_with", 2, lambda s, p: None if s is None or p is None else int(str(s).startswith(str(p))))
+
+    class StringAgg:
+        def __init__(self):
+            self.rows, self.sep, self.sorted = [], ",", False
+
+        def step(self, value, sep, order=0):
+            self.sep, self.sorted = sep, bool(order)
+            if value is not None:
+                self.rows.append(str(value))
+
+        def finalize(self):
+            if not self.rows:
+                return None
+            return (self.sep or "").join(sorted(self.rows) if self.sorted else self.rows)
+
+    db.create_aggregate("pg_string_agg", 3, StringAgg)
+    db.create_aggregate("pg_string_agg", 2, StringAgg)
+
+    class BoolAgg:
+        def __init__(self):
+            self.seen, self.all, self.any = False, True, False
+
+        def step(self, value):
+            if value is not None:
+                self.seen = True
+                self.all = self.all and bool(value)
+                self.any = self.any or bool(value)
+
+    class BoolAnd(BoolAgg):
+        def finalize(self):
+            return int(self.all) if self.seen else None
+
+    class BoolOr(BoolAgg):
+        def finalize(self):
+            return int(self.any) if self.seen else None
+
+    db.create_aggregate("pg_bool_and", 1, BoolAnd)
+    db.create_aggregate("pg_bool_or", 1, BoolOr)
+
+    def collate(a: str, b: str) -> int:
+        """An approximation of the en_US collation of the official image: letters without case first."""
+        ka, kb = (a.casefold(), a.swapcase()), (b.casefold(), b.swapcase())
+        return (ka > kb) - (ka < kb)
+
+    db.create_collation("pg_locale", collate)
