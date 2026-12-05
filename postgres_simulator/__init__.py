@@ -9,7 +9,7 @@
     print(cur.fetchone())
 """
 from . import errors
-from .dbapi import Connection, Cursor, connect
+from .dbapi import Connection, Cursor, connect, dict_row
 from .errors import (
                      DatabaseError,
                      DataError,
@@ -27,5 +27,5 @@ apilevel = "2.0"
 threadsafety = 1
 paramstyle = "pyformat"
 __version__ = "0.1.0"
-__all__ = ["connect", "Connection", "Cursor", "errors", "Error", "InterfaceError", "DatabaseError", "DataError",
+__all__ = ["connect", "Connection", "Cursor", "dict_row", "errors", "Error", "InterfaceError", "DatabaseError", "DataError",
            "OperationalError", "IntegrityError", "InternalError", "ProgrammingError", "NotSupportedError", "NotSimulated"]

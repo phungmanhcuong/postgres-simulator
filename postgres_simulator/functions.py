@@ -7,7 +7,7 @@ import json
 import re
 from decimal import Decimal
 
-from . import errors
+from . import errors, jsonb
 
 HALF_UP = decimal.ROUND_HALF_UP
 
@@ -460,6 +460,7 @@ def install(db, fail):
         return step
 
     fn("pg_series_step", 1, series_step)
+    jsonb.install(db, fn)
 
     def to_uuid(v):
         if v is None:

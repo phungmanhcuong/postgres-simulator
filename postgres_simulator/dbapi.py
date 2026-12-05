@@ -4,6 +4,16 @@ from __future__ import annotations
 from . import errors
 from .engine import Database
 
+# PostgreSQL's type OIDs, as drivers report them in cursor.description
+OIDS = {"int": 23, "numeric": 1700, "float": 701, "bool": 16, "text": 25, "date": 1082, "timestamp": 1114,
+        "timestamptz": 1184, "interval": 1186, "uuid": 2950, "time": 1083}
+
+
+def dict_row(cursor):
+    """Row factory in the style of psycopg 3: `conn.cursor(row_factory=dict_row)` returns rows as dicts."""
+    names = [d[0] for d in cursor.description or []]
+    return lambda values: dict(zip(names, values))
+
 
 def connect(dsn: str = "", **kwargs) -> "Connection":
     """A new, empty database. Connection arguments of a real driver (host, user, dbname, ...) are accepted and ignored."""
@@ -28,9 +38,13 @@ class Connection:
             raise errors.ProgrammingError("autocommit cannot be changed inside a transaction")
         self._db.autocommit = bool(value)
 
-    def cursor(self, *args, **kwargs) -> "Cursor":
+    def cursor(self, *args, cursor_factory=None, row_factory=None, **kwargs) -> "Cursor":
+        """`row_factory=dict_row` (psycopg 3 style) or a psycopg2 `cursor_factory` named RealDictCursor / DictCursor
+        gives rows as dicts; anything else gives tuples."""
         self._check()
-        return Cursor(self)
+        wanted = getattr(cursor_factory, "__name__", "") in ("RealDictCursor", "DictCursor", "RealDictRow") \
+            or getattr(row_factory, "__name__", "") == "dict_row"
+        return Cursor(self, dicts=wanted)
 
     def execute(self, sql: str, params=None) -> "Cursor":
         cur = self.cursor()
@@ -67,8 +81,9 @@ class Connection:
 class Cursor:
     arraysize = 1
 
-    def __init__(self, connection: Connection):
+    def __init__(self, connection: Connection, dicts: bool = False):
         self.connection = connection
+        self._dicts = dicts
         self.description, self.rowcount = None, -1
         self._rows, self._at = [], 0
         self.closed = False
@@ -78,8 +93,11 @@ class Cursor:
         self.description, self._rows, self._at, self.rowcount = None, [], 0, -1
         names, rows, count = self.connection._db.execute(sql, params)
         if names is not None:
-            self.description = [(n, None, None, None, None, None, None) for n in names]
-            self._rows = rows
+            kinds = (self.connection._db._raw or (None, []))[1]
+            kinds = list(kinds) + [(None, None)] * (len(names) - len(kinds))
+            self.description = [(n, OIDS.get(k[0], 1009 if str(k[0]).startswith("array:") else 705 if k[0] is None else 25),
+                                 None, None, None, None, None) for n, k in zip(names, kinds)]
+            self._rows = [dict(zip(names, r)) for r in rows] if self._dicts else rows
         self.rowcount = count
         return self
 

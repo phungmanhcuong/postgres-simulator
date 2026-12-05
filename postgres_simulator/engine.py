@@ -24,18 +24,22 @@ from . import errors, functions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
-UUID, TIME = "uuid", "time"
+UUID, TIME, JSON, JSONB = "uuid", "time", "json", "jsonb"
+JSON_FUNCTIONS = {"jsonb_set": JSONB, "jsonb_build_object": JSONB, "jsonb_build_array": JSONB, "jsonb_agg": JSONB,
+                  "to_jsonb": JSONB, "json_build_object": JSON, "json_build_array": JSON, "json_agg": JSON, "to_json": JSON,
+                  "row_to_json": JSON, "jsonb_typeof": "text", "json_typeof": "text", "jsonb_array_length": "int",
+                  "json_array_length": "int", "pg_typeof": "text"}
 CATEGORY = {INT: "number", NUM: "number", FLOAT: "number", TEXT: "string", BOOL: "boolean", DATE: "datetime", TS: "datetime",
-            TSTZ: "datetime", INTERVAL: "interval", UUID: "uuid", TIME: "time"}
+            TSTZ: "datetime", INTERVAL: "interval", UUID: "uuid", TIME: "time", JSON: "json", JSONB: "json"}
 TYPENAME = {INT: "integer", NUM: "numeric", FLOAT: "double precision", TEXT: "text", BOOL: "boolean", DATE: "date",
             TS: "timestamp without time zone", TSTZ: "timestamp with time zone", INTERVAL: "interval", UUID: "uuid",
-            TIME: "time without time zone"}
+            TIME: "time without time zone", JSON: "json", JSONB: "jsonb"}
 KINDS = {"INT": INT, "INTEGER": INT, "BIGINT": INT, "SMALLINT": INT, "SERIAL": INT, "BIGSERIAL": INT, "SMALLSERIAL": INT,
          "TINYINT": INT, "DECIMAL": NUM, "NUMERIC": NUM, "FLOAT": FLOAT, "DOUBLE": FLOAT, "REAL": FLOAT, "BOOLEAN": BOOL,
          "TEXT": TEXT, "VARCHAR": TEXT, "CHAR": TEXT, "NCHAR": TEXT, "NVARCHAR": TEXT, "BPCHAR": TEXT, "DATE": DATE,
-         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME}
+         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME, "JSON": JSON, "JSONB": JSONB}
 AFFINITY = {INT: "INTEGER", NUM: "NUMERIC", FLOAT: "REAL", BOOL: "INTEGER", TEXT: "TEXT", DATE: "TEXT", TS: "TEXT",
-            TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT"}
+            TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT", JSON: "TEXT", JSONB: "TEXT"}
 
 
 class Column:
@@ -79,6 +83,23 @@ class Typer:
             return None, None
         if "pgtype" in e.meta:
             return e.meta["pgtype"]
+        if isinstance(e, exp.JSONExtract):
+            k = self.of(e.this)[0]
+            return (k if k in (JSON, JSONB) else JSONB), None
+        if isinstance(e, (exp.JSONExtractScalar, exp.JSONBExtractScalar)):
+            return TEXT, None
+        if isinstance(e, (exp.JSONBExtract, exp.JSONBObjectAgg)):
+            return JSONB, None
+        if isinstance(e, exp.JSONArrayAgg):
+            return JSON, None
+        if isinstance(e, (exp.ArrayContainsAll, exp.JSONBContainsTopKey)):
+            return BOOL, None
+        if isinstance(e, exp.DPipe) and JSONB in (self.of(e.this)[0], self.of(e.expression)[0]):
+            return JSONB, None
+        if isinstance(e, exp.Sub) and self.of(e.this)[0] == JSONB:
+            return JSONB, None
+        if isinstance(e, exp.Anonymous) and e.name.lower() in JSON_FUNCTIONS:
+            return JSON_FUNCTIONS[e.name.lower()], None
         if isinstance(e, exp.Trunc):
             k, _ = self.of(e.this)
             places = e.args.get("decimals")
@@ -240,11 +261,12 @@ def colname(e) -> str:
         return e.name
     if isinstance(e, (exp.Cast, exp.TryCast)):
         inner = colname(e.this)
-        if inner != "?column?" and isinstance(e.this, (exp.Column, exp.Cast)):
+        if inner != "?column?" and isinstance(e.this, (exp.Column, exp.Cast, exp.Func)):
             return inner
         return {"INT": "int4", "INTEGER": "int4", "BIGINT": "int8", "DECIMAL": "numeric", "DOUBLE": "float8",
                 "FLOAT": "float4", "BOOLEAN": "bool", "VARCHAR": "varchar", "TEXT": "text", "DATE": "date",
-                "TIMESTAMP": "timestamp", "TIMESTAMPTZ": "timestamptz"}.get(str(e.to.this.name).upper(), "?column?")
+                "TIMESTAMP": "timestamp", "TIMESTAMPTZ": "timestamptz", "JSON": "json", "JSONB": "jsonb", "UUID": "uuid",
+                "TIME": "time", "SMALLINT": "int2"}.get(str(e.to.this.name).upper(), "?column?")
     if isinstance(e, exp.Paren):
         return colname(e.this)
     if isinstance(e, (exp.Filter, exp.Window)):
@@ -256,7 +278,8 @@ def colname(e) -> str:
     if isinstance(e, exp.Subquery) and isinstance(e.this, exp.Select) and len(e.this.selects) == 1:
         return colname(e.this.selects[0])
     names = {exp.Uuid: "gen_random_uuid", exp.ArrayAgg: "array_agg", exp.Array: "array", exp.ArraySize: "array_length",
-             exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
+             exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.JSONArrayAgg: "json_agg",
+             exp.JSONBObjectAgg: "jsonb_object_agg", exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
              exp.Upper: "upper", exp.Lower: "lower", exp.Length: "length", exp.Round: "round", exp.Abs: "abs",
              exp.Greatest: "greatest", exp.Least: "least", exp.GroupConcat: "string_agg", exp.TimeToStr: "to_char",
              exp.ToChar: "to_char", exp.Extract: "extract", exp.TimestampTrunc: "date_trunc", exp.DateTrunc: "date_trunc",
@@ -289,6 +312,11 @@ def literal(value) -> str:
         return "'" + value.isoformat() + "'::date"
     if isinstance(value, (list, tuple)):
         return "ARRAY[" + ", ".join(literal(v) for v in value) + "]"
+    if isinstance(value, dict) or type(value).__name__ in ("Json", "Jsonb"):       # psycopg's Json wrappers, or a dict
+        inner = getattr(value, "obj", getattr(value, "adapted", value))
+        return "'" + json.dumps(inner).replace("'", "''") + "'"
+    if isinstance(value, uuid.UUID):
+        return "'" + str(value) + "'"
     if isinstance(value, (bytes, bytearray)):
         raise errors.NotSimulated("binary parameters are not simulated")
     return "'" + str(value).replace("'", "''") + "'"
@@ -821,7 +849,82 @@ class Database:
         def text_of(kind):
             return exp.Literal.string(kind or "")
 
+        def typed(e):
+            while isinstance(e, exp.Order):
+                e = e.this
+            k, s = typer.of(e)
+            return call("pg_to_jsonb", e, text_of(str(k)), exp.Literal.number(s if isinstance(s, int) and s >= 0 else -1))
+
+        def as_json(e):
+            return call("pg_jsonb", e) if isinstance(e, exp.Literal) and e.is_string else e
+
+        def ordering(e):
+            if isinstance(e, exp.Order):
+                first = e.expressions[0]
+                return first.this, exp.Literal.number(-1 if first.args.get("desc") else 1)
+            return exp.Null(), exp.Literal.number(0)
+
+        def rewrite_json(node):
+            if isinstance(node, (exp.JSONExtract, exp.JSONExtractScalar)):
+                path, out = node.expression, node.this
+                keys = [exp.Literal.string(p.this) if isinstance(p, exp.JSONPathKey) else exp.Literal.number(p.this)
+                        for p in path.expressions[1:]] if isinstance(path, exp.JSONPath) else [path]
+                for i, key in enumerate(keys):
+                    last = isinstance(node, exp.JSONExtractScalar) and i == len(keys) - 1
+                    out = call("pg_json_get", out, key, exp.Literal.number(1 if last else 0))
+                return out
+            if isinstance(node, (exp.JSONBExtract, exp.JSONBExtractScalar)):
+                return call("pg_json_path", node.this, node.expression,
+                            exp.Literal.number(1 if isinstance(node, exp.JSONBExtractScalar) else 0))
+            if isinstance(node, exp.ArrayContainsAll) and typer.of(node.this)[0] in (JSON, JSONB):
+                return call("pg_jsonb_contains", as_json(node.this), as_json(node.expression))
+            if isinstance(node, exp.JSONBContainsTopKey):
+                return call("pg_jsonb_exists", node.this, node.expression)
+            if isinstance(node, exp.DPipe) and JSONB in (typer.of(node.this)[0], typer.of(node.expression)[0]):
+                return call("pg_jsonb_concat", as_json(node.this), as_json(node.expression))
+            if isinstance(node, exp.Sub) and typer.of(node.this)[0] == JSONB:
+                return call("pg_jsonb_delete", node.this, node.expression)
+            if isinstance(node, exp.JSONArrayAgg):
+                return call("pg_json_agg", typed(node.this), *ordering(node.this))
+            if isinstance(node, exp.JSONBObjectAgg):
+                return call("pg_json_object_agg", node.this, typed(node.expression), *ordering(node.expression))
+            if isinstance(node, exp.Anonymous) and node.name.lower() in JSON_FUNCTIONS:
+                name, args = node.name.lower(), list(node.expressions)
+                if name == "jsonb_set":
+                    return call("pg_jsonb_set", args[0], args[1], as_json(args[2]), *args[3:])
+                if name in ("jsonb_build_object", "json_build_object"):
+                    return call("pg_json_build_object", *[a if i % 2 == 0 else typed(a) for i, a in enumerate(args)])
+                if name in ("jsonb_build_array", "json_build_array"):
+                    return call("pg_json_build_array", *[typed(a) for a in args])
+                if name in ("to_jsonb", "to_json"):
+                    return typed(args[0])
+                if name in ("jsonb_agg", "json_agg"):
+                    return call("pg_json_agg", typed(args[0]), *ordering(args[0]))
+                if name in ("jsonb_typeof", "json_typeof"):
+                    return call("pg_json_typeof", args[0])
+                if name in ("jsonb_array_length", "json_array_length"):
+                    return call("pg_json_array_length", args[0])
+                if name == "pg_typeof":
+                    kind = typer.of(args[0])[0]
+                    return exp.Literal.string(TYPENAME.get(kind, "unknown"))
+                if name == "row_to_json":
+                    alias = args[0].name if isinstance(args[0], exp.Column) else ""
+                    source = typer.sources.get(alias)
+                    cols = self.schema.get(source, {}) if isinstance(source, str) else (source or {})
+                    if not cols:
+                        raise errors.NotSimulated("row_to_json of this argument is not simulated")
+                    parts = []
+                    for cname, col in cols.items():
+                        scale = col.scale if isinstance(col.scale, int) and col.scale >= 0 else -1
+                        parts += [exp.Literal.string(cname), call("pg_to_jsonb", exp.column(cname, table=alias),
+                                                                  text_of(str(col.kind)), exp.Literal.number(scale))]
+                    return call("pg_json_build_object", *parts)
+            return None
+
         def rewrite(node):
+            done = rewrite_json(node)
+            if done is not None:
+                return done
             if isinstance(node, exp.Div):
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
                 kind = "int" if ka == INT and kb == INT else "float" if FLOAT in (ka, kb) else "num"
@@ -845,6 +948,9 @@ class Database:
                 (ka, _), (kb, _) = typer.of(node.this), typer.of(node.expression)
                 for key, mine, theirs, other in (("this", ka, kb, node.expression), ("expression", kb, ka, node.this)):
                     side = node.args[key]
+                    if isinstance(side, exp.Anonymous) and side.name.startswith("pg_json") and mine == TEXT \
+                            and isinstance(other, exp.Literal) and not other.is_string:
+                        raise errors.UndefinedFunction("operator does not exist: text = integer")
                     if isinstance(side, exp.Column) and mine == BOOL and theirs in (INT, NUM, FLOAT):
                         raise errors.UndefinedFunction("operator does not exist: boolean = " + TYPENAME[theirs])
                     if isinstance(side, exp.Column) and mine == TEXT and theirs in (INT, NUM, FLOAT) and not isinstance(other, exp.Literal):
@@ -940,6 +1046,8 @@ class Database:
                     return call("pg_uuid", node.this)
                 if col.kind == TIME:
                     return call("pg_to_time", node.this)
+                if col.kind in (JSON, JSONB):
+                    return call("pg_jsonb" if col.kind == JSONB else "pg_json", node.this)
                 if col.kind == INT:
                     name = {"BIGINT": "pg_to_bigint", "SMALLINT": "pg_to_smallint"}.get(col.declared, "pg_to_int")
                     return call(name + ("_n" if source == NUM and name == "pg_to_int" else ""), node.this)
@@ -1599,7 +1707,7 @@ class Database:
                     raise errors.DatatypeMismatch(f'column "{name}" is of type {col.sqltype.lower()} but expression is of '
                                                   "type boolean")
                 continue
-            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME) and col.sqltype:
+            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME, JSON, JSONB) and col.sqltype:
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
 
     def _next_serial(self, insert, table: str):
@@ -1659,6 +1767,8 @@ def convert(v, kind, scale):
         return uuid.UUID(str(v))
     if v is not None and kind == TIME:
         return datetime.time.fromisoformat(str(v))
+    if v is not None and kind in (JSON, JSONB):
+        return json.loads(v)
     """A SQLite value as the Python value a PostgreSQL driver returns for the column's type."""
     if v is None:
         return None
