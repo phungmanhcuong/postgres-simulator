@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format is based on
 
 Found by CI after the held-out run (the held-out numbers are those of the frozen engine, 82856cf): time zones need
 `tzdata` where the system has no time zone database (now a dependency), and an interval plus an interval literal
-(`dur + '1 day'::interval`) is interval arithmetic, not timestamp arithmetic.
+(`dur + '1 day'::interval`) is interval arithmetic, not timestamp arithmetic. Time zone names are matched without regard to case, as
+PostgreSQL matches them (on a case-sensitive file system `America/New_York` was not found).
 
 ### Added
 - PostgreSQL 15, 16 and 17: `connect(version="15" | "16" | "17")` (17 by default). Every difference was recorded on

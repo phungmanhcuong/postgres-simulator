@@ -310,9 +310,8 @@ def install(db, fail, version=17):
     def at_time_zone(v, zone, kind):
         if v is None or zone is None:
             return None
-        import zoneinfo
         try:
-            tz = datetime.timezone.utc if str(zone).upper() in ("UTC", "Z", "GMT") else zoneinfo.ZoneInfo(str(zone))
+            tz = datetime.timezone.utc if str(zone).upper() in ("UTC", "Z", "GMT") else modern.zone_info(str(zone))
         except Exception:
             raise errors.Error(f'time zone "{zone}" not recognized', "22023") from None
         dt = _stamp(to_timestamp(v))

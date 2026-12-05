@@ -311,21 +311,20 @@ def install(fn, version=17):
         """date_add / date_subtract: months and days move the wall clock of `zone`, the rest moves the instant."""
         if ts is None or interval is None or zone is None:
             return None
-        from zoneinfo import ZoneInfo
         if isinstance(interval, (int, float)):           # an interval column: kept as seconds; whole days are days
             whole, rest = divmod(float(interval), 86400)
             months, days, seconds = 0, int(whole), rest
         else:
             months, days, seconds = interval_parts(interval)
         utc = datetime.datetime.fromisoformat(str(ts)).replace(tzinfo=datetime.timezone.utc)
-        local = utc.astimezone(ZoneInfo(str(zone)))
+        local = utc.astimezone(zone_info(zone))
         total = local.year * 12 + local.month - 1 + sign * months
         year, month = divmod(total, 12)
         last = [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30, 31,
                 30, 31][month]
         wall = local.replace(tzinfo=None, year=year, month=month + 1, day=min(local.day, last)) + \
             datetime.timedelta(days=sign * days)
-        moved = wall.replace(tzinfo=ZoneInfo(str(zone))).astimezone(datetime.timezone.utc) + \
+        moved = wall.replace(tzinfo=zone_info(zone)).astimezone(datetime.timezone.utc) + \
             datetime.timedelta(seconds=sign * seconds)
         moved = moved.replace(tzinfo=None)
         return moved.strftime("%Y-%m-%d %H:%M:%S") + (f".{moved.microsecond:06d}".rstrip("0") if moved.microsecond else "")
@@ -980,3 +979,22 @@ def interval_text(seconds: float) -> str:
     if rest or not days:
         parts.append(("-" if negative else "") + clock)
     return " ".join(parts)
+
+
+_ZONE_NAMES: dict = {}
+
+
+def zone_info(name):
+    """A time zone by name, as PostgreSQL finds it: the case of the name does not matter."""
+    import zoneinfo
+    text = str(name)
+    try:
+        return zoneinfo.ZoneInfo(text)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        pass
+    if not _ZONE_NAMES:
+        _ZONE_NAMES.update({z.lower(): z for z in zoneinfo.available_timezones()})
+    found = _ZONE_NAMES.get(text.lower())
+    if found is None:
+        raise errors.Error(f'time zone "{text}" not recognized', "22023")
+    return zoneinfo.ZoneInfo(found)

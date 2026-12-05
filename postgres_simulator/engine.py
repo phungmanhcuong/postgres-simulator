@@ -2355,8 +2355,7 @@ class Database:
             last = datetime.datetime.combine(last, datetime.time())
         zone = self._series_zones.pop(0) if self._series_zones and zoned else None
         if zone:                                   # months and days move the wall clock of that zone
-            from zoneinfo import ZoneInfo
-            first = first.astimezone(ZoneInfo(zone))
+            first = first.astimezone(modern.zone_info(zone))
         last = last.replace(tzinfo=None) if not zoned else last.astimezone(datetime.timezone.utc).replace(tzinfo=None)
         first_wall = first.replace(tzinfo=None)
         forward = (months, days, seconds) > (0, 0, 0)
@@ -2369,8 +2368,7 @@ class Database:
             wall = first_wall.replace(year=year, month=month + 1, day=min(first_wall.day, lastday)) + \
                 datetime.timedelta(days=n * days)
             if zone:
-                from zoneinfo import ZoneInfo
-                wall = wall.replace(tzinfo=ZoneInfo(zone)).astimezone(datetime.timezone.utc).replace(tzinfo=None)
+                wall = wall.replace(tzinfo=modern.zone_info(zone)).astimezone(datetime.timezone.utc).replace(tzinfo=None)
             elif zoned:
                 wall = wall - (first.utcoffset() or datetime.timedelta(0))
             when = wall + datetime.timedelta(seconds=n * seconds)
