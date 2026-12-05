@@ -1527,6 +1527,48 @@ class Database:
             if kind in CATEGORY and kind != BOOL:
                 raise errors.DatatypeMismatch(f"argument of WHERE must be type boolean, not type {TYPENAME[kind]}")
 
+    def _update_from_returning(self, target, table: str, sources: dict, outputs):
+        """UPDATE ... FROM s ... RETURNING s.col: the engine below can only return columns of the updated table, so the
+        columns of the other tables are read first, per row that will be updated."""
+        own = target.this.alias_or_name
+        others = [target.args["from_"].this] + [j.this for j in target.args.get("joins") or []]
+        names = {o.alias_or_name for o in others}
+        items = list(target.args["returning"].expressions)
+        foreign = []
+        for i, item in enumerate(items):
+            cols = list(item.find_all(exp.Column))
+            far = [c for c in cols if c.table in names or (not c.table and c.name not in self.schema[table])]
+            if far and len(far) != len(cols):
+                raise errors.NotSimulated("RETURNING an expression that mixes the updated table and a FROM table is not simulated")
+            if far:
+                foreign.append(i)
+        if not foreign:
+            return None
+        look = exp.Select(expressions=[exp.column("rowid", table=own)] + [items[i].copy() for i in foreign],
+                          from_=exp.From(this=target.this.copy()))
+        for o in others:
+            look = look.join(o.copy(), join_type="cross")
+        if target.args.get("where") is not None:
+            look.set("where", target.args["where"].copy())
+        before = {}
+        for row in self._sqlite(self._to_sqlite(look, sources)).fetchall():
+            before.setdefault(row[0], row[1:])
+        update = target.copy()
+        update.set("returning", exp.Returning(expressions=[exp.column("rowid")] + [items[i].copy() for i in range(len(items))
+                                                                                  if i not in foreign]))
+        cur = self._sqlite(self._to_sqlite(update, sources))
+        try:
+            changed = cur.fetchall()
+        except sqlite3.Error as e:
+            raise self._translate(e) from None
+        raw = []
+        for row in changed:
+            mine, theirs = list(row[1:]), list(before.get(row[0], [None] * len(foreign)))
+            raw.append(tuple(theirs.pop(0) if i in foreign else mine.pop(0) for i in range(len(items))))
+        names_, kinds = outputs
+        self._raw = (names_, kinds, raw)
+        return names_, [tuple(convert(v, k, s) for v, (k, s) in zip(r, kinds)) for r in raw], len(raw)
+
     def _tail(self, target, sources: dict) -> str:
         """ORDER BY, LIMIT and OFFSET of a statement as text for the engine."""
         probe = exp.select("*").from_("pg_body_here")
@@ -1725,6 +1767,10 @@ class Database:
             returning = target.args.get("returning")
             if returning is not None:
                 outputs = self._outputs(returning.expressions, {table: table, **sources})
+                if isinstance(target, exp.Update) and target.args.get("from_") is not None and tree is target:
+                    done = self._update_from_returning(target, table, sources, outputs)
+                    if done is not None:
+                        return done
         self._check_types(tree, sources)
         sql = self._compose(tree, target, sources, outputs)
         cur = self._sqlite(sql)
