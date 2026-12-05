@@ -2041,6 +2041,11 @@ class Database:
                     if done is not None:
                         return done
         self._check_types(tree, sources)
+        if outputs is not None and target.args.get("returning") is not None and isinstance(target, (exp.Delete, exp.Update)):
+            own = {target.this.alias_or_name, target.this.name} if isinstance(target.this, exp.Table) else set()
+            for col in target.args["returning"].find_all(exp.Column):    # SQLite's RETURNING takes no table prefix
+                if col.table in own:
+                    col.set("table", None)
         sql = self._compose(tree, target, sources, outputs)
         cur = self._sqlite(sql)
         try:
