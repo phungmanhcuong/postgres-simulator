@@ -1485,6 +1485,7 @@ class Database:
                     and not any(t.name == c.alias for c in tree.find_all(exp.CTE)):
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
+        tree = _unlateral(tree)
         if tree.find(exp.Lateral) is not None:
             raise errors.NotSimulated("LATERAL is not simulated")
         for j in tree.find_all(exp.Join):        # PostgreSQL runs a FULL JOIN only on equality conditions
@@ -2193,6 +2194,62 @@ class Database:
             names.append(colname(s))
             kinds.append(typer.of(s))
         return names, kinds
+
+
+def _unlateral(tree):
+    """JOIN LATERAL (SELECT .. FROM t WHERE t.k = outer.x [AND ..] ORDER BY .. LIMIT n) a ON ..: the top n rows per key,
+    as a join on the subquery numbered per key (ROW_NUMBER). Other LATERAL forms are left as they are."""
+    for lat in list(tree.find_all(exp.Lateral)):
+        join = lat.parent
+        sub = lat.this
+        inner = sub.this if isinstance(sub, exp.Subquery) else sub
+        if not isinstance(join, exp.Join) or not isinstance(inner, exp.Select) or inner.args.get("group") is not None:
+            continue
+        mine = {s.alias_or_name for s in inner.find_all(exp.Table)} | {s.name for s in inner.find_all(exp.Table)}
+        where = inner.args.get("where")
+        if where is None:
+            continue
+        conds = [where.this]
+        while any(isinstance(c, exp.And) for c in conds):
+            conds = [x for c in conds for x in ((c.left, c.right) if isinstance(c, exp.And) else (c,))]
+        link, rest = None, []
+        for c in conds:
+            c = c.unnest()
+            if link is None and isinstance(c, exp.EQ):
+                sides = [c.this, c.expression]
+                outer = [s for s in sides if isinstance(s, exp.Column) and s.table and s.table not in mine]
+                own = [s for s in sides if isinstance(s, exp.Column) and s not in outer]
+                if len(outer) == 1 and len(own) == 1:
+                    link = (own[0], outer[0])
+                    continue
+            rest.append(c)
+        if link is None or any(isinstance(col, exp.Column) and col.table and col.table not in mine
+                               for r in rest for col in r.find_all(exp.Column)):
+            continue
+        own, outer = link
+        limit = inner.args.get("limit")
+        order = inner.args.get("order")
+        numbered = inner.copy()
+        numbered.set("limit", None)
+        numbered.set("order", None)
+        numbered.set("where", None)
+        for r in rest:
+            numbered = numbered.where(r.copy())
+        rank = exp.Window(this=exp.RowNumber(), partition_by=[own.copy()],
+                          order=order.copy() if order is not None else None)
+        numbered.set("expressions", list(numbered.expressions) + [exp.alias_(own.copy(), "_lk"), exp.alias_(rank, "_rn")])
+        alias = lat.args.get("alias") or (sub.args.get("alias") if isinstance(sub, exp.Subquery) else None)
+        name = alias.name if alias is not None else "_lat"
+        on = exp.EQ(this=exp.column("_lk", table=name), expression=outer.copy())
+        if limit is not None:
+            on = exp.And(this=on, expression=exp.LTE(this=exp.column("_rn", table=name), expression=limit.expression.copy()))
+        if join.args.get("on") is not None and not (isinstance(join.args["on"], exp.Boolean) and join.args["on"].this):
+            on = exp.And(this=on, expression=join.args["on"].copy())
+        join.set("this", exp.Subquery(this=numbered, alias=exp.TableAlias(this=exp.to_identifier(name))))
+        join.set("on", on)
+        if str(join.args.get("kind") or "").upper() == "CROSS":
+            join.set("kind", None)
+    return tree
 
 
 def _folded(node) -> bool:

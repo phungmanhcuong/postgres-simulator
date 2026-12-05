@@ -4,7 +4,7 @@ This is PostgreSQL's behaviour reproduced on SQLite for the SQL that application
 
 ## Not simulated
 
-Raises `NotSimulated` or a syntax error: `LATERAL`, array columns (`INT[]`; `array_agg` and `ARRAY[...]` values work),
+Raises `NotSimulated` or a syntax error: `LATERAL` (except the top-n per row form: one equality with the outer row, ORDER BY, LIMIT), array columns (`INT[]`; `array_agg` and `ARRAY[...]` values work),
 `ENUM` and other user-defined types, computed columns (`GENERATED ALWAYS AS (expr)`), writing through a view,
 `generate_series` over dates, triggers, functions and procedures, extensions, `COPY`, schemas other than the default,
 system catalogs (`pg_catalog`) and `information_schema` beyond `tables`, `columns` and `views`, `SET` / `SHOW`,
