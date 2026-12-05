@@ -111,10 +111,17 @@ Details: [how it works](docs/how-it-works.md) and [what real PostgreSQL does](do
 ## How close is it to real PostgreSQL?
 
 <!-- scores -->
+Held-out scenarios (40 scenarios, 383 statements; the engine was frozen before they were written and not changed after):
+
+| | postgres-simulator |
+|---|---|
+| Scenarios that agree with real PostgreSQL | 12 of 40 |
+| Statements with the same outcome (success, or the same error) | 81.7% |
+| Statements with the same outcome and the same result | 78.8% |
 <!-- /scores -->
 
 > [!NOTE]
-> The first-run numbers in the [comparison](docs/comparison.md) are the ones to expect on SQL nobody has recorded yet. It is an emulation on another engine, not PostgreSQL: locking, isolation levels, extensions, arrays, JSON, `LATERAL`, writable CTEs and much more are outside; see [limits](docs/limits.md).
+> On SQL written to break it, only 12 of 40 held-out scenarios agreed with PostgreSQL: it fits tests of plain application SQL (tables, CRUD, joins, aggregates, constraints, transactions), not SQL that leans on PostgreSQL's own features. It is an emulation on another engine, not PostgreSQL: locking, isolation levels, extensions, arrays, JSON, `LATERAL`, writable CTEs and much more are outside; see [limits](docs/limits.md).
 
 ## Documentation
 

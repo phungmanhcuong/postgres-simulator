@@ -23,6 +23,23 @@ triggers, functions and procedures, extensions, `COPY`, schemas other than the d
 | `ON CONFLICT DO UPDATE` touching a row twice | accepted here, an error (21000) there |
 | Performance | meant for unit tests, not for load |
 
+## Differences the held-out scenarios found
+
+The held-out file was scored once and the engine was not changed afterwards. It is the weakest result of this
+project: 12 of 40 scenarios agree, and about 79% of the statements. Inside a transaction one wrong answer makes every
+later statement differ (PostgreSQL aborts the transaction, or the simulator does), so one cause often costs a whole
+scenario. What it found, by kind:
+
+| Kind | What the scenarios used | Here |
+|---|---|---|
+| SQL that is not covered | `LATERAL`, data-modifying CTEs, `EXCEPT ALL` / `INTERSECT ALL`, `DISTINCT ON`, row constructors (`(a, b) IS NULL`), `ROLLUP` / `CUBE` / `GROUPING`, `DELETE ... USING`, partial unique indexes, composite foreign keys, `TRUNCATE ... CASCADE`, quoted identifiers that differ only by case, `NaN` and `Infinity` | a syntax error, `NotSimulated`, or an error of the engine underneath (SQLSTATE XX000); `DISTINCT ON` runs but orders differently |
+| Type strictness | an integer for a boolean column, a `CASE` mixing text and integer, a scalar subquery returning two rows, an alias inside an `ORDER BY` expression | accepted; PostgreSQL raises 42804, 21000, 42703 |
+| Value checks | `999.995` into `NUMERIC(5,2)` (overflows after rounding), `'1900-02-29'`, `CAST('-32768' AS SMALLINT)`, a `LIKE` pattern ending in the escape character | the first two are accepted, the third is refused, the fourth returns no rows |
+| Result types | `sum(sum(x)) OVER ()`, a `UNION ALL` of an integer and a numeric branch | integers where PostgreSQL returns `numeric` |
+| `string_agg(x, ',' ORDER BY y)` | ordered by another column | ordered by `x` itself only |
+| `ALTER TABLE ... DROP COLUMN` | on a column with a length or range check, or one a constraint names | fails with an error of the engine underneath |
+| A syntax error inside an aborted transaction | reported as a syntax error (42601) | reported as 25P02 |
+
 ## What "checked against real PostgreSQL" covers
 
 The recordings are the scenarios in `tests/fixtures/scenarios`: what is in them is checked; what is not is the

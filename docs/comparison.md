@@ -13,5 +13,6 @@ The engine was corrected on each file after its first run on it, except the held
 |---|---|---|---|---|---|---|---|---|
 | Base set (hand-written; the engine was built on it) | 13 | 188 | - | - | - | 11 of 13 | 100.0% | 98.9% |
 | Round 1 (written by Gemini) | 40 | 391 | 16 of 40 | 90.3% | 86.4% | 30 of 40 | 95.7% | 94.6% |
+| Held-out (written by Gemini, scored once) | 40 | 383 | 12 of 40 | 81.7% | 78.8% | 12 of 40 | 81.7% | 78.8% |
 
 No other emulator is compared here: the usual alternatives are SQLite as it is, or a real PostgreSQL container.
