@@ -59,6 +59,40 @@ three versions.
 
 `SHOW server_version` answers 15.20, 16.16 or 17.12, the releases the recordings were made on.
 
+## More from the Gemini rounds
+
+Two more files written to break a version-aware emulator were recorded on all three servers:
+
+- `p4_pg_r1a`: SQL/JSON, JSON paths, number forms and the new functions.
+- `p4_pg_r1b`: MERGE, generated columns, enums, NULLS NOT DISTINCT, dates and intervals.
+
+They showed more differences:
+
+| Area | 15 | 16 | 17 |
+|---|---|---|---|
+| `JSON_VALUE(... DEFAULT x ON ERROR)` and other clauses of the 17 functions | 42601 at the clause word | 42601 at the clause word | allowed |
+| `JSON('...' WITH UNIQUE KEYS)` | 42601 | 42601 | 22030 on a repeated key |
+| `JSON_OBJECTAGG(k VALUE v)`, `JSON_OBJECT()` | 42601, 42883 | allowed | allowed |
+| `JSON_ARRAY(SELECT ...)` | 42601 | allowed | allowed |
+| `0xFF`, `1_000` inside a JSON path | 42601 | allowed | allowed |
+| `.integer()`, `.string()`, `.boolean()` and the other conversion methods of a JSON path | 42601 | 42601 | allowed |
+| `'1995-08-06 epoch'::timestamp` | the epoch | 22007 | 22007 |
+| `'infinity'` in an `INTERVAL` column | 22007 | 22007 | allowed |
+| `JSON_SERIALIZE` of a `jsonb` value | - | - | a one-byte text (the jsonb version byte) |
+
+First runs, before any fix (engine f62791d), and now:
+
+| File | Version | First run | Now |
+|---|---|---|---|
+| p4_pg_r1a (40) | 15 | 27 | 40 |
+| | 16 | 20 | 38 |
+| | 17 | 13 | 37 |
+| p4_pg_r1b (35) | 15 | 22 | 35 |
+| | 16 | 22 | 35 |
+| | 17 | 25 | 35 |
+
+The remaining misses need `bytea`, or `numeric` values beyond 2^63.
+
 ## How close each version is
 
 The version file has 20 scenarios and 94 statements. It was scored once before the version work (stored in the lab's

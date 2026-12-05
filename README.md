@@ -96,6 +96,18 @@ def db():
 
 Pass the connection to the code under test where it would get one from psycopg2 or psycopg.
 
+## PostgreSQL versions
+
+`connect(version=...)` picks the version a connection behaves like: `"15"`, `"16"` or `"17"` (the default). Syntax
+and functions a version does not have fail as they fail there; [versions](docs/versions.md) lists every difference,
+each recorded on real PostgreSQL 15.20, 16.16 and 17.12.
+
+```python
+conn = postgres_simulator.connect(version="15")
+cur = conn.cursor()
+cur.execute("SELECT * FROM (SELECT 1 AS x)")     # SyntaxError on 15: subquery in FROM must have an alias
+```
+
 ## How it works
 
 ```mermaid
@@ -134,6 +146,7 @@ Held-out scenarios (40 scenarios, 357 statements; the engine was frozen before t
 | [How it works](docs/how-it-works.md) | The engine, and how the recordings become tests |
 | [Comparison](docs/comparison.md) | Agreement with real PostgreSQL, per scenario file, first run and now |
 | [Real findings](docs/real-findings.md) | Behaviours of real PostgreSQL the recordings showed |
+| [Versions](docs/versions.md) | What changes between PostgreSQL 15, 16 and 17, and how each is checked |
 | [Limits](docs/limits.md) | What is not simulated or only approximate |
 | [Related projects](docs/related.md) | pg-mem, PGlite and the test-server packages, and what was learned from them |
 

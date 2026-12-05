@@ -11,6 +11,12 @@ system catalogs (`pg_catalog`) and `information_schema` beyond `tables`, `column
 `EXPLAIN`, full-text search, `CHAR(n)`, `NaN` / `Infinity`, composite foreign keys with `MATCH FULL` or
 `SET NULL (column)`, `UNIQUE NULLS NOT DISTINCT`, row tests such as `(a, b) IS NULL`.
 
+- The plan text of `EXPLAIN` (its option checks are simulated per version); `pg_attribute` and the
+  `information_schema` views that describe `information_schema` itself.
+- `bytea`, and `numeric` values beyond 2^63 (they become approximate; PostgreSQL keeps every digit).
+- `JSON_TABLE` and `JSON_ARRAY` over a column of another table (a lateral document): only constant documents.
+- `generate_series` over columns; a `MERGE` in `WITH` beside other `WITH` queries.
+
 ## Simulated with a difference
 
 | Topic | Difference |

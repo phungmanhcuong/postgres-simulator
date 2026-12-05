@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- PostgreSQL 15, 16 and 17: `connect(version="15" | "16" | "17")` (17 by default). Every difference was recorded on
+  real 15.20, 16.16 and 17.12 servers, and each version is tested against its own recordings
+  ([versions](docs/versions.md)). Before 16 or 17 the new syntax and functions fail as on that version.
+- SQL/JSON (16 and 17): `JSON_OBJECT`, `JSON_ARRAY` (also over a query), `JSON_OBJECTAGG`, `JSON_ARRAYAGG`, `JSON`,
+  `JSON_SCALAR`, `JSON_SERIALIZE`, `IS JSON`, `JSON_VALUE`, `JSON_QUERY`, `JSON_EXISTS` and `JSON_TABLE` (over a
+  constant document, with `NESTED PATH`, `EXISTS` and `FOR ORDINALITY` columns), with their `RETURNING`, `PASSING`,
+  `FORMAT JSON`, `NULL` / `ABSENT ON NULL`, `UNIQUE KEYS`, wrapper, quotes and `ON EMPTY` / `ON ERROR` clauses.
+- The JSON path language: `@?`, `@@`, `jsonb_path_exists`, `jsonb_path_match`, `jsonb_path_query_array`,
+  `jsonb_path_query_first`, lax and strict mode, filters, arithmetic, the item methods and those of 17.
+- `MERGE` (all `WHEN` forms; from 17 `RETURNING` with `merge_action()`, `NOT MATCHED BY SOURCE`, into a view, inside
+  `WITH`); `GENERATED ALWAYS AS (...) STORED` columns and, from 17, `SET EXPRESSION`; enum types; `INTERVAL` columns;
+  `CREATE UNIQUE INDEX ... NULLS NOT DISTINCT` and `ADD PRIMARY KEY USING INDEX`; `DEFAULT` in `VALUES` and `SET`;
+  `generate_series` over constant timestamps (with a time zone from 16); `to_timestamp(text, format)`; casts to
+  `int[]` and other arrays; the new functions of 16 and 17 (`any_value`, `erf`, `random_normal`, `array_shuffle`,
+  `date_add`, `pg_input_is_valid`, `to_bin`, `uuid_extract_version`, ...); `SHOW` of the settings that differ.
+
+### Fixed
+- An interval written as text and shown as it is (`SELECT '1 day 2 hours'::interval`) was one second.
+
 ### Fixed
 - `ALTER TABLE .. ADD COLUMN .. NOT NULL DEFAULT ..` on a table with rows (SQLite refuses NOT NULL with a CHECK there:
   the not-null rule is kept as a CHECK, and its failure is reported as PostgreSQL's not-null error); a row `IS NULL`
