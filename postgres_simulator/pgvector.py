@@ -47,7 +47,7 @@ OPCLASSES = {   # access method -> operator class -> the type it indexes
                 "halfvec_l2_ops": HALFVEC, "halfvec_ip_ops": HALFVEC, "halfvec_cosine_ops": HALFVEC,
                 "bit_hamming_ops": BIT},
 }
-DEFAULT_OPCLASS = {VECTOR: "vector_l2_ops", HALFVEC: "halfvec_l2_ops", SPARSEVEC: "sparsevec_l2_ops"}
+DEFAULT_OPCLASS = {("ivfflat", VECTOR): "vector_l2_ops"}       # measured: the only default (pg_opclass)
 INDEX_MAX_DIM = {VECTOR: 2000, HALFVEC: 4000, BIT: 64000}
 FLT_MAX = 3.4028234663852886e38
 
@@ -263,6 +263,8 @@ def parse_sparse(text, dims=None) -> tuple:
 
 
 def show_sparse(dim: int, values: dict) -> str:
+    if len(values) > 16000:
+        raise error("sparsevec cannot have more than 16000 non-zero elements", "54000")
     return "{" + ",".join(f"{i + 1}:{fmt(f32(v))}" for i, v in sorted(values.items())) + f"}}/{dim}"
 
 
@@ -446,7 +448,9 @@ def bit_distance(op: str, a: str, b: str) -> float:
 
 # -- casts
 
-def from_array(items, kind: str, dims=None):
+def from_array(items, kind: str, dims=None, element="float"):
+    """real[], double precision[], integer[] or numeric[] to a vector type: numeric beyond float4 is an overflow,
+    a double beyond it becomes infinity (refused as an element)."""
     if items is None:
         return None
     if isinstance(items, str):
@@ -460,9 +464,9 @@ def from_array(items, kind: str, dims=None):
     out = []
     for x in items:
         v = f32(float(x))
-        if math.isinf(v) and math.isfinite(float(x)):
+        if math.isinf(v) and math.isfinite(float(x)) and element == "numeric":
             raise error("value out of range: overflow", "22003")
-        _check_element(v, kind)
+        _check_element(v, VECTOR if kind == SPARSEVEC else kind)
         if kind == HALFVEC:
             h = f16(v)
             if math.isinf(h):
@@ -470,6 +474,10 @@ def from_array(items, kind: str, dims=None):
             v = h
         out.append(v)
     check_dims(out, dims)
+    if kind == SPARSEVEC:
+        return show_sparse(len(out), {i: v for i, v in enumerate(out) if v != 0})
+    if len(out) > MAX_DIM[kind]:
+        raise error(f"{kind} cannot have more than {MAX_DIM[kind]} dimensions", "54000")
     return write(out, kind)
 
 
@@ -489,13 +497,15 @@ def convert(value, source: str, target: str, dims=None):
         values = read(value, target, dims)
         return write(values, target)
     if source.startswith("array:"):
-        return from_array(value, target, dims)
+        return from_array(value, target, dims, source[6:])
     values = read(value, source)
     if target == SPARSEVEC:
         dense_values = dense(values, source)
         check_dims(dense_values, dims)
         return show_sparse(len(dense_values), {i: v for i, v in enumerate(dense_values) if v != 0})
     if source == SPARSEVEC:
+        if values[0] > MAX_DIM[target]:
+            raise error(f"{target} cannot have more than {MAX_DIM[target]} dimensions", "54000")
         dense_values = dense(values, SPARSEVEC)
     else:
         dense_values = list(values)
@@ -591,7 +601,7 @@ def check_index(method: str, columns: list, options: dict, unique: bool):
         raise errors.Error(f'access method "{method}" does not support multicolumn indexes', "0A000")
     kind, dims, opclass, typename = columns[0]
     if opclass is None:
-        opclass = DEFAULT_OPCLASS.get(kind) if kind in KINDS and (method == "hnsw" or kind != SPARSEVEC) else None
+        opclass = DEFAULT_OPCLASS.get((method, kind))
         if opclass is None:
             raise errors.Error(f'data type {typename} has no default operator class for access method "{method}"',
                                "42704")
@@ -614,7 +624,7 @@ def check_index(method: str, columns: list, options: dict, unique: bool):
         if number < low or number > high:
             raise errors.Error(f'value {raw} out of bounds for option "{key}"', "22023")
         values[key] = number
-    if kind != SPARSEVEC and dims is None:
+    if dims is None:
         raise errors.Error("column does not have dimensions", "22023")
     limit = INDEX_MAX_DIM.get(kind)
     if limit is not None and dims is not None and dims > limit:
@@ -683,10 +693,14 @@ def install(db, fail):
             check_dims(values, dims, values[0] if kind == SPARSEVEC else None)
         return 1
 
-    def bit(value, length, varying):
+    def bit(value, length, flags):
+        """flags: 1 varying, 2 the value is a bit string already (an explicit cast cuts or pads it)."""
         if value is None:
             return None
-        return parse_bit(value, None if length < 0 else length, bool(varying))
+        if flags & 2 and length >= 0:
+            value = parse_bit(value)
+            return value[:length] if flags & 1 else value[:length].ljust(length, "0")
+        return parse_bit(value, None if length < 0 else length, bool(flags & 1))
 
     db.create_function("pgv_cast", 4, guard(cast), deterministic=True)
     db.create_function("pgv_op", 4, guard(op), deterministic=True)
@@ -695,6 +709,17 @@ def install(db, fail):
     db.create_function("pgv_bit", 3, guard(bit), deterministic=True)
     db.create_function("pgv_to_array", 2, guard(to_array), deterministic=True)
     db.create_function("pgv_text", 1, lambda v: v, deterministic=True)
+
+    def array_fill(value, dims, lower=None):
+        sizes = json.loads(dims) if isinstance(dims, str) else [dims]
+        if any(s is None for s in sizes):
+            raise error("dimension array or low bound array cannot be null", "22004")
+        out = value
+        for size in reversed(sizes):
+            out = [out] * max(int(size), 0)
+        return json.dumps(out)
+    db.create_function("pgv_array_fill", 2, guard(array_fill), deterministic=True)
+    db.create_function("pgv_array_fill", 3, guard(array_fill), deterministic=True)
 
     def aggregate(cls):
         class Wrapped(cls):
@@ -760,3 +785,24 @@ def operators_as_calls(text: str) -> str:
         out.append(c)
         i += 1
     return "".join(out)
+
+
+# -- which type an operator or a function works on (PostgreSQL's resolution over pgvector's casts)
+
+IMPLICIT = {(VECTOR, HALFVEC), (VECTOR, SPARSEVEC), (HALFVEC, SPARSEVEC)}      # measured: pg_cast, context 'i'
+OPERATOR_TYPES = {"<->": KINDS, "<#>": KINDS, "<=>": KINDS, "<+>": KINDS, "+": (VECTOR, HALFVEC),
+                  "-": (VECTOR, HALFVEC), "*": (VECTOR, HALFVEC), "||": (VECTOR, HALFVEC), "<~>": (BIT,),
+                  "<%>": (BIT,)}
+UNTYPED = ("unknown", "null")
+
+
+def resolve(kinds: list, allowed) -> tuple:
+    """(type, None) or (None, "ambiguous" | "missing"): the candidate every argument reaches (itself, by an implicit
+    cast, or untyped), the one with the most arguments of exactly its type; a tie is ambiguous."""
+    fits = [t for t in allowed if all(k in UNTYPED or k == t or (k, t) in IMPLICIT for k in kinds)]
+    if not fits:
+        return None, "missing"
+    exact = {t: sum(k == t for k in kinds) for t in fits}
+    best = max(exact.values())
+    top = [t for t in fits if exact[t] == best]
+    return (top[0], None) if len(top) == 1 else (None, "ambiguous")

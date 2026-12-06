@@ -1,0 +1,1526 @@
+[
+ {
+  "name": "knn_where_limit_offset_ties_and_nulls",
+  "service": "pgvector",
+  "expect": "Filtered L2 KNN with exact distance ties broken by id, OFFSET/LIMIT pagination, and NULL embeddings sorting last in ASC; emulators often mis-sort NULLs or mishandle ties with OFFSET.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, cat text NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'a', '[1,0,0]'), (2, 'a', '[0,1,0]'), (3, 'a', '[0,0,1]'), (4, 'b', '[0,0,0]'), (5, 'a', '[2,0,0]'), (6, 'a', NULL), (7, 'a', '[0.1,0.2,0.3]'), (8, 'b', '[1,1,1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb <-> %s::vector AS d FROM items WHERE cat = %s AND emb IS NOT NULL ORDER BY d, id LIMIT 3 OFFSET 1",
+    "params": [
+     "[0,0,0]",
+     "a"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb <-> %s::vector AS d FROM items WHERE cat = %s ORDER BY d, id LIMIT 5 OFFSET 2",
+    "params": [
+     "[0,0,0]",
+     "a"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb <-> %s::vector AS d FROM items WHERE cat = %s ORDER BY d NULLS FIRST, id",
+    "params": [
+     "[0,0,0]",
+     "a"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "knn_inner_product_and_zero_vec_cosine_order",
+  "service": "pgvector",
+  "expect": "Negative inner product <#> orders highest dot products first and cosine distance <=> orders finite < NaN (zero vector) < NULL; Python float sorting breaks on NaN and inner product sign.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, tag text NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'x', '[2,1,0]'), (2, 'x', '[1,2,0]'), (3, 'x', '[-2,-1,0]'), (4, 'x', '[0,0,0]'), (5, 'x', NULL), (6, 'y', '[5,5,0]'), (7, 'x', '[0.3,0.4,0.5]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb <#> %s::vector AS d FROM items WHERE tag = %s AND emb IS NOT NULL ORDER BY d, id LIMIT 3 OFFSET 1",
+    "params": [
+     "[1,1,0]",
+     "x"
+    ]
+   },
+   {
+    "sql": "SELECT id, (emb <=> %s::vector) = 'NaN'::float8 AS is_nan FROM items WHERE tag = %s ORDER BY emb <=> %s::vector, id",
+    "params": [
+     "[1,0,0]",
+     "x",
+     "[1,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, (emb <=> %s::vector) = 'NaN'::float8 AS is_nan FROM items WHERE tag = %s ORDER BY emb <=> %s::vector DESC NULLS LAST, id",
+    "params": [
+     "[1,0,0]",
+     "x",
+     "[1,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "knn_halfvec_l1_quantization_ties_and_sparsevec",
+  "service": "pgvector",
+  "expect": "float16 rounding in halfvec collapses 1.0001 and 1.0002 to identical values causing exact L1 ties, and sparsevec 1-based indices filter and paginate cleanly; float32 emulators miss halfvec ties.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv_items (id int PRIMARY KEY, active bool NOT NULL, emb halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO hv_items VALUES (1, true, '[1.0001,0,0]'), (2, true, '[1.0002,0,0]'), (3, false, '[0,0,0]'), (4, true, '[0,1,0]'), (5, true, '[1.5,0.5,0]'), (6, true, NULL)"
+   },
+   {
+    "sql": "CREATE TABLE sv_items (id int PRIMARY KEY, grp text NOT NULL, emb sparsevec(100))"
+   },
+   {
+    "sql": "INSERT INTO sv_items VALUES (1, 'g1', '{1:1,50:2}/100'), (2, 'g1', '{1:2,50:1}/100'), (3, 'g2', '{1:1,50:1}/100'), (4, 'g1', '{}/100'), (5, 'g1', '{1:1,50:2,99:0.5}/100')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb, emb <+> %s::halfvec AS d FROM hv_items WHERE active ORDER BY d, id LIMIT 3 OFFSET 1",
+    "params": [
+     "[0,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb <-> %s::sparsevec AS d FROM sv_items WHERE grp = %s ORDER BY d, id LIMIT 2 OFFSET 1",
+    "params": [
+     "{1:1,50:1}/100",
+     "g1"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "where_distance_threshold_all_dense_metrics",
+  "service": "pgvector",
+  "expect": "Distance thresholds in WHERE across <->, <#>, <+>, and <=>, including exact boundary <= 5.0 and cosine > 0.5 matching the zero vector because PostgreSQL treats NaN > 0.5 as TRUE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[3,4,0]'), (2, '[1,1,0]'), (3, '[-1,0,0]'), (4, '[0,0,0]'), (5, NULL), (6, '[2,3,1]'), (7, '[0.1,0.2,0.3]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb <-> %s::vector AS d FROM items WHERE emb <-> %s::vector <= 5.0 ORDER BY d, id",
+    "params": [
+     "[0,0,0]",
+     "[0,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb <#> %s::vector AS d FROM items WHERE emb <#> %s::vector < -4.0 ORDER BY d, id",
+    "params": [
+     "[1,1,1]",
+     "[1,1,1]"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb <+> %s::vector AS d FROM items WHERE emb <+> %s::vector <= 2.0 ORDER BY d, id",
+    "params": [
+     "[0,0,0]",
+     "[0,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb <=> %s::vector AS d FROM items WHERE emb <=> %s::vector < 0.5 ORDER BY d, id",
+    "params": [
+     "[1,0,0]",
+     "[1,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM items WHERE emb <=> %s::vector > 0.5 ORDER BY id",
+    "params": [
+     "[1,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "where_distance_threshold_bit_hamming_jaccard",
+  "service": "pgvector",
+  "expect": "Hamming <~> and Jaccard <%> distance thresholds on bit(8) including all-zero and NULL bitstrings; emulators often miscompute Jaccard as Hamming/N instead of 1 - |A&B|/|A|B|.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sigs (id int PRIMARY KEY, bits bit(8))"
+   },
+   {
+    "sql": "INSERT INTO sigs VALUES (1, B'10101010'), (2, B'10101011'), (3, B'11110000'), (4, B'00000000'), (5, B'01010101'), (6, NULL), (7, B'10100000')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, bits <~> %s::bit(8) AS ham FROM sigs WHERE bits <~> %s::bit(8) <= 2 ORDER BY ham, id",
+    "params": [
+     "10101010",
+     "10101010"
+    ]
+   },
+   {
+    "sql": "SELECT id, bits <%> %s::bit(8) AS jac FROM sigs WHERE bits <%> %s::bit(8) <= 0.6 ORDER BY jac, id",
+    "params": [
+     "10101010",
+     "10101010"
+    ]
+   },
+   {
+    "sql": "SELECT id, bits <~> %s::bit(8) AS ham, bits <%> %s::bit(8) AS jac FROM sigs WHERE bits <~> %s::bit(8) <= 4 AND bits <%> %s::bit(8) < 1.0 ORDER BY jac, ham, id",
+    "params": [
+     "10101010",
+     "10101010",
+     "10101010",
+     "10101010"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "where_distance_two_columns_between_and_case",
+  "service": "pgvector",
+  "expect": "Distance operators between two table columns inside WHERE BETWEEN, CASE WHEN, and HAVING; emulators that rewrite only column-to-literal ORDER BY queries fail here.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE pairs (id int PRIMARY KEY, grp text NOT NULL, v1 vector(3), v2 vector(3))"
+   },
+   {
+    "sql": "INSERT INTO pairs VALUES (1, 'a', '[1,0,0]', '[1,0,0]'), (2, 'a', '[0,0,0]', '[3,4,0]'), (3, 'a', '[1,2,3]', '[1,2,5]'), (4, 'b', '[0,0,0]', '[6,8,0]'), (5, 'b', '[1,1,1]', '[2,2,2]'), (6, 'b', NULL, '[1,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v1 <-> v2 AS d FROM pairs WHERE v1 <-> v2 BETWEEN 1.5 AND 5.0 ORDER BY d, id"
+   },
+   {
+    "sql": "SELECT id, CASE WHEN v1 IS NULL OR v2 IS NULL THEN 'missing' WHEN v1 <=> v2 < 0.01 THEN 'aligned' WHEN v1 <=> v2 < 0.5 THEN 'close' ELSE 'far' END AS bucket FROM pairs ORDER BY id"
+   },
+   {
+    "sql": "SELECT grp, count(*) AS n, min(v1 <-> v2) AS min_d FROM pairs WHERE v1 IS NOT NULL AND v2 IS NOT NULL GROUP BY grp HAVING min(v1 <-> v2) < 2.0 ORDER BY grp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "join_docs_chunks_filtered_knn_and_left_join",
+  "service": "pgvector",
+  "expect": "INNER JOIN filtering parent documents metadata while ranking child chunk embeddings, plus LEFT JOIN preserving chunkless documents and NULL chunk embeddings.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE documents (id int PRIMARY KEY, tenant_id int NOT NULL, published bool NOT NULL, title text NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE chunks (id int PRIMARY KEY, doc_id int NOT NULL REFERENCES documents(id), seq int NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO documents VALUES (1, 10, true, 'Alpha'), (2, 10, false, 'Draft'), (3, 10, true, 'EmptyDoc'), (4, 20, true, 'OtherTenant')"
+   },
+   {
+    "sql": "INSERT INTO chunks VALUES (101, 1, 1, '[1,0,0]'), (102, 1, 2, '[0.8,0.6,0]'), (103, 1, 3, NULL), (104, 2, 1, '[1,0,0]'), (105, 4, 1, '[1,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT d.id AS doc_id, d.title, c.id AS chunk_id, c.emb <=> %s::vector AS d FROM documents d JOIN chunks c ON c.doc_id = d.id WHERE d.tenant_id = 10 AND d.published AND c.emb IS NOT NULL ORDER BY d, c.id LIMIT 2",
+    "params": [
+     "[1,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT d.id AS doc_id, c.id AS chunk_id, c.emb <-> %s::vector AS d FROM documents d LEFT JOIN chunks c ON c.doc_id = d.id WHERE d.tenant_id = 10 ORDER BY d.id, d NULLS LAST, c.id NULLS LAST",
+    "params": [
+     "[1,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "join_lateral_top_k_chunks_per_document",
+  "service": "pgvector",
+  "expect": "LEFT JOIN LATERAL fetching top-2 nearest chunks per document with tie-breaking, keeping documents that have 0 or 1 matching chunks; correlated LATERAL KNN is a common emulator bug.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE documents (id int PRIMARY KEY, title text NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE chunks (id int PRIMARY KEY, doc_id int NOT NULL REFERENCES documents(id), emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO documents VALUES (1, 'DocA'), (2, 'DocB'), (3, 'DocC')"
+   },
+   {
+    "sql": "INSERT INTO chunks VALUES (10, 1, '[1,0,0]'), (11, 1, '[0,1,0]'), (12, 1, '[0,0,1]'), (13, 1, '[5,0,0]'), (20, 2, '[0.5,0.5,0]'), (21, 2, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT d.id AS doc_id, d.title, top.chunk_id, top.dist FROM documents d LEFT JOIN LATERAL (SELECT c.id AS chunk_id, c.emb <-> %s::vector AS dist FROM chunks c WHERE c.doc_id = d.id AND c.emb IS NOT NULL ORDER BY dist, c.id LIMIT 2) top ON true ORDER BY d.id, top.dist NULLS LAST, top.chunk_id NULLS LAST",
+    "params": [
+     "[0,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "join_distinct_on_best_chunk_per_doc_rerank",
+  "service": "pgvector",
+  "expect": "DISTINCT ON (d.id) picks the single closest chunk per document using vector distance in ORDER BY, then an outer query re-ranks documents by that distance.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE documents (id int PRIMARY KEY, category text NOT NULL, title text NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE chunks (id int PRIMARY KEY, doc_id int NOT NULL REFERENCES documents(id), emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO documents VALUES (1, 'eng', 'Spec'), (2, 'eng', 'Guide'), (3, 'eng', 'Notes'), (4, 'hr', 'Policy')"
+   },
+   {
+    "sql": "INSERT INTO chunks VALUES (1, 1, '[0,1,0]'), (2, 1, '[0.9,0.1,0]'), (3, 2, '[1,0,0]'), (4, 2, '[0,0,1]'), (5, 3, '[0.6,0.8,0]'), (6, 4, '[1,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT doc_id, title, chunk_id, dist FROM (SELECT DISTINCT ON (d.id) d.id AS doc_id, d.title, c.id AS chunk_id, c.emb <=> %s::vector AS dist FROM documents d JOIN chunks c ON c.doc_id = d.id WHERE d.category = 'eng' ORDER BY d.id, c.emb <=> %s::vector, c.id) best ORDER BY dist, doc_id LIMIT 2",
+    "params": [
+     "[1,0,0]",
+     "[1,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "cte_avg_centroid_knn_and_empty_centroid",
+  "service": "pgvector",
+  "expect": "CTE computes avg(emb) of liked rows to rank unliked rows, and avg(emb) over zero matching rows returns NULL (0.8.7 fix) yielding NULL distances and 0 filtered matches.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, liked bool NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, true, '[1,0,0]'), (2, true, '[0,1,0]'), (3, true, NULL), (4, false, '[0.5,0.5,0]'), (5, false, '[0.4,0.6,0]'), (6, false, '[0,0,1]'), (7, false, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH profile AS (SELECT avg(emb) AS q FROM items WHERE liked) SELECT i.id, p.q, i.emb <-> p.q AS l2, i.emb <=> p.q AS cos FROM items i CROSS JOIN profile p WHERE NOT i.liked ORDER BY l2 NULLS LAST, i.id"
+   },
+   {
+    "sql": "WITH empty_profile AS (SELECT avg(emb) AS q FROM items WHERE id < 0) SELECT i.id, e.q, i.emb <-> e.q AS l2 FROM items i CROSS JOIN empty_profile e WHERE i.id IN (4, 5) ORDER BY i.id"
+   },
+   {
+    "sql": "WITH empty_profile AS (SELECT avg(emb) AS q FROM items WHERE id < 0) SELECT i.id FROM items i CROSS JOIN empty_profile e WHERE i.emb <-> e.q < 10.0 ORDER BY i.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "subquery_vector_arithmetic_composite_query",
+  "service": "pgvector",
+  "expect": "Scalar subqueries build a normalized analogy vector (king - man + woman) using vector + and - operators and l2_normalize, then rank remaining rows by cosine and L2 distance.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE words (id int PRIMARY KEY, w text UNIQUE NOT NULL, emb vector(4))"
+   },
+   {
+    "sql": "INSERT INTO words VALUES (1, 'king', '[1,1,0,0]'), (2, 'man', '[1,0,0,0]'), (3, 'woman', '[0,0,1,0]'), (4, 'queen', '[0,1,1,0]'), (5, 'princess', '[0,0.8,0.9,0.2]'), (6, 'apple', '[0,0,0,1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT w, emb <=> l2_normalize((SELECT emb FROM words WHERE w = 'king') - (SELECT emb FROM words WHERE w = 'man') + (SELECT emb FROM words WHERE w = 'woman')) AS cos, emb <-> l2_normalize((SELECT emb FROM words WHERE w = 'king') - (SELECT emb FROM words WHERE w = 'man') + (SELECT emb FROM words WHERE w = 'woman')) AS l2 FROM words WHERE w NOT IN ('king', 'man', 'woman') ORDER BY cos, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "cte_two_stage_binary_quantize_rerank",
+  "service": "pgvector",
+  "expect": "Two-stage retrieval CTE narrows by binary_quantize Hamming distance (where 0.0 maps to bit 0, not 1) then reranks candidates by exact cosine distance.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE docs (id int PRIMARY KEY, emb vector(4))"
+   },
+   {
+    "sql": "INSERT INTO docs VALUES (1, '[0.9,0.0,-0.2,0.5]'), (2, '[0.8,0.1,-0.3,0.4]'), (3, '[0.7,-0.1,-0.1,0.6]'), (4, '[-0.9,-0.5,0.8,-0.2]'), (5, '[0.1,0.2,0.3,0.4]'), (6, '[1.0,-0.01,-0.5,0.2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, binary_quantize(emb)::bit(4) AS bq FROM docs ORDER BY id"
+   },
+   {
+    "sql": "WITH candidates AS (SELECT id, emb, binary_quantize(emb)::bit(4) <~> binary_quantize(%s::vector)::bit(4) AS ham FROM docs ORDER BY ham, id LIMIT 4) SELECT id, ham, emb <=> %s::vector AS cos FROM candidates ORDER BY cos, id LIMIT 2",
+    "params": [
+     "[1,0,-1,1]",
+     "[1,0,-1,1]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "window_row_number_rank_dense_rank_ties",
+  "service": "pgvector",
+  "expect": "ROW_NUMBER, RANK, and DENSE_RANK partitioned by group over L2 distances with deliberate exact ties, filtered to top-3 per group; tests tie handling across window functions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, grp text NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'a', '[1,0,0]'), (2, 'a', '[0,1,0]'), (3, 'a', '[0,0,1]'), (4, 'a', '[2,0,0]'), (5, 'b', '[0,0,0]'), (6, 'b', '[1,1,0]'), (7, 'b', '[1,-1,0]'), (8, 'b', '[3,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH ranked AS (SELECT id, grp, emb <-> %s::vector AS d, row_number() OVER (PARTITION BY grp ORDER BY emb <-> %s::vector, id) AS rn, rank() OVER (PARTITION BY grp ORDER BY emb <-> %s::vector) AS rk, dense_rank() OVER (PARTITION BY grp ORDER BY emb <-> %s::vector) AS drk FROM items) SELECT grp, id, d, rn, rk, drk FROM ranked WHERE rn <= 3 ORDER BY grp, rn, id",
+    "params": [
+     "[0,0,0]",
+     "[0,0,0]",
+     "[0,0,0]",
+     "[0,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "window_lag_first_value_and_null_partition",
+  "service": "pgvector",
+  "expect": "LAG, FIRST_VALUE, and partition MIN over cosine distances with NULL embeddings in a partition; verifies NULLS LAST window ordering and NULL propagation in LAG.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, grp text NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'a', '[1,0,0]'), (2, 'a', '[1,1,0]'), (3, 'a', NULL), (4, 'b', '[0,1,0]'), (5, 'b', '[-1,0,0]'), (6, 'c', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH dists AS (SELECT id, grp, emb <=> %s::vector AS d FROM items) SELECT grp, id, d, first_value(id) OVER (PARTITION BY grp ORDER BY d, id) AS closest_id, lag(d) OVER (PARTITION BY grp ORDER BY d, id) AS prev_d, min(d) OVER (PARTITION BY grp) AS min_d FROM dists ORDER BY grp, d NULLS LAST, id",
+    "params": [
+     "[1,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "window_halfvec_l1_rank_and_range_frame",
+  "service": "pgvector",
+  "expect": "RANGE frame peer-group counting and RANK over halfvec L1 distances where float16 quantization produces ties; emulators that store halfvec as float32 produce wrong peer counts.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, grp text NOT NULL, emb halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'g', '[1.0001,0,0]'), (2, 'g', '[1.0002,0,0]'), (3, 'g', '[2,0,0]'), (4, 'h', '[0.5,0.5,0]'), (5, 'h', '[1,0,0]'), (6, 'h', '[0,0,2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH dists AS (SELECT id, grp, emb <+> %s::halfvec AS d FROM items) SELECT grp, id, d, rank() OVER (PARTITION BY grp ORDER BY d) AS rk, count(*) OVER (PARTITION BY grp ORDER BY d RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_peers FROM dists ORDER BY grp, d, id",
+    "params": [
+     "[0,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "groupby_category_centroid_and_row_distance",
+  "service": "pgvector",
+  "expect": "GROUP BY avg(emb) and sum(emb) per category ignoring NULLs (all-NULL group yields NULL), then joining each row to its category centroid to compute L2 and cosine distance.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, cat text NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'a', '[1,0,0]'), (2, 'a', '[3,0,0]'), (3, 'a', NULL), (4, 'b', '[0.1,0.2,0.3]'), (5, 'b', '[0.3,0.4,0.5]'), (6, 'c', NULL), (7, 'c', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT cat, avg(emb) AS centroid, sum(emb) AS total, vector_norm(avg(emb)) AS cnorm FROM items GROUP BY cat ORDER BY cat"
+   },
+   {
+    "sql": "WITH centroids AS (SELECT cat, avg(emb) AS c FROM items GROUP BY cat) SELECT i.cat, i.id, i.emb <-> c.c AS l2_to_c, i.emb <=> c.c AS cos_to_c FROM items i JOIN centroids c ON c.cat = i.cat ORDER BY i.cat, i.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "groupby_avg_halfvec_having_and_dim_mismatch",
+  "service": "pgvector",
+  "expect": "GROUP BY avg(halfvec) with HAVING distance filter and row-to-centroid distance, plus avg() over an unconstrained vector column failing when one group mixes dimensions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv (id int PRIMARY KEY, cat text NOT NULL, emb halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO hv VALUES (1, 'near', '[0.25,0,0]'), (2, 'near', '[0.75,0,0]'), (3, 'far', '[2,0,0]'), (4, 'far', '[4,2,0]')"
+   },
+   {
+    "sql": "CREATE TABLE mixed (id int PRIMARY KEY, cat text NOT NULL, emb vector)"
+   },
+   {
+    "sql": "INSERT INTO mixed VALUES (1, 'ok', '[1,2]'), (2, 'ok', '[3,4]'), (3, 'bad', '[1,2]'), (4, 'bad', '[1,2,3]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH c AS (SELECT cat, avg(emb) AS centroid FROM hv GROUP BY cat HAVING avg(emb) <-> %s::halfvec > 1.0) SELECT h.cat, h.id, c.centroid, h.emb <-> c.centroid AS d FROM hv h JOIN c ON c.cat = h.cat ORDER BY h.cat, h.id",
+    "params": [
+     "[0,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT cat, avg(emb) FROM mixed WHERE cat = 'ok' GROUP BY cat ORDER BY cat"
+   },
+   {
+    "sql": "SELECT cat, avg(emb) FROM mixed GROUP BY cat ORDER BY cat"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "groupby_avg_empty_and_filter_clause",
+  "service": "pgvector",
+  "expect": "avg(vector) and sum(vector) over 0 matching rows return NULL (pgvector 0.8.7 bugfix), including via aggregate FILTER (WHERE ...) where one group has 0 active rows.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, cat text NOT NULL, active bool NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'a', true, '[1,2,3]'), (2, 'a', true, '[3,4,5]'), (3, 'a', false, '[99,99,99]'), (4, 'b', false, '[1,1,1]'), (5, 'b', false, '[2,2,2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(emb) AS a, sum(emb) AS s FROM items WHERE id < 0"
+   },
+   {
+    "sql": "SELECT cat, avg(emb) FILTER (WHERE active) AS act_avg, sum(emb) FILTER (WHERE active) AS act_sum FROM items GROUP BY cat ORDER BY cat"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "insert_select_transform_casts_and_dim_error",
+  "service": "pgvector",
+  "expect": "INSERT ... SELECT populates vector, halfvec, sparsevec, and bit columns via subvector, l2_normalize, casts, and binary_quantize; wrong-dimension INSERT ... SELECT fails cleanly.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE src (id int PRIMARY KEY, emb vector(4))"
+   },
+   {
+    "sql": "CREATE TABLE dst (id int PRIMARY KEY, sub vector(3), hv halfvec(3), sv sparsevec(3), b bit(3))"
+   },
+   {
+    "sql": "INSERT INTO src VALUES (1, '[3,4,0,9]'), (2, '[0,-1,2,5]'), (3, '[0,0,0,1]'), (4, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO dst SELECT id, l2_normalize(subvector(emb, 1, 3)), subvector(emb, 1, 3)::halfvec(3), subvector(emb, 1, 3)::sparsevec(3), binary_quantize(subvector(emb, 1, 3))::bit(3) FROM src ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, sub, hv, sv, b FROM dst ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO dst (id, sub) SELECT 99, emb FROM src WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM dst"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "insert_on_conflict_do_update_blend_and_where",
+  "service": "pgvector",
+  "expect": "INSERT ... ON CONFLICT DO UPDATE blends existing and EXCLUDED vectors via l2_normalize(items.emb + EXCLUDED.emb) gated by a distance WHERE predicate.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[1,0,0]'), (2, '[0,1,0]'), (3, '[0,0,1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH up AS (INSERT INTO items VALUES (1, '[0,1,0]'), (2, '[0.1,1,0]'), (4, '[3,4,0]') ON CONFLICT (id) DO UPDATE SET emb = l2_normalize(items.emb + EXCLUDED.emb) WHERE items.emb <-> EXCLUDED.emb > 0.5 RETURNING id, emb) SELECT id, emb FROM up ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, emb FROM items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "insert_on_conflict_unique_btree_vector_col",
+  "service": "pgvector",
+  "expect": "vector has a default B-tree operator class supporting UNIQUE constraints and ON CONFLICT (emb), matching normalized float literals while allowing multiple NULLs.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE uniq_vecs (id int PRIMARY KEY, emb vector(3) UNIQUE, hits int NOT NULL DEFAULT 1)"
+   },
+   {
+    "sql": "INSERT INTO uniq_vecs VALUES (1, '[1,2,3]', 1), (2, NULL, 1), (3, NULL, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO uniq_vecs VALUES (4, '[1.0,2.00,3.0]', 5) ON CONFLICT (emb) DO NOTHING"
+   },
+   {
+    "sql": "INSERT INTO uniq_vecs VALUES (5, '[1.0,2,3]', 5) ON CONFLICT (emb) DO UPDATE SET hits = uniq_vecs.hits + EXCLUDED.hits"
+   },
+   {
+    "sql": "INSERT INTO uniq_vecs VALUES (6, '[4,5,6]', 2) ON CONFLICT (emb) DO UPDATE SET hits = uniq_vecs.hits + EXCLUDED.hits"
+   },
+   {
+    "sql": "SELECT id, emb, hits FROM uniq_vecs ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "update_elementwise_mul_add_and_from_join",
+  "service": "pgvector",
+  "expect": "UPDATE using Hadamard product *, vector +, || concatenation with 1-based subvector(v, start, count), and UPDATE ... FROM joining per-category weight vectors.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE weights (cat text PRIMARY KEY, w vector(3) NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, cat text NOT NULL, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO weights VALUES ('a', '[2,0.5,-1]'), ('b', '[0,3,1]')"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'a', '[1,4,2]'), (2, 'b', '[5,2,3]'), (3, 'a', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH u AS (UPDATE items SET emb = emb * %s::vector + %s::vector WHERE id = 1 RETURNING id, emb) SELECT id, emb FROM u ORDER BY id",
+    "params": [
+     "[2,0.5,-1]",
+     "[1,0,1]"
+    ]
+   },
+   {
+    "sql": "WITH u AS (UPDATE items i SET emb = i.emb * w.w FROM weights w WHERE i.cat = w.cat RETURNING i.id, i.emb) SELECT id, emb FROM u ORDER BY id"
+   },
+   {
+    "sql": "WITH u AS (UPDATE items SET emb = subvector(emb || %s::vector, 2, 3) WHERE emb IS NOT NULL RETURNING id, emb) SELECT id, emb FROM u ORDER BY id",
+    "params": [
+     "[9]"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb FROM items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "update_l2_normalize_zero_null_and_types",
+  "service": "pgvector",
+  "expect": "UPDATE SET l2_normalize() on vector, halfvec, and sparsevec returns zero vectors unchanged (not NaN or division-by-zero error) and preserves NULLs.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(4))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[3,4,0]', '[3,4,0]', '{1:3,4:4}/4'), (2, '[0,0,0]', '[0,0,0]', '{}/4'), (3, '[-1,-2,-2]', '[-1,-2,-2]', '{2:-3,3:-4}/4'), (4, NULL, NULL, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH u AS (UPDATE items SET v = l2_normalize(v), h = l2_normalize(h), s = l2_normalize(s) RETURNING id, v, h, s) SELECT id, v, h, s FROM u ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, vector_norm(v) AS vn, l2_norm(h) AS hn, l2_norm(s) AS sn FROM items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "update_vector_errors_and_savepoint_recovery",
+  "service": "pgvector",
+  "expect": "UPDATE errors for mismatched multiplication dims, float32 overflow, and float16 overflow roll back cleanly to savepoints without losing earlier updates.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, v vector(3), h halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[1,2,3]', '[1,2,3]'), (2, '[1e30,0,0]', '[40000,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE items SET v = v * '[2,2,2]' WHERE id = 1"
+   },
+   {
+    "sql": "SAVEPOINT sp1"
+   },
+   {
+    "sql": "UPDATE items SET v = v * '[1,2]' WHERE id = 1"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "sql": "SAVEPOINT sp2"
+   },
+   {
+    "sql": "UPDATE items SET v = v * '[1e30,1,1]' WHERE id = 2"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp2"
+   },
+   {
+    "sql": "SAVEPOINT sp3"
+   },
+   {
+    "sql": "UPDATE items SET h = h + '[40000,0,0]'::halfvec WHERE id = 2"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp3"
+   },
+   {
+    "sql": "SELECT id, v, h FROM items ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "delete_by_distance_threshold_null_and_nan",
+  "service": "pgvector",
+  "expect": "DELETE by L2 keeps NULL and zero vectors, while DELETE WHERE cosine > 0.5 deletes the zero vector (NaN > 0.5 is TRUE in PostgreSQL) and still keeps NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[1,0,0]'), (2, '[3,4,0]'), (3, '[-1,0,0]'), (4, '[0,0,0]'), (5, NULL), (6, '[0.9,0.1,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM items WHERE emb <-> %s::vector > 2.5 RETURNING id) SELECT id FROM d ORDER BY id",
+    "params": [
+     "[0,0,0]"
+    ]
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM items WHERE emb <=> %s::vector > 0.5 RETURNING id) SELECT id FROM d ORDER BY id",
+    "params": [
+     "[1,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb FROM items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "delete_nearest_k_subquery_and_using_join",
+  "service": "pgvector",
+  "expect": "DELETE ... USING joining chunks against document centroids by cosine threshold, followed by DELETE WHERE id IN (top-K nearest subquery).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE documents (id int PRIMARY KEY, centroid vector(3) NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE chunks (id int PRIMARY KEY, doc_id int NOT NULL REFERENCES documents(id), emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO documents VALUES (1, '[1,0,0]'), (2, '[0,1,0]')"
+   },
+   {
+    "sql": "INSERT INTO chunks VALUES (1, 1, '[1,0,0]'), (2, 1, '[0,1,0]'), (3, 1, '[0.9,0.2,0]'), (4, 2, '[0,1,0]'), (5, 2, '[1,0,0]'), (6, 2, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM chunks USING documents WHERE chunks.doc_id = documents.id AND chunks.emb <=> documents.centroid > 0.3 RETURNING chunks.id) SELECT id FROM d ORDER BY id"
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM chunks WHERE id IN (SELECT id FROM chunks WHERE emb IS NOT NULL ORDER BY emb <-> %s::vector, id LIMIT 2) RETURNING id) SELECT id FROM d ORDER BY id",
+    "params": [
+     "[1,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, doc_id, emb FROM chunks ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_columns_dims_norm_and_update",
+  "service": "pgvector",
+  "expect": "STORED generated columns using vector_dims, vector_norm, l2_normalize, and cast to halfvec handle varying dims, zero vectors, NULLs, and recompute on UPDATE.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, emb vector, dims int GENERATED ALWAYS AS (vector_dims(emb)) STORED, norm double precision GENERATED ALWAYS AS (vector_norm(emb)) STORED, unit vector GENERATED ALWAYS AS (l2_normalize(emb)) STORED, hv halfvec GENERATED ALWAYS AS (emb::halfvec) STORED)"
+   },
+   {
+    "sql": "INSERT INTO items (id, emb) VALUES (1, '[3,4]'), (2, '[0,0,0]'), (3, '[1,2,2,0]'), (4, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, dims, norm, unit, hv FROM items ORDER BY id"
+   },
+   {
+    "sql": "UPDATE items SET emb = '[0,6,8]' WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, dims, norm, unit, hv FROM items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "check_constraints_vector_dims_and_norm",
+  "service": "pgvector",
+  "expect": "CHECK constraints on vector_dims and vector_norm permit NULLs and exact boundary norm = 5, while rejecting bad dimensions, zero norm, excessive norm, and violating UPDATEs with SQLSTATE 23514.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, emb vector CHECK (vector_dims(emb) IN (2, 3)) CHECK (vector_norm(emb) > 0 AND vector_norm(emb) <= 5))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[3,4]'), (2, '[0,3,4]'), (3, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (4, '[1,0,0,0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (5, '[0,0,0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (6, '[4,4,0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE items SET emb = '[0,0]' WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, emb FROM items ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_col_check_and_alter_add_constraint",
+  "service": "pgvector",
+  "expect": "CHECK on a stored vector_norm generated column enforces unit vectors, and ALTER TABLE ADD CONSTRAINT CHECK (vector_dims(emb) = 3) rejects tables with existing 4D rows until cleaned.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE unit_vecs (id int PRIMARY KEY, emb vector, norm double precision GENERATED ALWAYS AS (vector_norm(emb)) STORED CHECK (norm BETWEEN 0.99 AND 1.01))"
+   },
+   {
+    "sql": "INSERT INTO unit_vecs (id, emb) VALUES (1, '[0.6,0.8,0]'), (2, NULL), (3, '[0.5,0.5,0.5,0.5]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO unit_vecs (id, emb) VALUES (4, '[2,0,0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE unit_vecs ADD CONSTRAINT chk_3d CHECK (vector_dims(emb) = 3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM unit_vecs WHERE id = 3"
+   },
+   {
+    "sql": "ALTER TABLE unit_vecs ADD CONSTRAINT chk_3d CHECK (vector_dims(emb) = 3)"
+   },
+   {
+    "sql": "INSERT INTO unit_vecs (id, emb) VALUES (5, '[1,0,0]')"
+   },
+   {
+    "sql": "SELECT id, emb, norm FROM unit_vecs ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "index_hnsw_dense_opclasses_options_and_drop",
+  "service": "pgvector",
+  "expect": "HNSW supports all 4 vector and 4 halfvec opclasses, min/max WITH bounds (m=2..100, ef_construction>=2*m), partial and expression indexes, and DROP INDEX / IF EXISTS semantics.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, v vector(3), h halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[1,0,0]', '[1,0,0]'), (2, '[0,1,0]', '[0,1,0]'), (3, '[0,0,1]', '[0,0,1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX idx_vl2 ON items USING hnsw (v vector_l2_ops) WITH (m = 2, ef_construction = 4)"
+   },
+   {
+    "sql": "CREATE INDEX idx_vip ON items USING hnsw (v vector_ip_ops) WITH (m = 100, ef_construction = 200)"
+   },
+   {
+    "sql": "CREATE INDEX idx_vcos ON items USING hnsw (v vector_cosine_ops) WHERE id > 1"
+   },
+   {
+    "sql": "CREATE INDEX idx_vl1 ON items USING hnsw (v vector_l1_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_hl2 ON items USING hnsw (h halfvec_l2_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_hip ON items USING hnsw (h halfvec_ip_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_hcos ON items USING hnsw (h halfvec_cosine_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_hl1 ON items USING hnsw (h halfvec_l1_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_expr_hv ON items USING hnsw ((v::halfvec(3)) halfvec_cosine_ops)"
+   },
+   {
+    "sql": "DROP INDEX idx_vl2"
+   },
+   {
+    "sql": "DROP INDEX IF EXISTS idx_vl2"
+   },
+   {
+    "sql": "DROP INDEX idx_vl2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "index_hnsw_sparse_bit_opclasses_and_drop",
+  "service": "pgvector",
+  "expect": "HNSW supports all 4 sparsevec opclasses, both bit_hamming_ops and bit_jaccard_ops, binary_quantize expression index, post-index INSERT maintenance, and DROP INDEX.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, v vector(3), s sparsevec(5), b bit(4))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[1,-1,1]', '{1:1,3:2}/5', B'1010'), (2, '[-1,1,-1]', '{2:1,5:3}/5', B'0101'), (3, '[1,1,-1]', '{1:2,4:1}/5', B'1100')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX idx_sl2 ON items USING hnsw (s sparsevec_l2_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_sip ON items USING hnsw (s sparsevec_ip_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_scos ON items USING hnsw (s sparsevec_cosine_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_sl1 ON items USING hnsw (s sparsevec_l1_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_bham ON items USING hnsw (b bit_hamming_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_bjac ON items USING hnsw (b bit_jaccard_ops)"
+   },
+   {
+    "sql": "CREATE INDEX idx_bq ON items USING hnsw ((binary_quantize(v)::bit(3)) bit_hamming_ops)"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (4, '[-1,-1,1]', '{3:4}/5', B'0011')"
+   },
+   {
+    "sql": "DROP INDEX idx_sl2, idx_bjac"
+   },
+   {
+    "sql": "SELECT count(*) FROM items"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "index_ivfflat_all_opclasses_and_unsupported",
+  "service": "pgvector",
+  "expect": "IVFFlat supports l2/ip/cosine on vector and halfvec plus bit_hamming_ops, but rejects vector_l1_ops and sparsevec_l2_ops (which only HNSW supports).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(5), b bit(4))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[1,0,0]', '[1,0,0]', '{1:1}/5', B'1010'), (2, '[0,1,0]', '[0,1,0]', '{2:1}/5', B'0101'), (3, '[0,0,1]', '[0,0,1]', '{3:1}/5', B'1100')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX ivf_vl2 ON items USING ivfflat (v vector_l2_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "CREATE INDEX ivf_vip ON items USING ivfflat (v vector_ip_ops) WITH (lists = 2)"
+   },
+   {
+    "sql": "CREATE INDEX ivf_vcos ON items USING ivfflat (v vector_cosine_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "CREATE INDEX ivf_hl2 ON items USING ivfflat (h halfvec_l2_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "CREATE INDEX ivf_hip ON items USING ivfflat (h halfvec_ip_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "CREATE INDEX ivf_hcos ON items USING ivfflat (h halfvec_cosine_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "CREATE INDEX ivf_bham ON items USING ivfflat (b bit_hamming_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "DROP INDEX ivf_vl2"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX bad_vl1 ON items USING ivfflat (v vector_l1_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX bad_sv ON items USING ivfflat (s sparsevec_l2_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "index_errors_opclass_mismatch_and_missing_dims",
+  "service": "pgvector",
+  "expect": "HNSW and IVFFlat have no default operator class, reject wrong-type opclasses and bit_jaccard_ops on IVFFlat, and reject columns without fixed dimensions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id int PRIMARY KEY, v vector(3), h halfvec(3), b bit(4), v_nodim vector, h_nodim halfvec, s_nodim sparsevec)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING ivfflat (v)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v halfvec_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING ivfflat (b bit_jaccard_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v_nodim vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING ivfflat (h_nodim halfvec_l2_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (s_nodim sparsevec_l2_ops)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "index_errors_with_options_out_of_range",
+  "service": "pgvector",
+  "expect": "HNSW and IVFFlat reject out-of-range WITH options including m=40 failing against the implicit default ef_construction=64 (must be >= 2*m).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v vector_l2_ops) WITH (m = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v vector_l2_ops) WITH (m = 101)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v vector_l2_ops) WITH (ef_construction = 3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v vector_l2_ops) WITH (ef_construction = 1001)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v vector_l2_ops) WITH (m = 40)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING ivfflat (v vector_l2_ops) WITH (lists = 0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING ivfflat (v vector_l2_ops) WITH (lists = 32769)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "index_errors_unique_multicol_and_too_many_dims",
+  "service": "pgvector",
+  "expect": "HNSW and IVFFlat reject UNIQUE and multicolumn indexes (0A000), and reject dimensions exceeding type limits: vector 2000, halfvec 4000, bit 64000 (54000).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id int PRIMARY KEY, v1 vector(3), v2 vector(3), v_big vector(2001), h_big halfvec(4001), b_big bit(64001))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX ON t USING hnsw (v1 vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX ON t USING ivfflat (v1 vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v1 vector_l2_ops, v2 vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING ivfflat (v1 vector_l2_ops, v2 vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (v_big vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING hnsw (h_big halfvec_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t USING ivfflat (b_big bit_hamming_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_hnsw_defaults_set_local_commit_reset",
+  "service": "pgvector",
+  "expect": "hnsw.* GUCs show exact defaults after extension init, SET survives COMMIT until RESET, while SET LOCAL reverts automatically on COMMIT.",
+  "steps": [
+   {
+    "sql": "SELECT '[1]'::vector"
+   },
+   {
+    "sql": "SHOW hnsw.ef_search"
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "sql": "SHOW hnsw.max_scan_tuples"
+   },
+   {
+    "sql": "SHOW hnsw.scan_mem_multiplier"
+   },
+   {
+    "sql": "SET hnsw.ef_search = 100"
+   },
+   {
+    "sql": "SET LOCAL hnsw.iterative_scan = strict_order"
+   },
+   {
+    "sql": "SET LOCAL hnsw.max_scan_tuples = 5000"
+   },
+   {
+    "sql": "SET LOCAL hnsw.scan_mem_multiplier = 2.5"
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "sql": "SHOW hnsw.scan_mem_multiplier"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW hnsw.ef_search"
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "sql": "RESET hnsw.ef_search"
+   },
+   {
+    "sql": "SHOW hnsw.ef_search"
+   }
+  ]
+ },
+ {
+  "name": "guc_ivfflat_savepoints_and_rollback",
+  "service": "pgvector",
+  "expect": "ivfflat.* GUCs revert to pre-savepoint values on ROLLBACK TO SAVEPOINT, and even plain SET reverts to default when the outer transaction rolls back.",
+  "steps": [
+   {
+    "sql": "SELECT '[1]'::vector"
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   },
+   {
+    "sql": "SHOW ivfflat.iterative_scan"
+   },
+   {
+    "sql": "SHOW ivfflat.max_probes"
+   },
+   {
+    "sql": "SET ivfflat.probes = 10"
+   },
+   {
+    "sql": "SAVEPOINT sp1"
+   },
+   {
+    "sql": "SET ivfflat.probes = 25"
+   },
+   {
+    "sql": "SET LOCAL ivfflat.iterative_scan = relaxed_order"
+   },
+   {
+    "sql": "SET LOCAL ivfflat.max_probes = 50"
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   },
+   {
+    "sql": "SHOW ivfflat.max_probes"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   },
+   {
+    "sql": "SHOW ivfflat.iterative_scan"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   }
+  ]
+ },
+ {
+  "name": "guc_validation_errors_hnsw_and_ivfflat",
+  "service": "pgvector",
+  "expect": "Out-of-range hnsw.* and ivfflat.* GUC values fail with 22023, including ivfflat.iterative_scan = strict_order which only HNSW accepts.",
+  "steps": [
+   {
+    "sql": "SELECT '[1]'::vector"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SET hnsw.ef_search = 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.ef_search = 1001"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.max_scan_tuples = 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.scan_mem_multiplier = 0.5"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET ivfflat.iterative_scan = strict_order"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET ivfflat.probes = 32769"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET ivfflat.max_probes = 0"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "alter_table_add_vector_columns_and_defaults",
+  "service": "pgvector",
+  "expect": "ALTER TABLE ADD COLUMN adds vector, halfvec, sparsevec, bit, and unconstrained vector columns with NULL/DEFAULT backfill on existing rows, and rejects mismatched default dimensions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id int PRIMARY KEY, label text NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1, 'a'), (2, 'b'), (3, 'c')"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN v vector(3)"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN h halfvec(3) NOT NULL DEFAULT '[1,0.5,-0.25]'"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN s sparsevec(4) DEFAULT '{2:3.5}/4'"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN b bit(4) DEFAULT B'1010'"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN v_any vector"
+   },
+   {
+    "sql": "UPDATE t SET v = '[1,2,3]', v_any = '[9,8]' WHERE id = 1"
+   },
+   {
+    "sql": "UPDATE t SET v_any = '[1,2,3,4]' WHERE id = 2"
+   },
+   {
+    "sql": "SELECT id, v, h, s, b, v_any FROM t ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN bad vector(3) DEFAULT '[1,2]'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

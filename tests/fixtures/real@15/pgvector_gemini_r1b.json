@@ -1,0 +1,3614 @@
+[
+ {
+  "name": "knn_where_limit_offset_ties_and_nulls",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 8
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      2,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      5,
+      {
+       "$float": 2.0
+      }
+     ],
+     [
+      6,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      6,
+      null
+     ],
+     [
+      7,
+      {
+       "$float": 0.374165739474
+      }
+     ],
+     [
+      1,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      5,
+      {
+       "$float": 2.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "knn_inner_product_and_zero_vec_cosine_order",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 7
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      2,
+      {
+       "$float": -3.0
+      }
+     ],
+     [
+      7,
+      {
+       "$float": -0.700000047684
+      }
+     ],
+     [
+      4,
+      {
+       "$float": -0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "is_nan"
+    ],
+    "rows": [
+     [
+      1,
+      false
+     ],
+     [
+      2,
+      false
+     ],
+     [
+      7,
+      false
+     ],
+     [
+      3,
+      false
+     ],
+     [
+      4,
+      true
+     ],
+     [
+      5,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "is_nan"
+    ],
+    "rows": [
+     [
+      4,
+      true
+     ],
+     [
+      3,
+      false
+     ],
+     [
+      7,
+      false
+     ],
+     [
+      2,
+      false
+     ],
+     [
+      1,
+      false
+     ],
+     [
+      5,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "knn_halfvec_l1_quantization_ties_and_sparsevec",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "emb",
+     "d"
+    ],
+    "rows": [
+     [
+      2,
+      "[1,0,0]",
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      4,
+      "[0,1,0]",
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      5,
+      "[1.5,0.5,0]",
+      {
+       "$float": 2.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      2,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      5,
+      {
+       "$float": 1.11803398875
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "where_distance_threshold_all_dense_metrics",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 7
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      4,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      7,
+      {
+       "$float": 0.374165739474
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 1.41421356237
+      }
+     ],
+     [
+      6,
+      {
+       "$float": 3.74165738677
+      }
+     ],
+     [
+      1,
+      {
+       "$float": 5.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": -7.0
+      }
+     ],
+     [
+      6,
+      {
+       "$float": -6.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      4,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      7,
+      {
+       "$float": 0.600000023842
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 2.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      2,
+      {
+       "$float": 0.292893218813
+      }
+     ],
+     [
+      1,
+      {
+       "$float": 0.4
+      }
+     ],
+     [
+      6,
+      {
+       "$float": 0.465477516175
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      3
+     ],
+     [
+      4
+     ],
+     [
+      7
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "where_distance_threshold_bit_hamming_jaccard",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 7
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "ham"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      7,
+      {
+       "$float": 2.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": null,
+    "kind": "ProgrammingError",
+    "message": "only '%s', '%b', '%t' are allowed as placeholders, got '%>'"
+   },
+   {
+    "ok": false,
+    "code": null,
+    "kind": "ProgrammingError",
+    "message": "only '%s', '%b', '%t' are allowed as placeholders, got '%>'"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "where_distance_two_columns_between_and_case",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      5,
+      {
+       "$float": 1.73205080757
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 2.0
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 5.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "bucket"
+    ],
+    "rows": [
+     [
+      1,
+      "aligned"
+     ],
+     [
+      2,
+      "far"
+     ],
+     [
+      3,
+      "close"
+     ],
+     [
+      4,
+      "far"
+     ],
+     [
+      5,
+      "aligned"
+     ],
+     [
+      6,
+      "missing"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "grp",
+     "n",
+     "min_d"
+    ],
+    "rows": [
+     [
+      "a",
+      3,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      "b",
+      2,
+      {
+       "$float": 1.73205080757
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "join_docs_chunks_filtered_knn_and_left_join",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "doc_id",
+     "title",
+     "chunk_id",
+     "d"
+    ],
+    "rows": [
+     [
+      1,
+      "Alpha",
+      101,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      1,
+      "Alpha",
+      102,
+      {
+       "$float": 0.200000035763
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "doc_id",
+     "chunk_id",
+     "d"
+    ],
+    "rows": [
+     [
+      1,
+      101,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      1,
+      102,
+      {
+       "$float": 0.632455560307
+      }
+     ],
+     [
+      1,
+      103,
+      null
+     ],
+     [
+      2,
+      104,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      3,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "join_lateral_top_k_chunks_per_document",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "doc_id",
+     "title",
+     "chunk_id",
+     "dist"
+    ],
+    "rows": [
+     [
+      1,
+      "DocA",
+      10,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      1,
+      "DocA",
+      11,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      2,
+      "DocB",
+      20,
+      {
+       "$float": 0.707106781187
+      }
+     ],
+     [
+      3,
+      "DocC",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "join_distinct_on_best_chunk_per_doc_rerank",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "doc_id",
+     "title",
+     "chunk_id",
+     "dist"
+    ],
+    "rows": [
+     [
+      2,
+      "Guide",
+      3,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      1,
+      "Spec",
+      2,
+      {
+       "$float": 0.00611625119866
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "cte_avg_centroid_knn_and_empty_centroid",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 7
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "q",
+     "l2",
+     "cos"
+    ],
+    "rows": [
+     [
+      4,
+      "[0.5,0.5,0]",
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      5,
+      "[0.5,0.5,0]",
+      {
+       "$float": 0.141421367828
+      },
+      {
+       "$float": 0.0194193625245
+      }
+     ],
+     [
+      6,
+      "[0.5,0.5,0]",
+      {
+       "$float": 1.22474487139
+      },
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      7,
+      "[0.5,0.5,0]",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "q",
+     "l2"
+    ],
+    "rows": [
+     [
+      4,
+      null,
+      null
+     ],
+     [
+      5,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "id"
+    ],
+    "rows": []
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "subquery_vector_arithmetic_composite_query",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "w",
+     "cos",
+     "l2"
+    ],
+    "rows": [
+     [
+      "queen",
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.41421358483
+      }
+     ],
+     [
+      "princess",
+      {
+       "$float": 0.0152164855517
+      },
+      {
+       "$float": 0.292979430958
+      }
+     ],
+     [
+      "apple",
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 1.41421356237
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "cte_two_stage_binary_quantize_rerank",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "bq"
+    ],
+    "rows": [
+     [
+      1,
+      "1001"
+     ],
+     [
+      2,
+      "1101"
+     ],
+     [
+      3,
+      "1001"
+     ],
+     [
+      4,
+      "0010"
+     ],
+     [
+      5,
+      "1111"
+     ],
+     [
+      6,
+      "1001"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "ham",
+     "cos"
+    ],
+    "rows": [
+     [
+      2,
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 0.0871290889618
+      }
+     ],
+     [
+      1,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.119229002217
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "window_row_number_rank_dense_rank_ties",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 8
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "grp",
+     "id",
+     "d",
+     "rn",
+     "rk",
+     "drk"
+    ],
+    "rows": [
+     [
+      "a",
+      1,
+      {
+       "$float": 1.0
+      },
+      1,
+      1,
+      1
+     ],
+     [
+      "a",
+      2,
+      {
+       "$float": 1.0
+      },
+      2,
+      1,
+      1
+     ],
+     [
+      "a",
+      3,
+      {
+       "$float": 1.0
+      },
+      3,
+      1,
+      1
+     ],
+     [
+      "b",
+      5,
+      {
+       "$float": 0.0
+      },
+      1,
+      1,
+      1
+     ],
+     [
+      "b",
+      6,
+      {
+       "$float": 1.41421356237
+      },
+      2,
+      2,
+      2
+     ],
+     [
+      "b",
+      7,
+      {
+       "$float": 1.41421356237
+      },
+      3,
+      2,
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "window_lag_first_value_and_null_partition",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "grp",
+     "id",
+     "d",
+     "closest_id",
+     "prev_d",
+     "min_d"
+    ],
+    "rows": [
+     [
+      "a",
+      1,
+      {
+       "$float": 0.0
+      },
+      1,
+      null,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      "a",
+      2,
+      {
+       "$float": 0.292893218813
+      },
+      1,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      "a",
+      3,
+      null,
+      1,
+      {
+       "$float": 0.292893218813
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      "b",
+      4,
+      {
+       "$float": 1.0
+      },
+      4,
+      null,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      "b",
+      5,
+      {
+       "$float": 2.0
+      },
+      4,
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      "c",
+      6,
+      null,
+      6,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "window_halfvec_l1_rank_and_range_frame",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "grp",
+     "id",
+     "d",
+     "rk",
+     "cum_peers"
+    ],
+    "rows": [
+     [
+      "g",
+      1,
+      {
+       "$float": 1.0
+      },
+      1,
+      2
+     ],
+     [
+      "g",
+      2,
+      {
+       "$float": 1.0
+      },
+      1,
+      2
+     ],
+     [
+      "g",
+      3,
+      {
+       "$float": 2.0
+      },
+      3,
+      3
+     ],
+     [
+      "h",
+      4,
+      {
+       "$float": 1.0
+      },
+      1,
+      2
+     ],
+     [
+      "h",
+      5,
+      {
+       "$float": 1.0
+      },
+      1,
+      2
+     ],
+     [
+      "h",
+      6,
+      {
+       "$float": 2.0
+      },
+      3,
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "groupby_category_centroid_and_row_distance",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 7
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "cat",
+     "centroid",
+     "total",
+     "cnorm"
+    ],
+    "rows": [
+     [
+      "a",
+      "[2,0,0]",
+      "[4,0,0]",
+      {
+       "$float": 2.0
+      }
+     ],
+     [
+      "b",
+      "[0.2,0.3,0.4]",
+      "[0.4,0.6,0.8]",
+      {
+       "$float": 0.538516492889
+      }
+     ],
+     [
+      "c",
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 7,
+    "columns": [
+     "cat",
+     "id",
+     "l2_to_c",
+     "cos_to_c"
+    ],
+    "rows": [
+     [
+      "a",
+      1,
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      "a",
+      2,
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      "a",
+      3,
+      null,
+      null
+     ],
+     [
+      "b",
+      4,
+      {
+       "$float": 0.173205084198
+      },
+      {
+       "$float": 0.00741661611975
+      }
+     ],
+     [
+      "b",
+      5,
+      {
+       "$float": 0.173205073444
+      },
+      {
+       "$float": 0.00207115970783
+      }
+     ],
+     [
+      "c",
+      6,
+      null,
+      null
+     ],
+     [
+      "c",
+      7,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "groupby_avg_halfvec_having_and_dim_mismatch",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "cat",
+     "id",
+     "centroid",
+     "d"
+    ],
+    "rows": [
+     [
+      "far",
+      3,
+      "[3,1,0]",
+      {
+       "$float": 1.41421356237
+      }
+     ],
+     [
+      "far",
+      4,
+      "[3,1,0]",
+      {
+       "$float": 1.41421356237
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "cat",
+     "avg"
+    ],
+    "rows": [
+     [
+      "ok",
+      "[2,3]"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "expected 2 dimensions, not 3"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "groupby_avg_empty_and_filter_clause",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "a",
+     "s"
+    ],
+    "rows": [
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "cat",
+     "act_avg",
+     "act_sum"
+    ],
+    "rows": [
+     [
+      "a",
+      "[2,3,4]",
+      "[4,6,8]"
+     ],
+     [
+      "b",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "insert_select_transform_casts_and_dim_error",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "sub",
+     "hv",
+     "sv",
+     "b"
+    ],
+    "rows": [
+     [
+      1,
+      "[0.6,0.8,0]",
+      "[3,4,0]",
+      "{1:3,2:4}/3",
+      "110"
+     ],
+     [
+      2,
+      "[0,-0.4472136,0.8944272]",
+      "[0,-1,2]",
+      "{2:-1,3:2}/3",
+      "001"
+     ],
+     [
+      3,
+      "[0,0,0]",
+      "[0,0,0]",
+      "{}/3",
+      "000"
+     ],
+     [
+      4,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "expected 3 dimensions, not 4"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      4
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "insert_on_conflict_do_update_blend_and_where",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[0.70710677,0.70710677,0]"
+     ],
+     [
+      4,
+      "[3,4,0]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[0.70710677,0.70710677,0]"
+     ],
+     [
+      2,
+      "[0,1,0]"
+     ],
+     [
+      3,
+      "[0,0,1]"
+     ],
+     [
+      4,
+      "[3,4,0]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "insert_on_conflict_unique_btree_vector_col",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 0
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "emb",
+     "hits"
+    ],
+    "rows": [
+     [
+      1,
+      "[1,2,3]",
+      6
+     ],
+     [
+      2,
+      null,
+      1
+     ],
+     [
+      3,
+      null,
+      1
+     ],
+     [
+      6,
+      "[4,5,6]",
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "update_elementwise_mul_add_and_from_join",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[3,2,-1]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[6,1,1]"
+     ],
+     [
+      2,
+      "[0,6,3]"
+     ],
+     [
+      3,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[1,1,9]"
+     ],
+     [
+      2,
+      "[6,3,9]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[1,1,9]"
+     ],
+     [
+      2,
+      "[6,3,9]"
+     ],
+     [
+      3,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "update_l2_normalize_zero_null_and_types",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "v",
+     "h",
+     "s"
+    ],
+    "rows": [
+     [
+      1,
+      "[0.6,0.8,0]",
+      "[0.60009766,0.7998047,0]",
+      "{1:0.6,4:0.8}/4"
+     ],
+     [
+      2,
+      "[0,0,0]",
+      "[0,0,0]",
+      "{}/4"
+     ],
+     [
+      3,
+      "[-0.33333334,-0.6666667,-0.6666667]",
+      "[-0.33325195,-0.6665039,-0.6665039]",
+      "{2:-0.6,3:-0.8}/4"
+     ],
+     [
+      4,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "vn",
+     "hn",
+     "sn"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 1.00000002384
+      },
+      {
+       "$float": 0.999902362825
+      },
+      {
+       "$float": 1.00000002384
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0000000298
+      },
+      {
+       "$float": 0.999755859375
+      },
+      {
+       "$float": 1.00000002384
+      }
+     ],
+     [
+      4,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "update_vector_errors_and_savepoint_recovery",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "different vector dimensions 3 and 2"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value out of range: overflow"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value out of range: overflow"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "v",
+     "h"
+    ],
+    "rows": [
+     [
+      1,
+      "[2,4,6]",
+      "[1,2,3]"
+     ],
+     [
+      2,
+      "[1e+30,0,0]",
+      "[40000,0,0]"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "delete_by_distance_threshold_null_and_nan",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      3
+     ],
+     [
+      4
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[1,0,0]"
+     ],
+     [
+      5,
+      null
+     ],
+     [
+      6,
+      "[0.9,0.1,0]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "delete_nearest_k_subquery_and_using_join",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ],
+     [
+      5
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "doc_id",
+     "emb"
+    ],
+    "rows": [
+     [
+      4,
+      2,
+      "[0,1,0]"
+     ],
+     [
+      6,
+      2,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_columns_dims_norm_and_update",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "dims",
+     "norm",
+     "unit",
+     "hv"
+    ],
+    "rows": [
+     [
+      1,
+      2,
+      {
+       "$float": 5.0
+      },
+      "[0.6,0.8]",
+      "[3,4]"
+     ],
+     [
+      2,
+      3,
+      {
+       "$float": 0.0
+      },
+      "[0,0,0]",
+      "[0,0,0]"
+     ],
+     [
+      3,
+      4,
+      {
+       "$float": 3.0
+      },
+      "[0.33333334,0.6666667,0.6666667,0]",
+      "[1,2,2,0]"
+     ],
+     [
+      4,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "dims",
+     "norm",
+     "unit",
+     "hv"
+    ],
+    "rows": [
+     [
+      1,
+      3,
+      {
+       "$float": 10.0
+      },
+      "[0,0.6,0.8]",
+      "[0,6,8]"
+     ],
+     [
+      2,
+      3,
+      {
+       "$float": 0.0
+      },
+      "[0,0,0]",
+      "[0,0,0]"
+     ],
+     [
+      3,
+      4,
+      {
+       "$float": 3.0
+      },
+      "[0.33333334,0.6666667,0.6666667,0]",
+      "[1,2,2,0]"
+     ],
+     [
+      4,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "check_constraints_vector_dims_and_norm",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"items\" violates check constraint \"items_emb_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"items\" violates check constraint \"items_emb_check1\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"items\" violates check constraint \"items_emb_check1\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"items\" violates check constraint \"items_emb_check1\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "emb"
+    ],
+    "rows": [
+     [
+      1,
+      "[3,4]"
+     ],
+     [
+      2,
+      "[0,3,4]"
+     ],
+     [
+      3,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "generated_col_check_and_alter_add_constraint",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"unit_vecs\" violates check constraint \"unit_vecs_norm_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "check constraint \"chk_3d\" of relation \"unit_vecs\" is violated by some row"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "emb",
+     "norm"
+    ],
+    "rows": [
+     [
+      1,
+      "[0.6,0.8,0]",
+      {
+       "$float": 1.00000002384
+      }
+     ],
+     [
+      2,
+      null,
+      null
+     ],
+     [
+      5,
+      "[1,0,0]",
+      {
+       "$float": 1.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "index_hnsw_dense_opclasses_options_and_drop",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "index \"idx_vl2\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "index_hnsw_sparse_bit_opclasses_and_drop",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      4
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "index_ivfflat_all_opclasses_and_unsupported",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "operator class \"vector_l1_ops\" does not exist for access method \"ivfflat\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "operator class \"sparsevec_l2_ops\" does not exist for access method \"ivfflat\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "index_errors_opclass_mismatch_and_missing_dims",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "data type vector has no default operator class for access method \"hnsw\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42804",
+    "kind": "DatatypeMismatch",
+    "message": "operator class \"halfvec_l2_ops\" does not accept data type vector"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "operator class \"bit_jaccard_ops\" does not exist for access method \"ivfflat\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "column does not have dimensions"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "column does not have dimensions"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "column does not have dimensions"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "index_errors_with_options_out_of_range",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "value 1 out of bounds for option \"m\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "value 101 out of bounds for option \"m\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "value 3 out of bounds for option \"ef_construction\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "value 1001 out of bounds for option \"ef_construction\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "ef_construction must be greater than or equal to 2 * m"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "value 0 out of bounds for option \"lists\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "value 32769 out of bounds for option \"lists\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "index_errors_unique_multicol_and_too_many_dims",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "access method \"hnsw\" does not support unique indexes"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "access method \"ivfflat\" does not support unique indexes"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "access method \"hnsw\" does not support multicolumn indexes"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "access method \"ivfflat\" does not support multicolumn indexes"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "54000",
+    "kind": "ProgramLimitExceeded",
+    "message": "column cannot have more than 2000 dimensions for hnsw index"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "54000",
+    "kind": "ProgramLimitExceeded",
+    "message": "column cannot have more than 4000 dimensions for hnsw index"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "54000",
+    "kind": "ProgramLimitExceeded",
+    "message": "column cannot have more than 64000 dimensions for ivfflat index"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_hnsw_defaults_set_local_commit_reset",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "vector"
+    ],
+    "rows": [
+     [
+      "[1]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.ef_search"
+    ],
+    "rows": [
+     [
+      "40"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.iterative_scan"
+    ],
+    "rows": [
+     [
+      "off"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.max_scan_tuples"
+    ],
+    "rows": [
+     [
+      "20000"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.scan_mem_multiplier"
+    ],
+    "rows": [
+     [
+      "1"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.iterative_scan"
+    ],
+    "rows": [
+     [
+      "strict_order"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.scan_mem_multiplier"
+    ],
+    "rows": [
+     [
+      "2.5"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.ef_search"
+    ],
+    "rows": [
+     [
+      "100"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.iterative_scan"
+    ],
+    "rows": [
+     [
+      "off"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hnsw.ef_search"
+    ],
+    "rows": [
+     [
+      "40"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "guc_ivfflat_savepoints_and_rollback",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "vector"
+    ],
+    "rows": [
+     [
+      "[1]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.probes"
+    ],
+    "rows": [
+     [
+      "1"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.iterative_scan"
+    ],
+    "rows": [
+     [
+      "off"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.max_probes"
+    ],
+    "rows": [
+     [
+      "32768"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.probes"
+    ],
+    "rows": [
+     [
+      "25"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.max_probes"
+    ],
+    "rows": [
+     [
+      "50"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.probes"
+    ],
+    "rows": [
+     [
+      "10"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.iterative_scan"
+    ],
+    "rows": [
+     [
+      "off"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ivfflat.probes"
+    ],
+    "rows": [
+     [
+      "1"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "guc_validation_errors_hnsw_and_ivfflat",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "vector"
+    ],
+    "rows": [
+     [
+      "[1]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "0 is outside the valid range for parameter \"hnsw.ef_search\" (1 .. 1000)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "1001 is outside the valid range for parameter \"hnsw.ef_search\" (1 .. 1000)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "0 is outside the valid range for parameter \"hnsw.max_scan_tuples\" (1 .. 2147483647)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "0.5 is outside the valid range for parameter \"hnsw.scan_mem_multiplier\" (1 .. 1000)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"ivfflat.iterative_scan\": \"strict_order\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "32769 is outside the valid range for parameter \"ivfflat.probes\" (1 .. 32768)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "0 is outside the valid range for parameter \"ivfflat.max_probes\" (1 .. 32768)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "alter_table_add_vector_columns_and_defaults",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "v",
+     "h",
+     "s",
+     "b",
+     "v_any"
+    ],
+    "rows": [
+     [
+      1,
+      "[1,2,3]",
+      "[1,0.5,-0.25]",
+      "{2:3.5}/4",
+      "1010",
+      "[9,8]"
+     ],
+     [
+      2,
+      null,
+      "[1,0.5,-0.25]",
+      "{2:3.5}/4",
+      "1010",
+      "[1,2,3,4]"
+     ],
+     [
+      3,
+      null,
+      "[1,0.5,-0.25]",
+      "{2:3.5}/4",
+      "1010",
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "expected 3 dimensions, not 2"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]

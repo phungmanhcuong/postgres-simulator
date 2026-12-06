@@ -1,0 +1,1484 @@
+[
+ {
+  "name": "vector_text_input_valid_formats",
+  "service": "pgvector",
+  "expect": "Accepts ASCII whitespace, leading +, scientific notation, C99 hex floats, -0, and 1-D vectors; Python float() traps on hex floats.",
+  "steps": [
+   {
+    "sql": "SELECT %s::vector AS v1, %s::vector AS v2, %s::vector AS v3",
+    "params": [
+     " \t\n[ +1.5 , -2.25e+1 , 4E-2 , -0 ]\r\n ",
+     "[0x1.8p1, -0x1p-2, +0x1.4p+3]",
+     "[42]"
+    ]
+   },
+   {
+    "sql": "SELECT '[.5, -.25, 1., -2.]'::vector AS dot_forms"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_text_input_invalid_syntax",
+  "service": "pgvector",
+  "expect": "Rejects empty vectors, malformed delimiters, trailing junk, and vertical-tab or NBSP whitespace that Python str.isspace() accepts.",
+  "steps": [
+   {
+    "sql": "SELECT '[]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[   ]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,,2]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]x'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ('[' || chr(11) || '1,2]')::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ('[' || chr(160) || '1,2]')::vector"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_text_input_special_and_range",
+  "service": "pgvector",
+  "expect": "Accepts 0e-100 and normal float32 extremes while rejecting NaN, infinities, overflow, underflow, and glibc subnormal ERANGE.",
+  "steps": [
+   {
+    "sql": "SELECT '[0e-100, -0e-100, 1e-37, 3.4e38]'::vector AS ok_vals"
+   },
+   {
+    "sql": "SELECT '[NaN]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[Infinity]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[-Infinity]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[inf]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e39]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e-50]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e-40]'::vector"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_text_output_float4_formatting",
+  "service": "pgvector",
+  "expect": "Formats float32 via shortest decimal without .0 on integers, preserves -0, rounds 16777217/16777219 to even, and uses scientific notation at thresholds.",
+  "steps": [
+   {
+    "sql": "SELECT '[1.0, 2.00, 0.0, -0.0, -0]'::vector AS ints_and_zeros"
+   },
+   {
+    "sql": "SELECT '[0.1, 0.2, 0.3, 16777216, 16777217, 16777218, 16777219]'::vector AS float32_rounding"
+   },
+   {
+    "sql": "SELECT '[1e-4, 1e-5, 1e-6, 1e5, 1e6, 1e7, 1e-37, 3.4e38]'::vector AS exponent_bounds"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_text_input_output_precision",
+  "service": "pgvector",
+  "expect": "Applies IEEE 754 binary16 round-to-even quantization (2049->2048, 2051->2052, 65519->65504), preserves -0, accepts hex floats and float16 subnormals.",
+  "steps": [
+   {
+    "sql": "SELECT %s::halfvec AS h1, %s::halfvec AS h2",
+    "params": [
+     " \t[ +1.0 , -0.0 , 0x1.8p1 , 1.5e2 ]\n",
+     "[0.1, 0.2, 0.3, 2048, 2049, 2050, 2051]"
+    ]
+   },
+   {
+    "sql": "SELECT '[65504, 65519, -65504, 6.1035156e-5, 6e-8, -6e-8]'::halfvec AS h_bounds"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_text_input_errors",
+  "service": "pgvector",
+  "expect": "Rejects NaN, Infinity, float16 overflow at 65520, float16 underflow at 1e-10, empty brackets, trailing junk, and vertical tab.",
+  "steps": [
+   {
+    "sql": "SELECT '[NaN]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[Infinity]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[65520]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e-10]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]junk'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ('[' || chr(11) || '1,2]')::halfvec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_text_input_canonical_output",
+  "service": "pgvector",
+  "expect": "Sorts indices ascending, strips explicit 0 and -0 entries, accepts empty {}/dim, hex floats, whitespace, and max 1e9 dimension.",
+  "steps": [
+   {
+    "sql": "SELECT '{3:2.0, 1:+1.5, 2:0, 4:-0, 5:0x1.8p1}/6'::sparsevec AS s1"
+   },
+   {
+    "sql": "SELECT %s::sparsevec AS s2, '{}/5'::sparsevec AS s_empty",
+    "params": [
+     " \t{ 5 : -1e-5 , 2 : 0.1 }\n / 5 \r"
+    ]
+   },
+   {
+    "sql": "SELECT '{1000000000:1.5, 1:2.5}/1000000000'::sparsevec AS s_max_dim"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_text_input_errors",
+  "service": "pgvector",
+  "expect": "Rejects 0-based or negative indices, index > dim, duplicate non-zero indices, dim 0, missing /dim, NaN, overflow, and trailing junk.",
+  "steps": [
+   {
+    "sql": "SELECT '{0:1}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{-1:1}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{4:1}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1,1:2}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{}/0'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:NaN}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/3x'::sparsevec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "dimension_limits_input_and_typmod",
+  "service": "pgvector",
+  "expect": "Allows 16000 dims for vector/halfvec and 1e9 for sparsevec, rejecting 0, 16001 for vector/halfvec, and 1000000001 for sparsevec.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_dim_ok (id int PRIMARY KEY, v vector(1), h halfvec(1), s sparsevec(1000000000))"
+   },
+   {
+    "sql": "INSERT INTO t_dim_ok VALUES (1, '[1]', '[2]', '{1000000000:3}/1000000000')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, h, s, vector_dims(array_fill(1::real, ARRAY[16000])::vector) AS max_v, vector_dims(array_fill(1::real, ARRAY[16000])::halfvec) AS max_h FROM t_dim_ok"
+   },
+   {
+    "sql": "SELECT array_fill(1::real, ARRAY[16001])::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t_bad1 (v vector(0))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t_bad2 (v vector(16001))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t_bad3 (h halfvec(16001))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t_bad4 (s sparsevec(0))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t_bad5 (s sparsevec(1000000001))"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "typmod_enforcement_columns_and_casts",
+  "service": "pgvector",
+  "expect": "Unconstrained columns store mixed dimensions while typmod columns and casts reject mismatched dimensions and extra typmod arguments.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_typmod (id int PRIMARY KEY, vf vector(3), vu vector, hf halfvec(2), su sparsevec)"
+   },
+   {
+    "sql": "INSERT INTO t_typmod VALUES (1, '[1,2,3]', '[1]', '[1,2]', '{1:1}/2'), (2, '[4,5,6]', '[1,2,3]', '[3,4]', '{5:2}/5')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, vf, vu, hf, su, '[1,2]'::vector(2)::vector AS widen FROM t_typmod ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO t_typmod VALUES (3, '[1,2]', '[1]', '[1,2]', '{1:1}/2')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector(2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector::vector(2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::halfvec::halfvec(3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/5'::sparsevec::sparsevec(4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE t_bad_mod (v vector(2, 3))"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "casts_arrays_to_vector",
+  "service": "pgvector",
+  "expect": "Casts real[], float8[], int[], and numeric[] to vector (enforcing typmod) and vector to real[], while rejecting vector to float8[] or int[].",
+  "steps": [
+   {
+    "sql": "SELECT ARRAY[1,2,3]::integer[]::vector AS from_int, ARRAY[1.5,2.5]::real[]::vector AS from_r4, ARRAY[0.1,0.2]::double precision[]::vector AS from_r8, ARRAY[1.25,2.50]::numeric[]::vector AS from_num"
+   },
+   {
+    "sql": "SELECT ARRAY[0.0]::double precision[]::vector AS zero_ok, ARRAY[1,2]::integer[]::vector(2) AS with_mod, '[1.5,2.5]'::vector::real[] AS to_r4"
+   },
+   {
+    "sql": "SELECT ARRAY[1,2,3]::integer[]::vector(2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector::double precision[]"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector::integer[]"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector::numeric[]"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "casts_arrays_to_halfvec_and_sparsevec",
+  "service": "pgvector",
+  "expect": "Casts numeric array types to halfvec and sparsevec (dropping zeros), halfvec to real[], and rejects sparsevec->real[] and halfvec range violations.",
+  "steps": [
+   {
+    "sql": "SELECT ARRAY[1,2049]::integer[]::halfvec AS h_int, ARRAY[0.1,0.2]::real[]::halfvec AS h_r4, ARRAY[1.5,2.5]::double precision[]::halfvec AS h_r8, ARRAY[3.25]::numeric[]::halfvec(1) AS h_num"
+   },
+   {
+    "sql": "SELECT ARRAY[1,0,2]::integer[]::sparsevec AS s_int, ARRAY[0.0,1.5,0.0]::real[]::sparsevec(3) AS s_r4, ARRAY[0,0]::double precision[]::sparsevec AS s_r8, ARRAY[0,2.5]::numeric[]::sparsevec AS s_num"
+   },
+   {
+    "sql": "SELECT '[1.5,2.5]'::halfvec::real[] AS h_to_r4"
+   },
+   {
+    "sql": "SELECT '{1:1}/2'::sparsevec::real[]"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[70000]::real[]::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1e-10]::real[]::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1,0,2]::integer[]::sparsevec(2)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "casts_array_error_cases",
+  "service": "pgvector",
+  "expect": "Rejects 2-D arrays, NULL elements, empty arrays, NaN, Infinity, float64->float32 overflow/underflow, and >16000 non-zeros in array->sparsevec (0.8.6 fix).",
+  "steps": [
+   {
+    "sql": "SELECT ARRAY[[1,2],[3,4]]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1, NULL]::integer[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[]::real[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY['NaN'::real, 1]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY['Infinity'::double precision, 1]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1e300]::double precision[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1e-100]::double precision[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT array_fill(1::real, ARRAY[16001])::sparsevec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "casts_between_vector_halfvec_sparsevec",
+  "service": "pgvector",
+  "expect": "Converts across all three vector types with float16 quantization and sparse zero-elision, rejecting dim >16000 to dense and halfvec overflow/underflow.",
+  "steps": [
+   {
+    "sql": "SELECT '[0.1,0,2049]'::vector::halfvec AS v2h, '[0.1,0,2049]'::vector::sparsevec AS v2s, '[1,0,2]'::halfvec::vector AS h2v, '[1,0,2]'::halfvec::sparsevec AS h2s"
+   },
+   {
+    "sql": "SELECT '{2:0.5,4:-2}/4'::sparsevec::vector AS s2v, '{2:0.5,4:-2}/4'::sparsevec::halfvec AS s2h, '{}/3'::sparsevec::vector(3) AS sz2v"
+   },
+   {
+    "sql": "SELECT '{1:1}/16001'::sparsevec::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/16001'::sparsevec::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[70000,1]'::vector::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e-10,1]'::vector::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:70000}/2'::sparsevec::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector::halfvec(2)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "casts_implicit_vs_assignment_resolution",
+  "service": "pgvector",
+  "expect": "Distinguishes assignment casts (INSERT across vector/halfvec/sparsevec/real[]) from implicit cast resolution in operators and functions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_assign (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(3), a real[])"
+   },
+   {
+    "sql": "INSERT INTO t_assign VALUES (1, '[1,0,2]'::halfvec, '[1,0,2]'::vector, '[1,0,2]'::vector, ARRAY[1,0,2]::real[])"
+   },
+   {
+    "sql": "INSERT INTO t_assign VALUES (2, '{1:1,3:2}/3'::sparsevec, '{1:1,3:2}/3'::sparsevec, ARRAY[1,0,2]::integer[], ARRAY[1,0,2]::real[])"
+   },
+   {
+    "sql": "INSERT INTO t_assign VALUES (3, ARRAY[1,0,2]::real[], ARRAY[1,0,2]::numeric[], '[1,0,2]'::halfvec, ARRAY[1,0,2]::real[])"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, h, s FROM t_assign ORDER BY id"
+   },
+   {
+    "sql": "SELECT vector_norm('[3,4]'::halfvec) AS hn_via_vec, '[1,2]'::vector <-> '[4,6]'::halfvec AS mixed_dist"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,0,2]'::vector <-> '{1:1,3:2}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1,2,3]::real[] <-> '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t_assign (id, a) VALUES (4, '[1,0,2]'::vector)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "casts_text_and_unknown_literals",
+  "service": "pgvector",
+  "expect": "Allows explicit text<->vector casts and assignment from vector to text via CoerceViaIO, but rejects assigning typed text expressions to vector columns.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_txt (id int PRIMARY KEY, v vector(3), txt text)"
+   },
+   {
+    "sql": "INSERT INTO t_txt VALUES (1, '[1,2,3]', '[1,2,3]'::vector)"
+   },
+   {
+    "sql": "INSERT INTO t_txt VALUES (2, ('[4,5,' || '6]')::vector, '{1:1,3:2}/3'::sparsevec)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v::text AS v_txt, txt, ('[1,2]'::halfvec)::text AS h_txt FROM t_txt ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO t_txt (id, v) VALUES (3, '[1,2,3]'::text)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t_txt (id, v) VALUES (4, '[1,2,' || '3]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::text::vector AS explicit_ok, '[1,2]'::text::halfvec AS explicit_h, '{1:2}/3'::text::sparsevec AS explicit_s"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_distance_operators_and_functions",
+  "service": "pgvector",
+  "expect": "<#> returns NEGATIVE inner product while inner_product() returns POSITIVE, and float32 accumulation drops +1 in [16777216,1] <+> [0,0].",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_vdist (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO t_vdist VALUES (1, %s), (2, %s), (3, %s), (4, %s)",
+    "params": [
+     "[1,2,3]",
+     "[4,5,6]",
+     "[-1,-2,-3]",
+     "[0.1,0.2,0.3]"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> '[1,2,3]' AS op_l2, l2_distance(v, '[1,2,3]') AS fn_l2, v <#> '[1,2,3]' AS op_ip, inner_product(v, '[1,2,3]') AS fn_ip, v <=> '[1,2,3]' AS op_cos, cosine_distance(v, '[1,2,3]') AS fn_cos, v <+> '[1,2,3]' AS op_l1, l1_distance(v, '[1,2,3]') AS fn_l1 FROM t_vdist ORDER BY id"
+   },
+   {
+    "sql": "SELECT '[16777216, 1]'::vector <+> '[0, 0]'::vector AS f32_l1_loss, '[0.1, 0.2, 0.3]'::vector <-> '[0.4, 0.5, 0.6]'::vector AS f32_l2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_distance_operators_and_functions",
+  "service": "pgvector",
+  "expect": "Computes halfvec distances on float16-quantized components (so [2049,0] equals [2048,0]) and negates <#> relative to inner_product().",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_hdist (id int PRIMARY KEY, h halfvec(2))"
+   },
+   {
+    "sql": "INSERT INTO t_hdist VALUES (1, '[0.1,0.2]'), (2, '[0.3,0.4]'), (3, '[2049,0]'), (4, '[2048,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, h <-> '[0.1,0.2]' AS op_l2, l2_distance(h, '[0.1,0.2]') AS fn_l2, h <#> '[0.1,0.2]' AS op_ip, inner_product(h, '[0.1,0.2]') AS fn_ip, h <=> '[0.1,0.2]' AS op_cos, cosine_distance(h, '[0.1,0.2]') AS fn_cos, h <+> '[0.1,0.2]' AS op_l1, l1_distance(h, '[0.1,0.2]') AS fn_l1 FROM t_hdist ORDER BY id"
+   },
+   {
+    "sql": "SELECT '[2049,0]'::halfvec <-> '[2048,0]'::halfvec AS quantized_zero_dist"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_distance_operators_and_functions",
+  "service": "pgvector",
+  "expect": "Handles disjoint indices, partial overlaps, negative entries, all-zero {}/dim, and high-dim sparse vectors with <#> negated vs inner_product().",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_sdist (id int PRIMARY KEY, s sparsevec(5))"
+   },
+   {
+    "sql": "INSERT INTO t_sdist VALUES (1, '{1:1,3:2,5:3}/5'), (2, '{2:4,4:-1}/5'), (3, '{1:-1,3:2}/5'), (4, '{}/5')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, s <-> '{1:1,3:2,5:3}/5' AS op_l2, l2_distance(s, '{1:1,3:2,5:3}/5') AS fn_l2, s <#> '{1:1,3:2,5:3}/5' AS op_ip, inner_product(s, '{1:1,3:2,5:3}/5') AS fn_ip, s <=> '{1:1,3:2,5:3}/5' AS op_cos, cosine_distance(s, '{1:1,3:2,5:3}/5') AS fn_cos, s <+> '{1:1,3:2,5:3}/5' AS op_l1, l1_distance(s, '{1:1,3:2,5:3}/5') AS fn_l1 FROM t_sdist ORDER BY id"
+   },
+   {
+    "sql": "SELECT '{1:3,100000:4}/1000000'::sparsevec <-> '{100000:1,999999:4}/1000000'::sparsevec AS hi_l2, '{1:3,100000:4}/1000000'::sparsevec <#> '{100000:2,999999:5}/1000000'::sparsevec AS hi_ip"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "cosine_distance_zero_vectors_and_clamping",
+  "service": "pgvector",
+  "expect": "Returns NaN for zero vectors across all three types, clamps identical/opposite to [0,2], and orders/compares NaN > all finite numbers in Postgres.",
+  "steps": [
+   {
+    "sql": "SELECT '[0,0,0]'::vector <=> '[1,2,3]'::vector AS zv, '[0,0,0]'::vector <=> '[0,0,0]'::vector AS zzv, '[0,0,0]'::halfvec <=> '[1,2,3]'::halfvec AS zh, '{}/3'::sparsevec <=> '{1:1}/3'::sparsevec AS zs"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::vector <=> '[0.1,0.2,0.3]'::vector AS same_v, '[1,2,3]'::vector <=> '[-1,-2,-3]'::vector AS opp_v, '[1,0]'::vector <=> '[0,1]'::vector AS ortho_v"
+   },
+   {
+    "sql": "CREATE TABLE t_cos (id int PRIMARY KEY, v vector(2))"
+   },
+   {
+    "sql": "INSERT INTO t_cos VALUES (1, '[1,0]'), (2, '[0,1]'), (3, '[-1,0]'), (4, '[0,0]'), (5, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <=> '[1,0]' AS d FROM t_cos ORDER BY d ASC, id"
+   },
+   {
+    "sql": "SELECT id, v <=> '[1,0]' AS d FROM t_cos ORDER BY d DESC, id"
+   },
+   {
+    "sql": "SELECT id FROM t_cos WHERE (v <=> '[1,0]') > 1.5 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bit_hamming_and_jaccard_distances",
+  "service": "pgvector",
+  "expect": "Computes <~>/hamming_distance and <%>/jaccard_distance across >64-bit widths; jaccard_distance of two all-zero bit strings is 0.0, not NaN.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_bit (id int PRIMARY KEY, b bit(4))"
+   },
+   {
+    "sql": "INSERT INTO t_bit VALUES (1, '0000'), (2, '1010'), (3, '0101'), (4, '1111'), (5, '1011')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, b <~> '1010' AS op_h, hamming_distance(b, '1010') AS fn_h, b <%> '1010' AS op_j, jaccard_distance(b, '1010') AS fn_j FROM t_bit ORDER BY op_h, id"
+   },
+   {
+    "sql": "SELECT '0000'::bit(4) <%> '0000'::bit(4) AS zero_jaccard, jaccard_distance('0000'::bit(4), '0000'::bit(4)) AS zero_jaccard_fn"
+   },
+   {
+    "sql": "SELECT (repeat('10', 35) || '1')::bit(71) <~> (repeat('01', 35) || '1')::bit(71) AS wide_ham, (repeat('10', 35) || '1')::bit(71) <%> (repeat('11', 35) || '1')::bit(71) AS wide_jac"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bit_distance_errors_and_varbit",
+  "service": "pgvector",
+  "expect": "Rejects mismatched bit lengths on <~>, <%>, hamming_distance, and jaccard_distance; propagates NULLs; tests varbit coercion.",
+  "steps": [
+   {
+    "sql": "SELECT '101'::bit(3) <~> NULL AS h_null, '101'::bit(3) <%> NULL AS j_null"
+   },
+   {
+    "sql": "SELECT '101'::bit(3) <~> '1010'::bit(4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '101'::bit(3) <%> '1010'::bit(4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT hamming_distance('101'::bit(3), '10'::bit(2))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jaccard_distance('101'::bit(3), '10'::bit(2))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '101'::varbit <~> '011'::varbit AS vb_h, jaccard_distance('101'::varbit, '011'::varbit) AS vb_j"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '101'::varbit <~> '01'::varbit"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '101'::varbit::bit <~> '011'::varbit::bit AS vb_cast_h"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "distance_dimension_mismatch_errors",
+  "service": "pgvector",
+  "expect": "Errors on mismatched dimensions for <->, <#>, <=>, <+> on vector, halfvec, and sparsevec, while NULL operands return NULL without checking dims.",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2]'::vector <-> NULL AS v_null, '[1,2]'::halfvec <=> NULL AS h_null, '{1:1}/2'::sparsevec <#> NULL AS s_null"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <-> '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <#> '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <=> '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <+> '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::halfvec <-> '[1,2,3]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/2'::sparsevec <-> '{1:1}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/2'::sparsevec <+> '{1:1}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "distance_extreme_values_and_float32_overflow",
+  "service": "pgvector",
+  "expect": "Float32 squared-distance accumulation overflows to Infinity on [1e20,0] <-> [-1e20,0] while vector_norm uses double precision and stays finite.",
+  "steps": [
+   {
+    "sql": "SELECT vector_norm('[1e20, 0]'::vector) AS norm_double, '[65504, 0]'::halfvec <-> '[-65504, 0]'::halfvec AS h_large_l2"
+   },
+   {
+    "sql": "SELECT '[1e20, 0]'::vector <-> '[-1e20, 0]'::vector AS f32_l2_inf, '[1e20, 0]'::vector <#> '[1e20, 0]'::vector AS f32_ip_ninf"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[3e38, 0]'::vector <+> '[-3e38, 0]'::vector AS f32_l1_inf"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e20, 0]'::vector <=> '[1e20, 0]'::vector AS cos_large"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_arithmetic_add_sub_mul_concat",
+  "service": "pgvector",
+  "expect": "Supports element-wise +, non-commutative -, element-wise *, and mixed-dimension || on vector and halfvec with NULL propagation.",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2,3]'::vector + '[4,5,6]'::vector AS v_add, '[1,2,3]'::vector - '[4,5,6]'::vector AS v_sub1, '[4,5,6]'::vector - '[1,2,3]'::vector AS v_sub2, '[2,3,4]'::vector * '[5,-2,0.5]'::vector AS v_mul"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector || '[3,4,5]'::vector AS v_cat, '[1,2]'::vector + '[3,4]'::vector * '[2,3]'::vector AS v_prec"
+   },
+   {
+    "sql": "SELECT '[1,2.5]'::halfvec + '[3,4.5]'::halfvec AS h_add, '[1,2.5]'::halfvec - '[3,4.5]'::halfvec AS h_sub, '[2,3]'::halfvec * '[4,-0.5]'::halfvec AS h_mul, '[1]'::halfvec || '[2,3]'::halfvec AS h_cat"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector + NULL AS n1, '[1,2]'::vector || NULL AS n2, '[1,2]'::halfvec * NULL AS n3"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "arithmetic_errors_overflow_underflow_mismatch",
+  "service": "pgvector",
+  "expect": "Rejects mismatched dims in +/-/*, float32 and float16 overflow/underflow, || exceeding 16000 dims, and sparsevec arithmetic.",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2]'::vector + '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::halfvec - '[1,2,3]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[3e38]'::vector + '[3e38]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e-30]'::vector * '[1e-30]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[40000]'::halfvec + '[40000]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e-5]'::halfvec * '[1e-5]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT array_fill(1::real, ARRAY[10000])::vector || array_fill(1::real, ARRAY[6001])::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/3'::sparsevec + '{1:2}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_dims_and_norm_functions",
+  "service": "pgvector",
+  "expect": "vector uses vector_norm (not l2_norm), halfvec/sparsevec use l2_norm, vector_dims(sparsevec) does not exist in 0.8.7, and scalar * / sparsevec || fail.",
+  "steps": [
+   {
+    "sql": "SELECT vector_dims('[1,2,3]'::vector) AS vd, vector_dims('[1,2,3,4]'::halfvec) AS hd, vector_norm('[3,4]'::vector) AS vn, vector_norm('[0,0,0]'::vector) AS vn0, l2_norm('[3,4]'::halfvec) AS hn, l2_norm('{1:3,100000:4}/1000000'::sparsevec) AS sn, l2_norm('{}/5'::sparsevec) AS sn0"
+   },
+   {
+    "sql": "SELECT vector_dims(NULL::vector) AS n1, vector_dims(NULL::halfvec) AS n2, vector_norm(NULL::vector) AS n3, l2_norm(NULL::halfvec) AS n4, l2_norm(NULL::sparsevec) AS n5"
+   },
+   {
+    "sql": "SELECT vector_dims('{1:1}/5'::sparsevec)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT l2_norm('[3,4]'::vector)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT vector_norm('{1:3,2:4}/5'::sparsevec)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector * 2"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/3'::sparsevec || '{1:2}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "l2_normalize_all_types",
+  "service": "pgvector",
+  "expect": "Normalizes vector/halfvec/sparsevec, returns zero vector (not NaN/error) for zero norm, and checks halfvec/vector/sparsevec underflow on huge scale ratios.",
+  "steps": [
+   {
+    "sql": "SELECT l2_normalize('[3,4]'::vector) AS v1, l2_normalize('[-3,4]'::vector) AS v2, l2_normalize('[0,0,0]'::vector) AS v0, l2_normalize(NULL::vector) AS vn"
+   },
+   {
+    "sql": "SELECT l2_normalize('[3,4]'::halfvec) AS h1, l2_normalize('[0,0,0]'::halfvec) AS h0, l2_normalize(NULL::halfvec) AS hn"
+   },
+   {
+    "sql": "SELECT l2_normalize('{1:3,100000:4}/1000000'::sparsevec) AS s1, l2_normalize('{}/5'::sparsevec) AS s0, l2_normalize(NULL::sparsevec) AS sn"
+   },
+   {
+    "sql": "SELECT l2_normalize('[1e-5, 1e4]'::halfvec)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT l2_normalize('[1e-30, 1e20]'::vector)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT l2_normalize('{1:1e-30,2:1e20}/2'::sparsevec)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "subvector_vector_and_halfvec",
+  "service": "pgvector",
+  "expect": "Uses 1-based start indexing, clamps count past end of vector without int32 overflow at 2147483647, and propagates NULLs.",
+  "steps": [
+   {
+    "sql": "SELECT subvector('[10,20,30,40,50]'::vector, 1, 3) AS v_head, subvector('[10,20,30,40,50]'::vector, 2, 2) AS v_mid, subvector('[10,20,30,40,50]'::vector, 4, 10) AS v_clamp, subvector('[10,20,30,40,50]'::vector, 5, 2147483647) AS v_intmax"
+   },
+   {
+    "sql": "SELECT subvector('[10,20,30,40,50]'::halfvec, 2, 3) AS h_mid, subvector('[10,20,30,40,50]'::halfvec, 4, 2147483647) AS h_intmax"
+   },
+   {
+    "sql": "SELECT subvector(NULL::vector, 1, 2) AS n1, subvector('[1,2,3]'::vector, NULL, 2) AS n2, subvector('[1,2,3]'::vector, 1, NULL) AS n3"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "subvector_boundary_and_error_cases",
+  "service": "pgvector",
+  "expect": "Follows SQL substring semantics for start < 1 (reducing count by 1-start), errors when resulting dim < 1 or start > dim, and fails on sparsevec.",
+  "steps": [
+   {
+    "sql": "SELECT subvector('[10,20,30,40]'::vector, 0, 3) AS start0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[10,20,30,40]'::vector, -1, 4) AS start_neg"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[10,20,30,40]'::halfvec, 0, 2) AS h_start0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[10,20,30,40]'::vector, 0, 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[10,20,30,40]'::vector, 1, 0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[10,20,30,40]'::vector, 1, -2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[10,20,30,40]'::vector, 5, 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('{1:1,2:2}/3'::sparsevec, 1, 2)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "binary_quantize_vector_and_halfvec",
+  "service": "pgvector",
+  "expect": "Maps strictly > 0 to 1 and <= 0 (including 0, -0, negative subnormals) to 0 across multi-byte widths, chains with <~>/<%> and rejects sparsevec.",
+  "steps": [
+   {
+    "sql": "SELECT binary_quantize('[1, 0, -0, -1, 1e-37, -1e-37, 0.5, -0.5, 2, 0, 3]'::vector) AS bq_v"
+   },
+   {
+    "sql": "SELECT binary_quantize('[1, 0, -0, -1, 6e-8, -6e-8, 0.5, -0.5, 2, 0, 3]'::halfvec) AS bq_h"
+   },
+   {
+    "sql": "SELECT binary_quantize('[1,-2,3,0]'::vector) <~> binary_quantize('[1,2,-3,4]'::vector) AS ham, binary_quantize('[1,-2,3,0]'::vector) <%> binary_quantize('[1,2,-3,4]'::vector) AS jac"
+   },
+   {
+    "sql": "SELECT binary_quantize(NULL::vector) AS n1, binary_quantize(NULL::halfvec) AS n2"
+   },
+   {
+    "sql": "SELECT binary_quantize('{1:1,2:-1}/3'::sparsevec)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "untyped_literals_ambiguity_and_resolution",
+  "service": "pgvector",
+  "expect": "Untyped literals trigger 42725 ambiguity on overloaded vector/halfvec/sparsevec ops and functions, while vector_norm, <~>, <%>, and text || resolve.",
+  "steps": [
+   {
+    "sql": "SELECT vector_norm('[3,4]') AS vn, '101' <~> '011' AS ham, '101' <%> '011' AS jac, '[1,2]' || '[3,4]' AS text_cat, '[1,2]'::vector <-> '[4,6]' AS lhs_ok, '[1,2]' <-> '[4,6]'::halfvec AS rhs_ok"
+   },
+   {
+    "sql": "SELECT '[1,2]' <-> '[3,4]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]' <#> '[3,4]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]' <=> '[3,4]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]' + '[3,4]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT vector_dims('[1,2]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT l2_norm('[3,4]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT binary_quantize('[1,-2]')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_and_halfvec_comparisons_same_and_diff_dims",
+  "service": "pgvector",
+  "expect": "Compares lexicographically across DIFFERENT dimensions (shorter prefix < longer even with negative tail), treats -0 = 0, and compares quantized halfvecs.",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2]'::vector = '[1,2]'::vector AS eq1, '[1,2]'::vector <> '[1,2,0]'::vector AS ne_dim, '[1,2]'::vector < '[1,2,0]'::vector AS lt_zero_tail, '[1,2]'::vector < '[1,2,-999]'::vector AS lt_neg_tail, '[1,3]'::vector > '[1,2,999]'::vector AS gt_prefix"
+   },
+   {
+    "sql": "SELECT '[-0,1]'::vector = '[0,1]'::vector AS nzero_eq, '[-0,1]'::vector < '[0,1]'::vector AS nzero_lt, '[-0,1]'::vector <= '[0,1]'::vector AS nzero_le, '[-0,1]'::vector >= '[0,1]'::vector AS nzero_ge"
+   },
+   {
+    "sql": "SELECT '[2048]'::halfvec = '[2049]'::halfvec AS h_q_eq, '[1,2]'::halfvec < '[1,2,-5]'::halfvec AS h_lt_dim, '[1,2,3]'::halfvec >= '[1,2]'::halfvec AS h_ge_dim"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_comparisons_dense_lexicographic",
+  "service": "pgvector",
+  "expect": "Compares sparsevecs in dense lexicographic order (negative < implicit 0 < positive, shorter dim < longer on equal prefix), not by raw (index, value) tuples.",
+  "steps": [
+   {
+    "sql": "SELECT '{2:1,1:2}/3'::sparsevec = '{1:2,2:1,3:0}/3'::sparsevec AS canon_eq, '{2:-1}/3'::sparsevec < '{}/3'::sparsevec AS neg_lt_zero, '{2:1}/3'::sparsevec > '{}/3'::sparsevec AS pos_gt_zero"
+   },
+   {
+    "sql": "SELECT '{1:0,2:5}/3'::sparsevec < '{1:1}/3'::sparsevec AS idx1_wins, '{1:1,3:-5}/3'::sparsevec < '{1:1}/3'::sparsevec AS idx3_neg_lt_zero"
+   },
+   {
+    "sql": "SELECT '{1:1}/2'::sparsevec < '{1:1}/3'::sparsevec AS dim_lt, '{1:2}/2'::sparsevec > '{1:1}/3'::sparsevec AS val_gt_dim, '{}/2'::sparsevec <> '{}/3'::sparsevec AS empty_diff_dim"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "order_by_and_distinct_vector_columns",
+  "service": "pgvector",
+  "expect": "ORDER BY, DISTINCT, COUNT(DISTINCT), and GROUP BY on unconstrained vector columns sort mixed dimensions lexicographically and deduplicate equal vectors.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_ord_v (id int PRIMARY KEY, v vector)"
+   },
+   {
+    "sql": "INSERT INTO t_ord_v VALUES (1, '[1,2,3]'), (2, '[1,2]'), (3, '[1,2,-1]'), (4, '[1,2]'), (5, '[1,3]'), (6, NULL), (7, '[1]'), (8, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM t_ord_v ORDER BY v ASC NULLS LAST, id"
+   },
+   {
+    "sql": "SELECT id, v FROM t_ord_v ORDER BY v DESC NULLS FIRST, id"
+   },
+   {
+    "sql": "SELECT DISTINCT v FROM t_ord_v ORDER BY v ASC NULLS LAST"
+   },
+   {
+    "sql": "SELECT v, COUNT(*) AS cnt FROM t_ord_v GROUP BY v ORDER BY v ASC NULLS LAST"
+   },
+   {
+    "sql": "SELECT COUNT(DISTINCT v) AS dcnt, COUNT(v) AS ncnt, COUNT(*) AS tcnt FROM t_ord_v"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "order_by_and_distinct_sparsevec_and_halfvec",
+  "service": "pgvector",
+  "expect": "ORDER BY and DISTINCT on sparsevec use dense lexicographic ordering and collapse equivalent sparse forms; halfvec collapses float16-equal values.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_ord_sh (id int PRIMARY KEY, s sparsevec, h halfvec)"
+   },
+   {
+    "sql": "INSERT INTO t_ord_sh VALUES (1, '{2:1,1:2}/3', '[2048,1]'), (2, '{1:2,2:1,3:0}/3', '[2049,1]'), (3, '{2:-1}/3', '[2048]'), (4, '{}/3', '[2048,-1]'), (5, '{1:2,2:1}/2', NULL), (6, NULL, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, s FROM t_ord_sh ORDER BY s ASC NULLS LAST, id"
+   },
+   {
+    "sql": "SELECT DISTINCT s FROM t_ord_sh ORDER BY s ASC NULLS LAST"
+   },
+   {
+    "sql": "SELECT id, h FROM t_ord_sh ORDER BY h ASC NULLS LAST, id"
+   },
+   {
+    "sql": "SELECT COUNT(DISTINCT s) AS ds, COUNT(DISTINCT h) AS dh FROM t_ord_sh"
+   },
+   {
+    "sql": "SELECT id FROM t_ord_sh WHERE s IN ('{1:2,2:1}/3'::sparsevec, '{}/3'::sparsevec) ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "avg_and_sum_vector_nulls_and_groups",
+  "service": "pgvector",
+  "expect": "avg/sum ignore NULLs, return NULL on empty sets (0.8.7 fix) and all-NULL groups, and allow different vector dimensions across separate groups.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_agg_v (id int PRIMARY KEY, grp int, v vector)"
+   },
+   {
+    "sql": "INSERT INTO t_agg_v VALUES (1, 1, '[1,2]'), (2, 1, '[3,4]'), (3, 1, NULL), (4, 2, NULL), (5, 2, NULL), (6, 3, '[10,20,30]'), (7, 3, '[20,40,60]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, avg(v) AS v_avg, sum(v) AS v_sum FROM t_agg_v GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT avg(v) AS empty_avg, sum(v) AS empty_sum FROM t_agg_v WHERE id < 0"
+   },
+   {
+    "sql": "SELECT avg(v) FILTER (WHERE id = 99) AS filt_avg, sum(v) FILTER (WHERE id = 99) AS filt_sum FROM t_agg_v"
+   },
+   {
+    "sql": "SELECT grp, avg(v) AS f_avg FROM t_agg_v WHERE grp = 1 GROUP BY grp HAVING avg(v) = '[2,3]'::vector"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "avg_and_sum_halfvec_nulls_and_groups",
+  "service": "pgvector",
+  "expect": "avg/sum work on halfvec across NULLs, empty sets, and per-group dimensions (accumulating in float8), while avg/sum on sparsevec fail with 42883.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_agg_h (id int PRIMARY KEY, grp int, h halfvec, s sparsevec)"
+   },
+   {
+    "sql": "INSERT INTO t_agg_h VALUES (1, 1, '[1,2]', '{1:1}/2'), (2, 1, '[3,6]', '{1:2}/2'), (3, 1, NULL, NULL), (4, 2, NULL, NULL), (5, 3, '[10,20,30]', '{1:3}/3'), (6, 3, '[20,40,60]', '{1:4}/3')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, avg(h) AS h_avg, sum(h) AS h_sum FROM t_agg_h GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT avg(h) AS empty_avg, sum(h) AS empty_sum FROM t_agg_h WHERE id < 0"
+   },
+   {
+    "sql": "SELECT avg(h) FILTER (WHERE grp = 2) AS null_avg, sum(h) FILTER (WHERE grp = 2) AS null_sum FROM t_agg_h"
+   },
+   {
+    "sql": "SELECT avg(s) FROM t_agg_h WHERE grp = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT sum(s) FROM t_agg_h WHERE grp = 1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "avg_and_sum_errors_mismatch_and_overflow",
+  "service": "pgvector",
+  "expect": "avg accumulates in float8 so avg([3e38],[3e38]) and avg([40000],[40000]) succeed while sum overflows; dimension mismatch and halfvec avg underflow fail.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_agg_err (id int PRIMARY KEY, grp int, v vector, h halfvec)"
+   },
+   {
+    "sql": "INSERT INTO t_agg_err VALUES (1, 1, '[1,2]', '[1,2]'), (2, 1, '[1,2,3]', '[1,2,3]'), (3, 2, '[3e38]', '[40000]'), (4, 2, '[3e38]', '[40000]'), (5, 3, '[1]', '[6e-8]'), (6, 3, '[1]', '[0]'), (7, 3, '[1]', '[0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(v) AS avg_v_ok, avg(h) AS avg_h_ok FROM t_agg_err WHERE grp = 2"
+   },
+   {
+    "sql": "SELECT sum(v) FROM t_agg_err WHERE grp = 2"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT sum(h) FROM t_agg_err WHERE grp = 2"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT avg(v) FROM t_agg_err WHERE grp = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT sum(v) FROM t_agg_err WHERE grp = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT avg(h) FROM t_agg_err WHERE grp = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT avg(h) FROM t_agg_err WHERE grp = 3"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]
