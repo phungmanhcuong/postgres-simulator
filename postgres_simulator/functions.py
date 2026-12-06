@@ -319,6 +319,19 @@ def install(db, fail, version=17):
             return _text(dt.replace(tzinfo=datetime.timezone.utc).astimezone(tz).replace(tzinfo=None))
         return _text(dt.replace(tzinfo=tz).astimezone(datetime.timezone.utc).replace(tzinfo=None))
 
+    fn("ascii", 1, lambda s: None if s is None else (ord(str(s)[0]) if str(s) else 0))
+    fn("chr", 1, lambda n: None if n is None else chr(int(n)))
+
+    def overlay(s, new, start, count=None):
+        if s is None or new is None or start is None:
+            return None
+        s, new, start = str(s), str(new), int(start)
+        count = len(new) if count is None else int(count)
+        return s[:start - 1] + new + s[start - 1 + count:]
+    fn("pg_overlay", 3, overlay)
+    fn("pg_overlay", 4, overlay)
+    for name_ in ("justify_days", "justify_hours", "justify_interval"):   # intervals are kept as seconds here:
+        fn(name_, 1, lambda v: v)                                         # the same length, shown the same way
     fn("pg_at_time_zone", 3, at_time_zone)
     modern.install(fn, version)
     fn("pg_to_timestamptz", 1, lambda v: to_timestamp(v, True))
@@ -692,6 +705,27 @@ def install(db, fail, version=17):
             return self.total if -2 ** 63 <= self.total < 2 ** 63 else str(self.total)
 
     db.create_aggregate("pg_sum_big", 1, SumBig)
+
+    class AvgInt:
+        """avg over integers: numeric, the exact quotient (written as text so no float rounds it)."""
+
+        def __init__(self):
+            self.total, self.n = 0, 0
+
+        def step(self, v):
+            if v is not None:
+                self.total, self.n = self.total + int(v), self.n + 1
+
+        def finalize(self):
+            if not self.n:
+                return None
+            if abs(self.total) < 2 ** 53:              # a float compares as a number; its exact value is recovered
+                return self.total / self.n             # from the fraction when the result is shown
+            with decimal.localcontext() as ctx:
+                ctx.prec = 60
+                return str(Decimal(self.total) / Decimal(self.n))
+
+    db.create_aggregate("pg_avg_int", 1, AvgInt)
     install_ordered(db)
     jsonb.install(db, fn)
 

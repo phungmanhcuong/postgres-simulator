@@ -29,7 +29,60 @@ def _lit(v):
 
 
 # -- text before parsing: the forms the parser does not read
+def _overlay(text: str) -> str:
+    """overlay(a PLACING b FROM n [FOR m]) as pg_overlay(a, b, n[, m]): the SQL form, read with its keywords."""
+    while True:
+        words = outside(text)
+        m = re.search(r"(?i)\boverlay\s*\(", words)
+        if not m:
+            return text
+        depth, i, cuts = 1, m.end(), {}
+        while i < len(words) and depth:
+            ch = words[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif depth == 1:
+                for kw in ("PLACING", "FROM", "FOR"):
+                    if words[i:i + len(kw)].upper() == kw and not words[i - 1].isalnum() and \
+                            not (i + len(kw) < len(words) and (words[i + len(kw)].isalnum() or words[i + len(kw)] == "_")):
+                        cuts.setdefault(kw, i)
+            i += 1
+        end = i - 1
+        if "PLACING" not in cuts or "FROM" not in cuts:
+            return text
+        a = text[m.end():cuts["PLACING"]]
+        b = text[cuts["PLACING"] + 7:cuts["FROM"]]
+        n = text[cuts["FROM"] + 4:cuts.get("FOR", end)]
+        args = [a, b, n] + ([text[cuts["FOR"] + 3:end]] if "FOR" in cuts else [])
+        text = text[:m.start()] + "pg_overlay(" + ", ".join(x.strip() for x in args) + ")" + text[end + 1:]
+
+
+def _time_precision(text: str) -> str:
+    """TIME(p) 'hh:mm:ss.ffff': the literal rounded to p fractional digits (half up), as PostgreSQL stores it."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    def fix(m):
+        p, value = int(m.group(1)), m.group(2)
+        hms = re.fullmatch(r"(\d{1,2}):(\d{2}):(\d{2}(?:\.\d+)?)", value.strip())
+        if not hms:
+            return m.group(0)
+        total = int(hms.group(1)) * 3600 + int(hms.group(2)) * 60 + Decimal(hms.group(3))
+        total = total.quantize(Decimal(1).scaleb(-p), rounding=ROUND_HALF_UP)
+        h, rest = divmod(total, 3600)
+        mi, s = divmod(rest, 60)
+        sec = f"{s:0{3 + p if p else 2}.{p}f}" if p else f"{int(s):02d}"
+        return f"TIME '{int(h):02d}:{int(mi):02d}:{sec}'"
+    return re.sub(r"(?i)\bTIME\s*\(\s*(\d)\s*\)\s*'([^']*)'", fix, text)
+
+
 def prepare(text: str, version: int) -> str:
+    text = _overlay(text)
+    text = _time_precision(text)
+    words = outside(text)                       # 1.000::numeric keeps its scale: the literal is read as text
+    for m in reversed(list(re.finditer(r"(?<![\w.'])(\d+\.\d+)(\s*::\s*(?:numeric|decimal)\b(?!\s*\())", words, re.I))):
+        text = text[:m.start(1)] + "'" + m.group(1) + "'" + text[m.end(1):]
     words = outside(text)
 
     def edit(pattern, replace):
@@ -1026,6 +1079,14 @@ def zone_info(name):
     """A time zone by name, as PostgreSQL finds it: the case of the name does not matter."""
     import zoneinfo
     text = str(name)
+    if re.fullmatch(r"\s*[+-]?\d+(\.\d+)?\s*", text):    # AT TIME ZONE INTERVAL '+05:30': its seconds, east of UTC
+        import datetime as _dt
+        return _dt.timezone(_dt.timedelta(seconds=float(text)))
+    posix = re.fullmatch(r"\s*([A-Za-z]{3,5})([+-])(\d{1,2})(?::(\d{2}))?\s*", text)
+    if posix and posix.group(1).upper() not in ("ETC",):   # POSIX: 'UTC+05:30' is five and a half hours WEST
+        import datetime as _dt
+        minutes = int(posix.group(3)) * 60 + int(posix.group(4) or 0)
+        return _dt.timezone(_dt.timedelta(minutes=-minutes if posix.group(2) == "+" else minutes))
     try:
         return zoneinfo.ZoneInfo(text)
     except (zoneinfo.ZoneInfoNotFoundError, ValueError):

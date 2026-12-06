@@ -241,10 +241,14 @@ class Typer:
         if isinstance(e, (exp.DPipe, exp.Concat, exp.Upper, exp.Lower, exp.Substring, exp.Trim, exp.TimeToStr, exp.GroupConcat,
                           exp.Initcap, exp.Left, exp.Right, exp.Pad, exp.Repeat, exp.SplitPart, exp.ToChar, exp.Replace)):
             return TEXT, None
+        if type(e).__name__ in ("JustifyDays", "JustifyHours", "JustifyInterval"):
+            return INTERVAL, None
         if isinstance(e, exp.Anonymous):
             name = e.name.lower()
-            if name in ("age",):
+            if name in ("age", "justify_days", "justify_hours", "justify_interval"):
                 return INTERVAL, None
+            if name == "ascii":
+                return INT, None
             if name in ("trunc",):
                 k, _ = self.of(e.expressions[0]) if e.expressions else (None, None)
                 return (FLOAT, None) if k == FLOAT else (NUM, int(e.expressions[1].name) if len(e.expressions) > 1 else 0)
@@ -1876,6 +1880,11 @@ class Database:
                     return call("pg_to_date", node.this)
                 if col.kind in (TS, TSTZ):
                     return call("pg_to_timestamptz" if col.kind == TSTZ else "pg_to_timestamp", node.this)
+                inner = node.this
+                if col.kind == TEXT and isinstance(inner, exp.Anonymous) and inner.name.lower() == "pg_to_numeric" and \
+                        inner.expressions and isinstance(inner.expressions[0], exp.Literal) and inner.expressions[0].is_string \
+                        and re.fullmatch(r"\s*[+-]?\d+\.\d+\s*", inner.expressions[0].name) and not node.to.expressions:
+                    return exp.Literal.string(inner.expressions[0].name.strip())   # '1.000'::numeric::text keeps its scale
                 if col.kind == TEXT:
                     as_text = call("pg_to_text", node.this, text_of(source))
                     if col.length is not None:              # a cast to varchar(n) cuts the value off without an error
@@ -1887,6 +1896,9 @@ class Database:
                 return call("pg_to_char", node.expressions[0], node.expressions[1], text_of(str(typer.of(node.expressions[0])[0])))
             if isinstance(node, exp.Anonymous) and node.name.lower() == "substr" and len(node.expressions) in (2, 3):
                 return call("pg_substring", *node.expressions, *([exp.Null()] if len(node.expressions) == 2 else []))
+            if isinstance(node, exp.Avg) and isinstance(node.this, exp.Column) and typer.of(node.this)[0] == INT \
+                    and not isinstance(node.parent, (exp.Window, exp.Filter)) and not node.find(exp.Distinct):
+                return call("pg_avg_int", node.this)         # the exact quotient, not SQLite's float
             if isinstance(node, exp.Sum) and isinstance(node.this, exp.Column) and typer.of(node.this)[0] == INT \
                     and width(node.this) == 63 and not isinstance(node.parent, (exp.Window, exp.Filter)):
                 return call("pg_sum_big", node.this)
@@ -3063,16 +3075,18 @@ def convert(v, kind, scale):
             # value gets smaller; the float SQLite computed is turned back into the exact fraction first
             if isinstance(v, float):
                 from fractions import Fraction
-                frac = Fraction(v).limit_denominator(10 ** 7)
+                frac = next((f for f in (Fraction(v).limit_denominator(10 ** k) for k in range(1, 8))
+                             if float(f) == v), Fraction(v).limit_denominator(10 ** 7))   # the simplest exact fraction
                 if abs(float(frac) - v) <= 1e-12 * max(1.0, abs(v)):
                     with decimal.localcontext() as ctx:
                         ctx.prec = 60
                         d = Decimal(frac.numerator) / Decimal(frac.denominator)
             size = abs(d)
             digits = 16 if size >= 1 else 20 if size >= Decimal("0.0001") or size == 0 else 24
-            if size >= 10000:
-                digits = 12 if size < 10 ** 8 else 8
-            scale = max(digits, -scale) if size != 0 or True else -scale
+            if size >= 10000:                         # 16 significant digits less 4 per base-10000 digit of the value
+                weight = (len(str(int(size))) - 1) // 4
+                digits = max(16 - 4 * weight, 0)
+            scale = digits if scale == -1 else max(digits, -scale)     # -1: a quotient of integers (no scale of its own)
             return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
         if scale is not None and isinstance(v, int) and not isinstance(v, bool):
             return d                                  # an integer among numerics (a CASE or UNION branch, a constant 0)
