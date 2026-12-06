@@ -153,6 +153,15 @@ class Typer:
             return None
         if isinstance(e, exp.BitString):
             return BIT, None
+        if isinstance(e, (exp.Coalesce, exp.Case)):
+            parts = [e.this] + list(e.expressions) if isinstance(e, exp.Coalesce) else \
+                [i.args.get("true") for i in e.args.get("ifs") or []] + [e.args.get("default")]
+            kinds = [("unknown" if isinstance(x, exp.Literal) and x.is_string else self.of(x)[0]) for x in parts
+                     if x is not None]
+            if any(k in VECTOR_KINDS for k in kinds):
+                found, _ = pgvector.resolve(kinds, pgvector.KINDS)
+                return (found or next(k for k in kinds if k in VECTOR_KINDS)), None
+            return None
         if isinstance(e, exp.Anonymous) and e.name.lower() == "array_fill" and e.expressions:
             return f"array:{self.of(e.expressions[0])[0]}", None
         if isinstance(e, (exp.Avg, exp.Sum)):
@@ -1567,8 +1576,9 @@ class Database:
         cols = ", ".join(f'"{c}"' for c in self.schema[table] if c != column and c not in made)
         self._rebuild(table, keep, cols)
 
-    def _rebuild(self, table: str, keep: list, cols: str):
-        """Build the table again from its column texts, copying the rows of `cols` and its indexes."""
+    def _rebuild(self, table: str, keep: list, cols: str, source: Optional[str] = None):
+        """Build the table again from its column texts, copying the rows of `cols` (or the rows of the SELECT
+        `source`, in the order of `cols`) and its indexes."""
         meta = self.meta[table]
         indexes = [r[0] for r in self.db.execute("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type = 'index' "
                                                   "AND sql IS NOT NULL", (table,)).fetchall()]
@@ -1576,7 +1586,7 @@ class Database:
         try:
             self.db.execute("PRAGMA defer_foreign_keys = ON")
             self._sqlite('CREATE TABLE "pg_rebuild" (' + ", ".join(x for _, x in keep) + ")")
-            self._sqlite(f'INSERT INTO "pg_rebuild" ({cols}) SELECT {cols} FROM "{table}"')
+            self._sqlite(f'INSERT INTO "pg_rebuild" ({cols}) ' + (source or f'SELECT {cols} FROM "{table}"'))
             self._sqlite(f'DROP TABLE "{table}"')
             self._sqlite(f'ALTER TABLE "pg_rebuild" RENAME TO "{table}"')
             for sql in indexes:
@@ -1766,6 +1776,20 @@ class Database:
                     raise errors.UndefinedColumn(f'column "{old}" does not exist')
                 self._sqlite(f'ALTER TABLE "{table}" RENAME COLUMN "{old}" TO "{new}"')
                 self.schema[table] = {(new if k == old else k): v for k, v in self.schema[table].items()}
+                for view, query in self.views.items():      # views follow the column; their output names stay
+                    names = {t_.alias_or_name for t_ in query.find_all(exp.Table) if t_.name == table}
+                    if not names:
+                        continue
+                    for c in list(query.find_all(exp.Column)):
+                        if c.name == old and (not c.table or c.table in names):
+                            renamed = exp.Column(this=exp.to_identifier(new), table=c.args.get("table"))
+                            if isinstance(c.parent, exp.Select) and c.arg_key == "expressions":
+                                c.replace(exp.alias_(renamed, old))
+                            else:
+                                c.replace(renamed)
+            elif isinstance(action, exp.AlterColumn) and (action.args.get("dtype") is not None or "default" in action.args
+                                                          or action.args.get("drop") or "allow_null" in action.args):
+                self._alter_column(table, action)
             elif isinstance(action, exp.AddConstraint) and len(action.expressions) == 1 and \
                     isinstance(action.expressions[0], exp.Constraint) and len(action.expressions[0].expressions) == 1 \
                     and isinstance(action.expressions[0].expressions[0], exp.CheckColumnConstraint):
@@ -1773,6 +1797,63 @@ class Database:
             else:
                 raise errors.NotSimulated(f"ALTER TABLE {action.sql(dialect='postgres')[:60]} is not simulated")
         return None, [], -1
+
+    def _alter_column(self, table: str, action):
+        """ALTER COLUMN ... TYPE [USING], SET/DROP DEFAULT, SET/DROP NOT NULL: the table is built again with the
+        column's new text, its values converted while they are copied."""
+        name = action.this.name
+        if name not in self.schema[table]:
+            raise errors.UndefinedColumn(f'column "{name}" of relation "{table}" does not exist')
+        old = self.schema[table][name]
+        meta = self.meta[table]
+        ddl = meta.get("ddl") or []
+        at = next((i for i, (o, x) in enumerate(ddl) if list(o) == [name] and x.startswith(f'"{name}"')), None)
+        if at is None:
+            raise errors.NotSimulated(f"ALTER COLUMN of {table}.{name} is not simulated")
+        col, value = old, exp.column(name)
+        if action.args.get("dtype") is not None:
+            col = datatype(action.args["dtype"])
+            col.notnull, col.default = old.notnull, old.default
+            using = action.args.get("using")
+            if not using and old.kind == SPARSEVEC and col.kind.startswith("array:"):
+                raise errors.DatatypeMismatch(f'column "{name}" cannot be cast automatically to type '
+                                              f'{action.args["dtype"].sql(dialect="postgres").lower()}')
+            value = using.copy() if using else exp.Cast(this=exp.column(name), to=action.args["dtype"].copy())
+        elif "allow_null" in action.args:
+            if action.args.get("allow_null") is False:
+                if self.db.execute(f'SELECT 1 FROM "{table}" WHERE "{name}" IS NULL LIMIT 1').fetchone():
+                    raise errors.NotNullViolation(f'column "{name}" of relation "{table}" contains null values')
+                old.notnull = True
+            else:
+                old.notnull = False
+        elif action.args.get("drop"):
+            old.default = None
+        else:
+            default = action.args["default"]
+            if (old.kind in VECTOR_KINDS) and isinstance(default, exp.Literal) and default.is_string:
+                default = exp.Literal.string(pgvector.convert(default.name, "text", old.kind, None))
+            old.default = default.sql(dialect="postgres")
+        text = f'"{name}" {"REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")}'
+        if col.declared.startswith("ENUM:"):
+            text += self._enum_column(name, col)
+        elif col.kind in VECTOR_KINDS or col.kind == BIT:
+            text += self._vector_column(name, col)
+        elif col.kind == TEXT:
+            text += " COLLATE pg_locale"
+        if col.notnull:
+            text += " NOT NULL"
+        if col.default:
+            text += " DEFAULT (" + self._expr(sqlglot.parse_one(col.default, read="postgres"), {}) + ")"
+        text += self._column_checks(name, col, action.args.get("dtype") or exp.DataType.build("text"))
+        keep = list(ddl)
+        keep[at] = ([name], text)
+        made = meta.get("generated", {})
+        names = [c for c in self.schema[table] if c not in made]
+        picks = [value.copy() if c == name else exp.column(c) for c in names]
+        source = self._to_sqlite(exp.select(*picks).from_(exp.to_table(table)), {table: table})
+        self._rebuild(table, keep, ", ".join(f'"{c}"' for c in names), source)
+        self.schema[table][name] = col
+        self._round_triggers(table)
 
     def _add_check(self, table: str, name: str, cond):
         """ALTER TABLE ... ADD CONSTRAINT name CHECK (cond): the rows there are checked first; later writes are checked
@@ -1801,8 +1882,59 @@ class Database:
         wrapper = exp.select(e.copy())
         return self._to_sqlite(wrapper, sources)[len("SELECT "):]
 
+    @staticmethod
+    def _windowed(select):
+        """A SELECT with DISTINCT ON or FETCH ... WITH TIES inside another statement, as a query over a numbered
+        (or ranked) inner SELECT; None for any other SELECT."""
+        distinct = select.args.get("distinct")
+        on = distinct.args.get("on") if distinct is not None else None
+        limit = select.args.get("limit")
+        ties = isinstance(limit, exp.Fetch) and (limit.args.get("limit_options") is not None and
+                                                 limit.args["limit_options"].args.get("with_ties"))
+        if on is None and not ties:
+            return None
+        names = [colname(s) for s in select.expressions]
+        aliases = {s.alias: s.this for s in select.expressions if isinstance(s, exp.Alias)}
+        order = select.args.get("order")
+        keys = [exp.Ordered(this=(aliases.get(o.this.name, o.this) if isinstance(o.this, exp.Column) and not o.this.table
+                                  else o.this).copy(), desc=o.args.get("desc"), nulls_first=o.args.get("nulls_first"))
+                for o in (order.expressions if order is not None else [])]
+        inner = select.copy()
+        for key in ("distinct", "order", "limit", "offset"):
+            inner.set(key, None)
+        inner.set("expressions", [exp.alias_((s.this if isinstance(s, exp.Alias) else s).copy(), n)
+                                  for s, n in zip(select.expressions, names)])
+        window = {"order": exp.Order(expressions=[k.copy() for k in keys])} if keys else {}
+        if on is not None:
+            parts = list(on.expressions) if isinstance(on, exp.Tuple) else [on]
+            parts = [aliases.get(p.name, p) if isinstance(p, exp.Column) and not p.table else p for p in parts]
+            inner.append("expressions", exp.alias_(exp.Window(this=exp.RowNumber(), partition_by=[p.copy() for p in parts],
+                                                              **window), "pg_rn"))
+            test = exp.EQ(this=exp.column("pg_rn"), expression=exp.Literal.number(1))
+        else:
+            inner.append("expressions", exp.alias_(exp.Window(this=exp.Rank(), **window), "pg_rk"))
+            test = exp.LTE(this=exp.column("pg_rk"), expression=limit.args["count"].copy())
+        for i, k in enumerate(keys):                  # the sort keys travel as hidden columns
+            inner.append("expressions", exp.alias_(k.this.copy(), f"pg_o{i}"))
+        outer = exp.select(*[exp.column(n) for n in names]).from_(
+            exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier("pg_w")))).where(test)
+        if keys:
+            outer.set("order", exp.Order(expressions=[exp.Ordered(this=exp.column(f"pg_o{i}"), desc=k.args.get("desc"),
+                                                                   nulls_first=k.args.get("nulls_first"))
+                                                      for i, k in enumerate(keys)]))
+        if not ties and limit is not None:
+            outer.set("limit", limit.copy())
+        if select.args.get("offset") is not None:
+            outer.set("offset", select.args["offset"].copy())
+        return outer
+
     def _to_sqlite(self, tree, sources: Optional[dict] = None) -> str:
         tree = tree.copy()
+        for sel in list(tree.find_all(exp.Select)):
+            if sel is not tree:
+                made = self._windowed(sel)
+                if made is not None:
+                    sel.replace(made)
         for cte in tree.find_all(exp.CTE):
             pass
         typer = Typer(self.schema, sources if sources is not None else self._sources(tree))
@@ -2378,6 +2510,72 @@ class Database:
             result = FLOAT if op in pgvector.DISTANCE_OPS else kind
             out.meta["pgtype"] = (result, None)
             return collated(out, result) if result in VECTOR_KINDS else out
+        if isinstance(node, exp.Sum) and isinstance(node.this, exp.Order) and kind_of(node.this) in VECTOR_KINDS:
+            k = kind_of(node.this)
+            spec = "".join(("D" if (o.args.get("nulls_first") if o.args.get("nulls_first") is not None
+                                    else True) else "d") if o.args.get("desc") else
+                           ("A" if o.args.get("nulls_first") else "a") for o in node.this.expressions)
+            out = call("pgv_sum_ordered", node.this.this, exp.Literal.string(k), exp.Literal.string(spec),
+                       *[o.this for o in node.this.expressions])
+            out.meta["pgtype"] = (k, None)
+            return out
+        if isinstance(node, (exp.Coalesce, exp.Case)):
+            branches = ([("this", None)] + [("expressions", i) for i in range(len(node.expressions))]
+                        if isinstance(node, exp.Coalesce) else
+                        [(i, "true") for i in range(len(node.args.get("ifs") or []))] + [("default", None)])
+            def get(ref):
+                key, idx = ref
+                if isinstance(node, exp.Coalesce):
+                    return node.this if key == "this" else node.expressions[idx]
+                return node.args["ifs"][key].args.get("true") if idx == "true" else node.args.get("default")
+            def put(ref, value):
+                key, idx = ref
+                if isinstance(node, exp.Coalesce):
+                    if key == "this":
+                        node.set("this", value)
+                    else:
+                        node.expressions[idx].replace(value)
+                elif idx == "true":
+                    node.args["ifs"][key].set("true", value)
+                else:
+                    node.set("default", value)
+            parts = [(ref, get(ref)) for ref in branches if get(ref) is not None]
+            kinds = [kind_of(x) for _, x in parts]
+            if any(k in VECTOR_KINDS for k in kinds):
+                target, _ = pgvector.resolve(kinds, pgvector.KINDS)
+                if target is not None:
+                    for (ref, x), k in zip(parts, kinds):
+                        if k in VECTOR_KINDS and k != target:
+                            put(ref, as_type(x.copy(), k, target))
+                    node.meta["pgtype"] = (target, None)
+            return None
+        if isinstance(node, exp.SetOperation):
+            leaves, stack = [], [node]
+            while stack:
+                x = stack.pop()
+                x = x.this if isinstance(x, exp.Subquery) else x
+                if isinstance(x, exp.SetOperation):
+                    stack += [x.this, x.expression]
+                elif isinstance(x, exp.Select):
+                    leaves.append(x)
+            width = min((len(s.expressions) for s in leaves), default=0)
+            for i in range(width):
+                items = [s.expressions[i] for s in leaves]
+                kinds = [kind_of(it.this if isinstance(it, exp.Alias) else it) for it in items]
+                if len({k for k in kinds if k in VECTOR_KINDS}) < 2:
+                    continue
+                target, _ = pgvector.resolve(kinds, pgvector.KINDS)
+                if target is None:
+                    continue
+                for it, k in zip(items, kinds):
+                    if k in VECTOR_KINDS and k != target:
+                        inner = it.this if isinstance(it, exp.Alias) else it
+                        made = collated(as_type(inner.copy(), k, target), target)
+                        if isinstance(it, exp.Alias):
+                            it.set("this", made)
+                        else:
+                            it.replace(exp.alias_(made, colname(it)))
+            return None
         if isinstance(node, (exp.Avg, exp.Sum)):
             k = kind_of(node.this)
             if k in VECTOR_KINDS:
@@ -2896,18 +3094,21 @@ class Database:
         others = [target.args["from_"].this] + [j.this for j in target.args.get("joins") or []]
         names = {o.alias_or_name for o in others}
         items = list(target.args["returning"].expressions)
-        foreign = []
+        foreign, mixed, far_cols = [], [], {}
         for i, item in enumerate(items):
             cols = list(item.find_all(exp.Column))
             far = [c for c in cols if c.table in names or (not c.table and c.name not in self.schema[table])]
-            if far and len(far) != len(cols):
-                raise errors.NotSimulated("RETURNING an expression that mixes the updated table and a FROM table is not simulated")
-            if far:
+            if far and len(far) != len(cols):          # computed after the update from the values read before it
+                mixed.append(i)
+                for c in far:
+                    far_cols.setdefault(c.sql(), c)
+            elif far:
                 foreign.append(i)
-        if not foreign:
+        if not foreign and not mixed:
             return None
-        look = exp.Select(expressions=[exp.column("rowid", table=own)] + [items[i].copy() for i in foreign],
-                          from_=exp.From(this=target.this.copy()))
+        far_list = list(far_cols.values())
+        look = exp.Select(expressions=[exp.column("rowid", table=own)] + [items[i].copy() for i in foreign] +
+                          [c.copy() for c in far_list], from_=exp.From(this=target.this.copy()))
         for o in others:
             look = look.join(o.copy(), join_type="cross")
         if target.args.get("where") is not None:
@@ -2916,18 +3117,78 @@ class Database:
         for row in self._sqlite(self._to_sqlite(look, sources)).fetchall():
             before.setdefault(row[0], row[1:])
         update = target.copy()
-        update.set("returning", exp.Returning(expressions=[exp.column("rowid")] + [items[i].copy() for i in range(len(items))
-                                                                                  if i not in foreign]))
+        plain = []
+        for i in range(len(items)):
+            if i not in foreign and i not in mixed:
+                item = items[i].copy()
+                for c in item.find_all(exp.Column):
+                    if c.table == own:                   # SQLite's RETURNING knows the table, not its alias
+                        c.set("table", None)
+                plain.append(item)
+        update.set("returning", exp.Returning(expressions=[exp.column("rowid")] + plain))
         cur = self._sqlite(self._to_sqlite(update, sources))
         try:
             changed = cur.fetchall()
         except sqlite3.Error as e:
             raise self._translate(e) from None
+        later = {}
+        if mixed and changed:
+            typer = Typer(self.schema, sources)
+            held = {f"f{k}": (typer.column(c) or Column(TEXT)) for k, c in enumerate(far_list)}
+            self._sqlite('CREATE TEMP TABLE "pg_ret" (rid, ' + ", ".join(f'"f{k}"' for k in range(len(far_list))) + ")")
+            try:
+                for row in changed:
+                    values = list(before.get(row[0], [None] * (len(foreign) + len(far_list))))[len(foreign):]
+                    self.db.execute('INSERT INTO "pg_ret" VALUES (' + ", ".join("?" * (len(far_list) + 1)) + ")",
+                                    [row[0]] + values)
+                exprs = []
+                for i in mixed:
+                    expr = items[i].copy()
+                    for c in list(expr.find_all(exp.Column)):
+                        if c.sql() in far_cols:
+                            k = list(far_cols).index(c.sql())
+                            c.replace(exp.column(f"f{k}", table="pg_ret"))
+                    exprs.append(expr)
+                after = exp.Select(expressions=[exp.column("rowid", table=own)] + exprs,
+                                   from_=exp.From(this=target.this.copy())).join(
+                    exp.to_table("pg_ret"), on=exp.EQ(this=exp.column("rowid", table=own),
+                                                      expression=exp.column("rid", table="pg_ret")))
+                for row in self._sqlite(self._to_sqlite(after, {**sources, own: table, "pg_ret": held})).fetchall():
+                    later[row[0]] = list(row[1:])
+            finally:
+                self.db.execute('DROP TABLE temp."pg_ret"')
         raw = []
         for row in changed:
-            mine, theirs = list(row[1:]), list(before.get(row[0], [None] * len(foreign)))
-            raw.append(tuple(theirs.pop(0) if i in foreign else mine.pop(0) for i in range(len(items))))
+            mine = list(row[1:])
+            theirs = list(before.get(row[0], [None] * (len(foreign) + len(far_list))))[:len(foreign)]
+            computed = list(later.get(row[0], [None] * len(mixed)))
+            raw.append(tuple(theirs.pop(0) if i in foreign else computed.pop(0) if i in mixed else mine.pop(0)
+                             for i in range(len(items))))
         names_, kinds = outputs
+        self._raw = (names_, kinds, raw)
+        return names_, [tuple(convert(v, k, s) for v, (k, s) in zip(r, kinds)) for r in raw], len(raw)
+
+    def _delete_using_returning(self, target, sources: dict):
+        """DELETE ... USING ... RETURNING: RETURNING gives the old rows, so it is read (with the USING tables' values)
+        before the rows are deleted by their rowid."""
+        table = target.this.name
+        self._need(table)
+        own = target.this.alias_or_name
+        items = list(target.args["returning"].expressions)
+        look = exp.Select(expressions=[exp.column("rowid", table=own)] + [i.copy() for i in items],
+                          from_=exp.From(this=target.this.copy()))
+        for o in target.args["using"]:
+            look = look.join(o.copy(), join_type="cross")
+        if target.args.get("where") is not None:
+            look.set("where", target.args["where"].copy())
+        outputs = self._outputs(items, {table: table, **sources})
+        rows = {}
+        for row in self._sqlite(self._to_sqlite(look, sources)).fetchall():
+            rows.setdefault(row[0], row[1:])
+        if rows:
+            self._sqlite(f'DELETE FROM "{table}" WHERE rowid IN (' + ", ".join(str(r) for r in rows) + ")")
+        names_, kinds = outputs
+        raw = list(rows.values())
         self._raw = (names_, kinds, raw)
         return names_, [tuple(convert(v, k, s) for v, (k, s) in zip(r, kinds)) for r in raw], len(raw)
 
@@ -3046,6 +3307,9 @@ class Database:
         sources = self._sources(tree)
         outputs = None
         target = tree.this if isinstance(tree, exp.With) else tree
+        if isinstance(target, exp.Delete) and target.args.get("using") and target.args.get("returning") is not None \
+                and tree is target:
+            return self._delete_using_returning(target, sources)
         if isinstance(target, exp.Delete) and target.args.get("using"):
             # DELETE ... USING other WHERE cond: delete the rows for which a row of the other tables satisfies cond
             others = target.args["using"]
@@ -3293,6 +3557,10 @@ class Database:
                 if col.kind in (INT, NUM, FLOAT):
                     raise errors.DatatypeMismatch(f'column "{name}" is of type {col.sqltype.lower()} but expression is of '
                                                   "type boolean")
+                continue
+            if col.kind.startswith("array:") and col.sqltype and isinstance(cell, exp.Literal) and cell.is_string and \
+                    cell.name.strip().startswith("{"):
+                cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
                 continue
             if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME, JSON, JSONB) and col.sqltype:
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))

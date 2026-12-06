@@ -417,8 +417,8 @@ def arith(op: str, a, b, kind: str):
     _same_dims(a, b, "halfvec" if kind == HALFVEC else "vector")
     out = []
     for x, y in zip(a, b):
-        r = x + y if op == "+" else x - y if op == "-" else x * y
-        r = f16(r) if kind == HALFVEC else f32(r)
+        r = f32(x + y if op == "+" else x - y if op == "-" else x * y)      # float arithmetic, then the type
+        r = f16(r) if kind == HALFVEC else r
         if math.isinf(r):
             raise error("value out of range: overflow", "22003")
         if op == "*" and r == 0 and x != 0 and y != 0:
@@ -454,7 +454,7 @@ def from_array(items, kind: str, dims=None, element="float"):
     if items is None:
         return None
     if isinstance(items, str):
-        items = json.loads(items)
+        items = json.loads(items) if not items.strip().startswith("{") else _pg_array(items)
     if any(isinstance(x, list) for x in items):
         raise error("array must be 1-D")
     if any(x is None for x in items):
@@ -479,6 +479,21 @@ def from_array(items, kind: str, dims=None, element="float"):
     if len(out) > MAX_DIM[kind]:
         raise error(f"{kind} cannot have more than {MAX_DIM[kind]} dimensions", "54000")
     return write(out, kind)
+
+
+def _pg_array(text: str) -> list:
+    """A one-dimensional PostgreSQL array literal of numbers: '{1,2.5,NULL}'."""
+    body = text.strip()
+    if body.startswith("{{"):
+        return [[0]]                                    # more than one dimension: refused by the caller
+    inner = body[1:-1].strip()
+    if not inner:
+        return []
+    out = []
+    for part in inner.split(","):
+        part = part.strip().strip('"')
+        out.append(None if part.upper() == "NULL" else float(part))
+    return out
 
 
 def to_array(value, kind: str):
@@ -743,6 +758,38 @@ def install(db, fail):
                 return super().finalize()
         return Wrapped
 
+    class OrderedSum:
+        """sum(v ORDER BY keys): the rows added in the order asked (float rounding depends on it)."""
+        def __init__(self):
+            self.rows, self.kind, self.spec, self.failed = [], VECTOR, "", None
+
+        def step(self, value, kind, spec, *keys):
+            self.kind, self.spec = kind, spec
+            self.rows.append((keys, value))
+
+        def finalize(self):
+            import functools
+
+            def cmp(a, b):
+                for i, d in enumerate(self.spec.lstrip("!")):
+                    x, y = a[0][i], b[0][i]
+                    if x == y:
+                        continue
+                    nulls_first = d in "AD"
+                    if x is None or y is None:
+                        return (-1 if x is None else 1) * (1 if nulls_first else -1)
+                    r = -1 if x < y else 1
+                    return -r if d in "dD" else r
+                return 0
+            total = Sum()
+            try:
+                for _, value in sorted(self.rows, key=functools.cmp_to_key(cmp)):
+                    total.step(value, self.kind)
+                return total.finalize()
+            except errors.Error as e:
+                fail(e)
+
+    db.create_aggregate("pgv_sum_ordered", -1, OrderedSum)
     db.create_aggregate("pgv_avg", 2, aggregate(Avg))
     db.create_aggregate("pgv_sum", 2, aggregate(Sum))
 

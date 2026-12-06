@@ -1,0 +1,1511 @@
+[
+ {
+  "name": "view_over_l2_distance_dynamic",
+  "service": "pgvector",
+  "expect": "View over L2 distance reflects base table DML dynamically and CREATE OR REPLACE VIEW swaps distance operator cleanly",
+  "steps": [
+   {
+    "sql": "CREATE TABLE docs (id int PRIMARY KEY, tag text, embedding vector(3))"
+   },
+   {
+    "sql": "INSERT INTO docs VALUES (1, 'a', '[1,0,0]'), (2, 'b', '[2,0,0]'), (3, 'a', '[0,3,0]'), (4, 'b', '[1,1,0]')"
+   },
+   {
+    "sql": "CREATE VIEW docs_ranked AS SELECT id, tag, embedding <-> '[1,0,0]'::vector AS dist FROM docs"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, tag, dist FROM docs_ranked WHERE dist < 2.0 ORDER BY dist, id"
+   },
+   {
+    "sql": "INSERT INTO docs VALUES (5, 'c', '[1.5,0,0]')"
+   },
+   {
+    "sql": "UPDATE docs SET embedding = '[1,0,0]' WHERE id = 3"
+   },
+   {
+    "sql": "SELECT id, tag, dist FROM docs_ranked ORDER BY dist, id"
+   },
+   {
+    "sql": "CREATE OR REPLACE VIEW docs_ranked AS SELECT id, tag, embedding <=> '[1,0,0]'::vector AS dist FROM docs"
+   },
+   {
+    "sql": "SELECT id, tag, dist FROM docs_ranked ORDER BY dist, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "cte_not_materialized_centroid_rerank",
+  "service": "pgvector",
+  "expect": "NOT MATERIALIZED CTEs computing group avg(vector) centroids and reusing halfvec cosine distance self-joins work identically to Postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, grp text, embedding vector(3), hv halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, 'x', '[1,0,0]', '[1,0,0]'), (2, 'x', '[3,0,0]', '[3,0,0]'), (3, 'x', '[2,2,0]', '[2,2,0]'), (4, 'y', '[0,2,0]', '[0,2,0]'), (5, 'y', '[0,4,0]', '[0,4,0]'), (6, 'y', '[0,3,3]', '[0,3,3]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH grp_center AS NOT MATERIALIZED (SELECT grp, avg(embedding) AS center FROM items GROUP BY grp), scored AS NOT MATERIALIZED (SELECT i.id, i.grp, i.embedding <-> c.center AS dist, i.embedding <#> c.center AS neg_ip FROM items i JOIN grp_center c ON c.grp = i.grp) SELECT id, grp, dist, neg_ip FROM scored WHERE dist < 3.0 ORDER BY grp, dist, id"
+   },
+   {
+    "sql": "WITH h_scores AS NOT MATERIALIZED (SELECT id, hv <=> '[1,1,0]'::halfvec AS cos_d FROM items WHERE grp = 'x') SELECT a.id AS id1, b.id AS id2, a.cos_d - b.cos_d AS diff FROM h_scores a JOIN h_scores b ON a.id < b.id ORDER BY id1, id2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "view_computed_vector_column_distance",
+  "service": "pgvector",
+  "expect": "View projecting computed vector expressions (addition, l2_normalize, subvector) supports outer distance operators and vector_dims",
+  "steps": [
+   {
+    "sql": "CREATE TABLE vecs (id int PRIMARY KEY, a vector(3), b vector(3))"
+   },
+   {
+    "sql": "INSERT INTO vecs VALUES (1, '[3,0,0]', '[0,4,0]'), (2, '[1,0,0]', '[0,0,0]'), (3, '[0,2,0]', '[0,0,2]'), (4, '[1,1,1]', '[1,1,1]')"
+   },
+   {
+    "sql": "CREATE VIEW derived_vecs AS SELECT id, l2_normalize(a + b) AS unit_sum, subvector(a, 1, 2) AS head2 FROM vecs"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, unit_sum, head2, vector_dims(head2) AS d2, unit_sum <=> '[1,0,0]'::vector AS cos_d, head2 <-> '[1,0]'::vector AS head_l2 FROM derived_vecs ORDER BY cos_d, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "union_and_union_all_vector_dims_and_order",
+  "service": "pgvector",
+  "expect": "UNION of vector(2) and vector(3) widens to unconstrained vector, deduplicates numerically (-0 equals 0), and orders element-before-dim",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t2 (id int PRIMARY KEY, v vector(2))"
+   },
+   {
+    "sql": "CREATE TABLE t3 (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO t2 VALUES (1, '[1,2]'), (2, '[2,0]'), (3, '[1.0,2.0]')"
+   },
+   {
+    "sql": "INSERT INTO t3 VALUES (1, '[1,2,0]'), (2, '[1,9,9]'), (3, '[2,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT v FROM t2 UNION SELECT v FROM t3 ORDER BY v"
+   },
+   {
+    "sql": "SELECT 1 AS src, id, v FROM t2 UNION ALL SELECT 2 AS src, id, v FROM t3 ORDER BY v, src, id"
+   },
+   {
+    "sql": "SELECT COUNT(*) AS n FROM (SELECT '[0,0,1]'::vector AS v UNION SELECT '[-0,0,1]'::vector AS v) s"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "union_vector_and_halfvec_implicit_coercion",
+  "service": "pgvector",
+  "expect": "Because vector->halfvec is IMPLICIT while halfvec->vector is ASSIGNMENT, UNION/INTERSECT/EXCEPT resolve to halfvec and round float32 inputs",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tv (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "CREATE TABLE th (id int PRIMARY KEY, h halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO tv VALUES (1, '[1.0001,2,3]'), (2, '[0.1,0.2,0.3]'), (3, '[7,8,9]')"
+   },
+   {
+    "sql": "INSERT INTO th VALUES (1, '[1.0002,2,3]'), (2, '[4,5,6]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT v AS emb FROM tv UNION SELECT h FROM th ORDER BY emb"
+   },
+   {
+    "sql": "SELECT v AS emb FROM tv INTERSECT SELECT h FROM th ORDER BY emb"
+   },
+   {
+    "sql": "SELECT v AS emb FROM tv EXCEPT SELECT h FROM th ORDER BY emb"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "intersect_except_all_and_sparsevec_zeros",
+  "service": "pgvector",
+  "expect": "INTERSECT/EXCEPT and ALL variants deduplicate sparsevec after stripping zeros and preserve multiplicity; vector UNION sparsevec yields sparsevec",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sa (id int PRIMARY KEY, sv sparsevec(4))"
+   },
+   {
+    "sql": "CREATE TABLE sb (id int PRIMARY KEY, sv sparsevec(4))"
+   },
+   {
+    "sql": "INSERT INTO sa VALUES (1, '{1:1,2:0,3:2}/4'), (2, '{1:1,3:2}/4'), (3, '{1:1,3:2}/4'), (4, '{4:5}/4')"
+   },
+   {
+    "sql": "INSERT INTO sb VALUES (1, '{1:1,3:2}/4'), (2, '{1:1,3:2,4:0}/4'), (3, '{2:3}/4')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT sv FROM sa INTERSECT SELECT sv FROM sb ORDER BY sv"
+   },
+   {
+    "sql": "SELECT sv FROM sa INTERSECT ALL SELECT sv FROM sb ORDER BY sv"
+   },
+   {
+    "sql": "SELECT sv FROM sa EXCEPT SELECT sv FROM sb ORDER BY sv"
+   },
+   {
+    "sql": "SELECT sv FROM sa EXCEPT ALL SELECT sv FROM sb ORDER BY sv"
+   },
+   {
+    "sql": "SELECT '[1,0,2,0]'::vector(4) AS sv UNION SELECT sv FROM sb ORDER BY sv"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "distinct_on_category_nearest_l2_and_ties",
+  "service": "pgvector",
+  "expect": "DISTINCT ON (category) picks nearest vector per category with ties broken by id and respects NULLS LAST vs NULLS FIRST",
+  "steps": [
+   {
+    "sql": "CREATE TABLE products (id int PRIMARY KEY, category text, embedding vector(3))"
+   },
+   {
+    "sql": "INSERT INTO products VALUES (1, 'a', '[2,0,0]'), (2, 'a', '[0,0,0]'), (3, 'a', '[1,1,0]'), (4, 'b', NULL), (5, 'b', '[1,2,0]'), (6, 'b', '[1,0,2]'), (7, 'c', NULL), (8, 'c', NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT DISTINCT ON (category) category, id, embedding <-> '[1,0,0]'::vector AS dist FROM products ORDER BY category, dist, id"
+   },
+   {
+    "sql": "SELECT DISTINCT ON (category) category, id, embedding <-> '[1,0,0]'::vector AS dist FROM products ORDER BY category, dist NULLS FIRST, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "distinct_on_cosine_rerank_and_order_error",
+  "service": "pgvector",
+  "expect": "DISTINCT ON over halfvec cosine distance can be globally re-sorted in outer query, and mismatched leading ORDER BY fails with 42P10",
+  "steps": [
+   {
+    "sql": "CREATE TABLE articles (id int PRIMARY KEY, topic text, embedding halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO articles VALUES (1, 'db', '[1,1,0]'), (2, 'db', '[1,0,0]'), (3, 'ml', '[0,1,0]'), (4, 'ml', '[2,1,0]'), (5, 'os', '[0,0,1]'), (6, 'os', '[1,0,1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT topic, id, cos_d, ip_d FROM (SELECT DISTINCT ON (topic) topic, id, embedding <=> '[1,1,0]'::halfvec AS cos_d, embedding <#> '[1,1,0]'::halfvec AS ip_d FROM articles ORDER BY topic, cos_d, id) best ORDER BY cos_d, id"
+   },
+   {
+    "sql": "SELECT DISTINCT ON (topic) topic, id, embedding <=> '[1,1,0]'::halfvec AS cos_d FROM articles ORDER BY cos_d, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "alter_type_vector_halfvec_sparsevec_no_using",
+  "service": "pgvector",
+  "expect": "ALTER COLUMN TYPE without USING uses both IMPLICIT and ASSIGNMENT casts across vector, halfvec, and sparsevec with float16 rounding and zero stripping",
+  "steps": [
+   {
+    "sql": "CREATE TABLE emb_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO emb_t VALUES (1, '[0.1,0,0.3]'), (2, '[1.5,-2.25,0]'), (3, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE emb_t ALTER COLUMN v TYPE halfvec(3)"
+   },
+   {
+    "sql": "SELECT id, v FROM emb_t ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE emb_t ALTER COLUMN v TYPE sparsevec(3)"
+   },
+   {
+    "sql": "SELECT id, v FROM emb_t ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE emb_t ALTER COLUMN v TYPE vector(3)"
+   },
+   {
+    "sql": "SELECT id, v FROM emb_t ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE emb_t ALTER COLUMN v TYPE halfvec(3)"
+   },
+   {
+    "sql": "ALTER TABLE emb_t ALTER COLUMN v TYPE vector(3)"
+   },
+   {
+    "sql": "SELECT id, v FROM emb_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "alter_type_real_array_and_sparsevec_using",
+  "service": "pgvector",
+  "expect": "vector<->real[] and real[]->sparsevec work without USING, whereas sparsevec->real[] fails (42804) without USING and requires USING v::vector::real[]",
+  "steps": [
+   {
+    "sql": "CREATE TABLE arr_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO arr_t VALUES (1, '[1.5,0,-2.5]'), (2, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE arr_t ALTER COLUMN v TYPE real[]"
+   },
+   {
+    "sql": "INSERT INTO arr_t VALUES (3, '{0,4.25,0}')"
+   },
+   {
+    "sql": "ALTER TABLE arr_t ALTER COLUMN v TYPE sparsevec(3)"
+   },
+   {
+    "sql": "SELECT id, v FROM arr_t ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE arr_t ALTER COLUMN v TYPE real[]"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE arr_t ALTER COLUMN v TYPE real[] USING v::vector::real[]"
+   },
+   {
+    "sql": "SELECT id, v FROM arr_t ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE arr_t ALTER COLUMN v TYPE vector(3)"
+   },
+   {
+    "sql": "SELECT id, v FROM arr_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "alter_type_dimension_changes_and_subvector_using",
+  "service": "pgvector",
+  "expect": "ALTER COLUMN TYPE to another dimension errors on existing data, removing typmod allows mixed dims, and USING subvector shrinks dims cleanly",
+  "steps": [
+   {
+    "sql": "CREATE TABLE dim_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO dim_t VALUES (1, '[1,2,3]'), (2, '[4,5,6]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE dim_t ALTER COLUMN v TYPE vector(4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE dim_t ALTER COLUMN v TYPE vector(2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE dim_t ALTER COLUMN v TYPE vector"
+   },
+   {
+    "sql": "INSERT INTO dim_t VALUES (3, '[7,8]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE dim_t ALTER COLUMN v TYPE vector(3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM dim_t WHERE id = 3"
+   },
+   {
+    "sql": "ALTER TABLE dim_t ALTER COLUMN v TYPE vector(2) USING subvector(v, 1, 2)"
+   },
+   {
+    "sql": "SELECT id, v FROM dim_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "alter_type_halfvec_overflow_and_array_null_error",
+  "service": "pgvector",
+  "expect": "ALTER COLUMN TYPE catches float16 overflow (22003), NULL elements in real[]->vector, and sparsevec dimension mismatch (22000), then succeeds after cleanup",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ovf_t (id int PRIMARY KEY, v vector(3), a real[])"
+   },
+   {
+    "sql": "INSERT INTO ovf_t VALUES (1, '[70000,0,0]', ARRAY[1.0, NULL, 3.0]::real[])"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE ovf_t ALTER COLUMN v TYPE halfvec(3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE ovf_t ALTER COLUMN a TYPE vector(3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE ovf_t ALTER COLUMN v TYPE sparsevec(4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE ovf_t SET v = '[100,0,0]', a = ARRAY[1.0, 2.0, 3.0]::real[] WHERE id = 1"
+   },
+   {
+    "sql": "ALTER TABLE ovf_t ALTER COLUMN v TYPE halfvec(3)"
+   },
+   {
+    "sql": "ALTER TABLE ovf_t ALTER COLUMN a TYPE vector(3)"
+   },
+   {
+    "sql": "SELECT id, v, a FROM ovf_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "rename_vector_column_preserves_typmod_and_constraints",
+  "service": "pgvector",
+  "expect": "RENAME COLUMN invalidates old name (42703) while preserving vector(3) dimension check, UNIQUE, and NOT NULL constraints on the renamed column",
+  "steps": [
+   {
+    "sql": "CREATE TABLE r_t (id int PRIMARY KEY, embedding vector(3) NOT NULL UNIQUE)"
+   },
+   {
+    "sql": "INSERT INTO r_t VALUES (1, '[1,2,3]'), (2, '[4,5,6]')"
+   },
+   {
+    "sql": "ALTER TABLE r_t RENAME COLUMN embedding TO vec"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT embedding FROM r_t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, vec, vec <-> '[1,0,0]'::vector AS d FROM r_t ORDER BY d, id"
+   },
+   {
+    "sql": "INSERT INTO r_t VALUES (3, '[1,2]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO r_t VALUES (3, '[1,2,3]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO r_t VALUES (3, NULL)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "rename_vector_column_under_existing_view",
+  "service": "pgvector",
+  "expect": "Existing view referencing a vector column keeps working with its original view column name after the base table column is renamed",
+  "steps": [
+   {
+    "sql": "CREATE TABLE base_items (id int PRIMARY KEY, embedding vector(3))"
+   },
+   {
+    "sql": "INSERT INTO base_items VALUES (1, '[1,0,0]'), (2, '[0,2,0]')"
+   },
+   {
+    "sql": "CREATE VIEW v_items AS SELECT id, embedding, embedding <-> '[1,0,0]'::vector AS dist FROM base_items"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE base_items RENAME COLUMN embedding TO vec"
+   },
+   {
+    "sql": "SELECT id, embedding, dist FROM v_items ORDER BY dist, id"
+   },
+   {
+    "sql": "INSERT INTO base_items (id, vec) VALUES (3, '[1,1,0]')"
+   },
+   {
+    "sql": "SELECT id, embedding, dist FROM v_items ORDER BY dist, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_column_defaults_and_bad_default_dim",
+  "service": "pgvector",
+  "expect": "DEFAULT values of wrong dimension fail immediately at CREATE/ALTER TABLE time (22000), while valid vector/halfvec/sparsevec defaults and DROP DEFAULT work",
+  "steps": [
+   {
+    "sql": "CREATE TABLE bad_def (id int, v vector(3) DEFAULT '[1,2]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE def_t (id int PRIMARY KEY, v vector(3) NOT NULL DEFAULT '[0,0,0]', hv halfvec(3) DEFAULT '[1,0,0]', sv sparsevec(3) DEFAULT '{}/3')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO def_t (id) VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO def_t VALUES (2, DEFAULT, DEFAULT, DEFAULT)"
+   },
+   {
+    "sql": "ALTER TABLE def_t ALTER COLUMN v SET DEFAULT '[1,1,1]'"
+   },
+   {
+    "sql": "INSERT INTO def_t (id) VALUES (3)"
+   },
+   {
+    "sql": "SELECT id, v, hv, sv FROM def_t ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE def_t ALTER COLUMN v SET DEFAULT '[1,2]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE def_t ALTER COLUMN v DROP DEFAULT"
+   },
+   {
+    "sql": "INSERT INTO def_t (id) VALUES (4)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_not_null_add_column_and_set_not_null",
+  "service": "pgvector",
+  "expect": "NOT NULL rejects NULL updates and default-less ADD COLUMN on non-empty tables (23502), while ADD COLUMN with DEFAULT backfills and SET NOT NULL validates",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nn_t (id int PRIMARY KEY, v vector(2) NOT NULL)"
+   },
+   {
+    "sql": "INSERT INTO nn_t VALUES (1, '[1,0]'), (2, '[0,1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE nn_t SET v = NULL WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE nn_t ADD COLUMN v3 vector(2) NOT NULL"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE nn_t ADD COLUMN v2 vector(2) NOT NULL DEFAULT '[0,0]'"
+   },
+   {
+    "sql": "ALTER TABLE nn_t ADD COLUMN v3 vector(2)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE nn_t ALTER COLUMN v3 SET NOT NULL"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE nn_t SET v3 = '[1,1]'"
+   },
+   {
+    "sql": "ALTER TABLE nn_t ALTER COLUMN v3 SET NOT NULL"
+   },
+   {
+    "sql": "SELECT id, v, v2, v3 FROM nn_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unique_vector_numeric_equality_and_nulls",
+  "service": "pgvector",
+  "expect": "UNIQUE on vector rejects numerically equal text '[1.0,2.0,3.0]' and '[-0,0,0]' (23505), allows multiple NULLs unless NULLS NOT DISTINCT is set",
+  "steps": [
+   {
+    "sql": "CREATE TABLE u_t (id int PRIMARY KEY, v vector(3) UNIQUE)"
+   },
+   {
+    "sql": "INSERT INTO u_t VALUES (1, '[1,2,3]'), (2, '[0,0,0]'), (3, NULL), (4, NULL)"
+   },
+   {
+    "sql": "CREATE TABLE u_nnd (id int PRIMARY KEY, v vector(2) UNIQUE NULLS NOT DISTINCT)"
+   },
+   {
+    "sql": "INSERT INTO u_nnd VALUES (1, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO u_t VALUES (5, '[1.0, 2.0, 3.0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO u_t VALUES (6, '[-0, 0, 0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO u_nnd VALUES (2, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM u_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "primary_key_unconstrained_vector_diff_dims",
+  "service": "pgvector",
+  "expect": "PRIMARY KEY on unconstrained vector treats [1,2] and [1,2,0] as distinct keys, rejects numeric duplicates and NULL, and sorts element-before-dim",
+  "steps": [
+   {
+    "sql": "CREATE TABLE pk_t (v vector PRIMARY KEY, label text)"
+   },
+   {
+    "sql": "INSERT INTO pk_t VALUES ('[1,2]', 'a'), ('[1,2,0]', 'b'), ('[2,0]', 'c'), ('[1,9,9]', 'd')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO pk_t VALUES ('[1.0, 2.0]', 'dup')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO pk_t VALUES (NULL, 'null')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT v, label FROM pk_t ORDER BY v"
+   },
+   {
+    "sql": "SELECT label FROM pk_t WHERE v = '[1,2,0]'::vector"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unique_halfvec_rounding_and_sparsevec_zeros",
+  "service": "pgvector",
+  "expect": "UNIQUE on halfvec conflicts when distinct inputs round to the same float16 value, and UNIQUE on sparsevec conflicts after zero elements are stripped",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hs_u (id int PRIMARY KEY, hv halfvec(3) UNIQUE, sv sparsevec(4) UNIQUE)"
+   },
+   {
+    "sql": "INSERT INTO hs_u VALUES (1, '[1.0001,0,0]', '{1:1,2:0,4:3}/4')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO hs_u VALUES (2, '[1.0002,0,0]', '{1:2}/4')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO hs_u VALUES (3, '[2,0,0]', '{1:1,4:3}/4')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO hs_u VALUES (4, '[1.001,0,0]', '{1:1,4:3.5}/4')"
+   },
+   {
+    "sql": "SELECT id, hv, sv FROM hs_u ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "fk_parent_child_vector_distance_and_cascade",
+  "service": "pgvector",
+  "expect": "Foreign keys next to vector columns enforce insert/delete restrictions (23503) and ON DELETE CASCADE cleanly before joined centroid distance queries",
+  "steps": [
+   {
+    "sql": "CREATE TABLE grps (id int PRIMARY KEY, centroid vector(3) NOT NULL)"
+   },
+   {
+    "sql": "CREATE TABLE members (id int PRIMARY KEY, grp_id int REFERENCES grps(id) ON DELETE CASCADE, emb vector(3))"
+   },
+   {
+    "sql": "CREATE TABLE locks (id int PRIMARY KEY, grp_id int REFERENCES grps(id) ON DELETE RESTRICT)"
+   },
+   {
+    "sql": "INSERT INTO grps VALUES (1, '[1,0,0]'), (2, '[0,1,0]')"
+   },
+   {
+    "sql": "INSERT INTO members VALUES (10, 1, '[2,0,0]'), (11, 1, '[1,1,0]'), (12, 2, '[0,3,0]')"
+   },
+   {
+    "sql": "INSERT INTO locks VALUES (100, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO members VALUES (13, 99, '[0,0,1]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM grps WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM grps WHERE id = 2"
+   },
+   {
+    "sql": "SELECT m.id, m.grp_id, m.emb <-> g.centroid AS dist FROM members m JOIN grps g ON g.id = m.grp_id ORDER BY dist, m.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "fk_referencing_vector_primary_key",
+  "service": "pgvector",
+  "expect": "A foreign key directly referencing a vector(3) PRIMARY KEY matches numerically, rejects missing vectors (23503), and propagates ON UPDATE CASCADE and ON DELETE SET NULL",
+  "steps": [
+   {
+    "sql": "CREATE TABLE protos (vec vector(3) PRIMARY KEY, name text)"
+   },
+   {
+    "sql": "CREATE TABLE obs (id int PRIMARY KEY, proto vector(3) REFERENCES protos(vec) ON UPDATE CASCADE ON DELETE SET NULL)"
+   },
+   {
+    "sql": "INSERT INTO protos VALUES ('[1,0,0]', 'east'), ('[0,1,0]', 'north')"
+   },
+   {
+    "sql": "INSERT INTO obs VALUES (1, '[1.0,0.0,0.0]'), (2, '[0,1,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO obs VALUES (3, '[0,0,1]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE protos SET vec = '[2,0,0]' WHERE name = 'east'"
+   },
+   {
+    "sql": "DELETE FROM protos WHERE name = 'north'"
+   },
+   {
+    "sql": "SELECT id, proto FROM obs ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "savepoint_nested_recovery_vector_dim_errors",
+  "service": "pgvector",
+  "expect": "Nested savepoints recover from vector and sparsevec dimension errors without aborting the outer transaction, and outer rollback discards inner valid rows",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_t (id int PRIMARY KEY, v vector(3), sv sparsevec(3))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO sp_t VALUES (1, '[1,0,0]', '{1:1}/3')"
+   },
+   {
+    "sql": "SAVEPOINT s1"
+   },
+   {
+    "sql": "INSERT INTO sp_t VALUES (2, '[0,1,0]', '{2:1}/3')"
+   },
+   {
+    "sql": "SAVEPOINT s2"
+   },
+   {
+    "sql": "INSERT INTO sp_t VALUES (3, '[1,2]', '{1:1}/3')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s2"
+   },
+   {
+    "sql": "INSERT INTO sp_t VALUES (4, '[0,0,1]', '{1:1}/4')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s2"
+   },
+   {
+    "sql": "INSERT INTO sp_t VALUES (5, '[0,0,1]', '{3:1}/3')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT s1"
+   },
+   {
+    "sql": "INSERT INTO sp_t VALUES (6, '[1,1,1]', '{1:1,2:1}/3')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, sv FROM sp_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "aborted_tx_refusal_after_dim_error_and_full_rollback",
+  "service": "pgvector",
+  "expect": "After a dimension-mismatch insert fails without a savepoint, Postgres refuses subsequent SELECT/INSERT with 25P02 and rollback discards earlier uncommitted inserts",
+  "steps": [
+   {
+    "sql": "CREATE TABLE tx_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO tx_t VALUES (1, '[1,2,3]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO tx_t VALUES (2, '[4,5,6]')"
+   },
+   {
+    "sql": "INSERT INTO tx_t VALUES (3, '[7,8]')"
+   },
+   {
+    "sql": "SELECT id, v FROM tx_t ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO tx_t VALUES (4, '[1,0,0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v FROM tx_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "insert_returning_all_distance_operators",
+  "service": "pgvector",
+  "expect": "INSERT RETURNING evaluates L2, cosine, inner product, and L1 distances against the stored vector and float16-rounded halfvec values",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ins_t (id int PRIMARY KEY, v vector(3), hv halfvec(3))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO ins_t VALUES (1, '[1,2,3]', '[1,2,3]') RETURNING id, v <-> '[1,0,0]'::vector AS l2, v <=> '[1,0,0]'::vector AS cos, v <#> '[1,0,0]'::vector AS neg_ip, v <+> '[1,0,0]'::vector AS l1, hv <-> '[1,0,0]'::halfvec AS h_l2"
+   },
+   {
+    "sql": "WITH r AS (INSERT INTO ins_t VALUES (2, '[0.1,0.2,0.3]', '[0.1,0.2,0.3]'), (3, NULL, NULL) RETURNING id, hv, v <-> '[0,0,0]'::vector AS norm_v, hv <-> '[0,0,0]'::halfvec AS norm_h) SELECT id, hv, norm_v, norm_h FROM r ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "insert_on_conflict_returning_vector_distance",
+  "service": "pgvector",
+  "expect": "INSERT ON CONFLICT DO UPDATE RETURNING computes vector addition with EXCLUDED and returns post-upsert distances, while DO NOTHING returns 0 rows",
+  "steps": [
+   {
+    "sql": "CREATE TABLE upsert_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO upsert_t VALUES (1, '[1,0,0]'), (2, '[0,1,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH r AS (INSERT INTO upsert_t VALUES (2, '[0,2,0]'), (3, '[0,0,3]') ON CONFLICT (id) DO UPDATE SET v = upsert_t.v + EXCLUDED.v RETURNING id, v, v <-> '[0,0,0]'::vector AS dist) SELECT id, v, dist FROM r ORDER BY id"
+   },
+   {
+    "sql": "INSERT INTO upsert_t VALUES (1, '[9,9,9]') ON CONFLICT (id) DO NOTHING RETURNING id, v <-> '[0,0,0]'::vector AS dist"
+   },
+   {
+    "sql": "SELECT id, v FROM upsert_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "update_returning_post_update_vector_and_halfvec",
+  "service": "pgvector",
+  "expect": "UPDATE RETURNING exposes post-update vector arithmetic, l2_normalize, float16-rounded halfvec, and NULL distances when cleared",
+  "steps": [
+   {
+    "sql": "CREATE TABLE upd_t (id int PRIMARY KEY, v vector(3), hv halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO upd_t VALUES (1, '[1,2,3]', '[1,2,3]'), (2, '[0,1,0]', '[0,1,0]'), (3, '[3,4,0]', '[3,4,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE upd_t SET v = v * '[2,2,2]'::vector, hv = '[0.1,0.2,0.3]'::halfvec WHERE id = 1 RETURNING id, v, hv, v <-> '[2,4,6]'::vector AS l2, hv <-> '[0.1,0.2,0.3]'::halfvec AS h_l2"
+   },
+   {
+    "sql": "WITH u AS (UPDATE upd_t SET v = l2_normalize(v) WHERE id IN (2, 3) RETURNING id, v, v <=> '[1,0,0]'::vector AS cos_d) SELECT id, v, cos_d FROM u ORDER BY id"
+   },
+   {
+    "sql": "UPDATE upd_t SET v = NULL WHERE id = 2 RETURNING id, v, v <-> '[1,0,0]'::vector AS d"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "update_from_join_returning_distance",
+  "service": "pgvector",
+  "expect": "UPDATE FROM join updates matched rows using vector subtraction and RETURNING can reference both updated target and joined source vectors",
+  "steps": [
+   {
+    "sql": "CREATE TABLE base_v (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "CREATE TABLE delta_v (id int PRIMARY KEY, dv vector(3))"
+   },
+   {
+    "sql": "INSERT INTO base_v VALUES (1, '[5,4,3]'), (2, '[1,1,1]'), (3, '[2,0,2]')"
+   },
+   {
+    "sql": "INSERT INTO delta_v VALUES (1, '[1,1,1]'), (3, '[0,0,2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH u AS (UPDATE base_v b SET v = b.v - d.dv FROM delta_v d WHERE b.id = d.id RETURNING b.id, b.v, d.dv, b.v <-> d.dv AS sep) SELECT id, v, dv, sep FROM u ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, v FROM base_v ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "delete_by_distance_threshold_returning",
+  "service": "pgvector",
+  "expect": "DELETE WHERE distance > threshold deletes only non-NULL matching rows (leaving NULL rows intact) and RETURNING yields deleted vectors and distances",
+  "steps": [
+   {
+    "sql": "CREATE TABLE del_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO del_t VALUES (1, '[1,0,0]'), (2, '[3,0,0]'), (3, NULL), (4, '[0,2,0]'), (5, '[0,3,4]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DELETE FROM del_t WHERE id = 1 RETURNING id, v, v <-> '[0,0,0]'::vector AS dist"
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM del_t WHERE v <-> '[0,0,0]'::vector > 2.0 RETURNING id, v, v <-> '[0,0,0]'::vector AS dist) SELECT id, v, dist FROM d ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, v FROM del_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "delete_using_returning_halfvec_and_sparsevec",
+  "service": "pgvector",
+  "expect": "DELETE USING joins halfvec/sparsevec rows to tombstones and RETURNING computes distances across both deleted and joined columns",
+  "steps": [
+   {
+    "sql": "CREATE TABLE corpus (id int PRIMARY KEY, hv halfvec(3), sv sparsevec(4))"
+   },
+   {
+    "sql": "CREATE TABLE tombstones (id int PRIMARY KEY, ref halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO corpus VALUES (1, '[1,0,0]', '{1:1,3:2}/4'), (2, '[0,1,0]', '{2:3}/4'), (3, '[1,1,0]', '{1:2,4:1}/4'), (4, '[0,0,1]', '{4:4}/4')"
+   },
+   {
+    "sql": "INSERT INTO tombstones VALUES (1, '[1,1,0]'), (3, '[0,1,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH d AS (DELETE FROM corpus c USING tombstones t WHERE c.id = t.id RETURNING c.id, c.hv, c.sv, c.hv <=> t.ref AS cos_d, c.sv <-> '{1:1,3:1}/4'::sparsevec AS sv_l2) SELECT id, hv, sv, cos_d, sv_l2 FROM d ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, hv, sv FROM corpus ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "params_text_for_vector_halfvec_sparsevec",
+  "service": "pgvector",
+  "expect": "Untyped %s text parameters (with whitespace) infer vector, halfvec, and sparsevec on INSERT and on both LHS and RHS of distance operators",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p_t (id int PRIMARY KEY, v vector(3), hv halfvec(3), sv sparsevec(4))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO p_t VALUES (%s, %s, %s, %s)",
+    "params": [
+     1,
+     " [ 1.5 , -2.25 , 0.5 ] ",
+     "[1.5,-2.25,0.5]",
+     "{1:1.5, 3:-2.25}/4"
+    ]
+   },
+   {
+    "sql": "INSERT INTO p_t VALUES (%s, %s, %s, %s)",
+    "params": [
+     2,
+     "[0,1,0]",
+     "[0,1,0]",
+     "{2:1}/4"
+    ]
+   },
+   {
+    "sql": "INSERT INTO p_t VALUES (%s, %s, %s, %s)",
+    "params": [
+     3,
+     null,
+     null,
+     null
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> %s AS v_l2, hv <=> %s AS h_cos, sv <+> %s AS s_l1 FROM p_t ORDER BY id",
+    "params": [
+     "[1,0,0]",
+     "[1,0,0]",
+     "{1:1}/4"
+    ]
+   },
+   {
+    "sql": "SELECT id, %s <-> v AS rev_l2, %s <#> hv AS rev_ip, %s <-> sv AS rev_sv FROM p_t ORDER BY id",
+    "params": [
+     "[0,1,0]",
+     "[0,1,0]",
+     "{2:1}/4"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "params_text_functions_casts_and_null",
+  "service": "pgvector",
+  "expect": "Text %s params work with named distance functions, explicit casts, numeric equality in WHERE, and NULL parameter propagation",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p2_t (id int PRIMARY KEY, v vector(3), hv halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO p2_t VALUES (%s, %s, %s), (%s, %s, %s)",
+    "params": [
+     1,
+     "[1,2,3]",
+     "[1,2,3]",
+     2,
+     "[0,1,0]",
+     "[0,1,0]"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_distance(v, %s) AS d1, cosine_distance(%s, hv) AS d2 FROM p2_t ORDER BY id",
+    "params": [
+     "[1,0,0]",
+     "[0,1,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, v <-> %s AS d FROM p2_t ORDER BY id",
+    "params": [
+     null
+    ]
+   },
+   {
+    "sql": "SELECT %s::vector <-> %s::vector AS d_v, %s::halfvec <=> %s::halfvec AS d_h, %s::sparsevec <#> %s::sparsevec AS d_s",
+    "params": [
+     "[1,2,3]",
+     "[4,5,6]",
+     "[1,0,0]",
+     "[0,1,0]",
+     "{1:2,4:3}/4",
+     "{1:5,4:-1}/4"
+    ]
+   },
+   {
+    "sql": "SELECT id FROM p2_t WHERE v = %s",
+    "params": [
+     "[1.0, 2.0, 3.0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "params_invalid_text_and_dim_mismatch",
+  "service": "pgvector",
+  "expect": "Malformed text, wrong dimensions on INSERT or distance operators, out-of-range sparsevec index, and NaN in %s params raise exact Postgres SQLSTATEs",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p3_t (id int PRIMARY KEY, v vector(3), hv halfvec(3), sv sparsevec(4))"
+   },
+   {
+    "sql": "INSERT INTO p3_t VALUES (1, '[1,2,3]', '[1,2,3]', '{1:1}/4')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO p3_t VALUES (2, %s, '[1,2,3]', '{1:1}/4')",
+    "params": [
+     "[1,2,abc]"
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO p3_t VALUES (2, %s, '[1,2,3]', '{1:1}/4')",
+    "params": [
+     "[1,2]"
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, v <-> %s FROM p3_t ORDER BY id",
+    "params": [
+     "[1,2]"
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, sv <-> %s FROM p3_t ORDER BY id",
+    "params": [
+     "{1:1}/5"
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO p3_t VALUES (2, '[1,2,3]', '[1,2,3]', %s)",
+    "params": [
+     "{5:1}/4"
+    ]
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO p3_t VALUES (2, %s, '[1,2,3]', '{1:1}/4')",
+    "params": [
+     "[NaN,0,0]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "null_embeddings_order_by_asc_desc_defaults",
+  "service": "pgvector",
+  "expect": "ORDER BY distance defaults to NULLS LAST for ASC and NULLS FIRST for DESC, and explicit NULLS FIRST/LAST overrides both including under LIMIT",
+  "steps": [
+   {
+    "sql": "CREATE TABLE n_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO n_t VALUES (1, '[3,0,0]'), (2, NULL), (3, '[1,0,0]'), (4, NULL), (5, '[2,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM n_t ORDER BY d ASC, id"
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM n_t ORDER BY d ASC NULLS FIRST, id"
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM n_t ORDER BY d DESC, id"
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM n_t ORDER BY d DESC NULLS LAST, id"
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM n_t ORDER BY d DESC, id LIMIT 3"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "null_and_zero_vector_cosine_nan_ordering",
+  "service": "pgvector",
+  "expect": "Zero-vector cosine distance yields NaN which sorts above finite numbers and distinct from NULL under ASC, DESC, NULLS FIRST, and NULLS LAST",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nz_t (id int PRIMARY KEY, v vector(3), sv sparsevec(3))"
+   },
+   {
+    "sql": "INSERT INTO nz_t VALUES (1, '[1,0,0]', '{1:1}/3'), (2, '[0,0,0]', '{}/3'), (3, NULL, NULL), (4, '[0,1,0]', '{2:1}/3'), (5, '[-1,0,0]', '{1:-1}/3')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <=> '[1,0,0]'::vector AS d FROM nz_t ORDER BY d ASC, id"
+   },
+   {
+    "sql": "SELECT id, v <=> '[1,0,0]'::vector AS d FROM nz_t ORDER BY d ASC NULLS FIRST, id"
+   },
+   {
+    "sql": "SELECT id, v <=> '[1,0,0]'::vector AS d FROM nz_t ORDER BY d DESC, id"
+   },
+   {
+    "sql": "SELECT id, sv <=> '{1:1}/3'::sparsevec AS d FROM nz_t ORDER BY d DESC NULLS LAST, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "limit_offset_and_fetch_with_ties_on_distance",
+  "service": "pgvector",
+  "expect": "Equidistant vectors respect LIMIT/OFFSET with id ASC/DESC tie-breakers, and FETCH FIRST 2 ROWS WITH TIES returns all six distance-1 ties",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sym_t (id int PRIMARY KEY, v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO sym_t VALUES (1, '[1,0,0]'), (2, '[-1,0,0]'), (3, '[0,1,0]'), (4, '[0,-1,0]'), (5, '[0,0,1]'), (6, '[0,0,-1]'), (7, '[2,0,0]'), (8, '[-2,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM sym_t ORDER BY d, id LIMIT 3"
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM sym_t ORDER BY d, id LIMIT 3 OFFSET 4"
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM sym_t ORDER BY d, id DESC LIMIT 3"
+   },
+   {
+    "sql": "WITH t AS (SELECT id, v <-> '[0,0,0]'::vector AS d FROM sym_t ORDER BY d FETCH FIRST 2 ROWS WITH TIES) SELECT id, d FROM t ORDER BY d, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "limit_halfvec_rounding_ties_vs_vector_exact",
+  "service": "pgvector",
+  "expect": "Values distinct in float32 vector collapse to exact ties in float16 halfvec, changing which rows LIMIT 2 selects when breaking ties by id",
+  "steps": [
+   {
+    "sql": "CREATE TABLE prec_t (id int PRIMARY KEY, v vector(3), hv halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO prec_t VALUES (1, '[1.0003,0,0]', '[1.0003,0,0]'), (2, '[1.0001,0,0]', '[1.0001,0,0]'), (3, '[1.0002,0,0]', '[1.0002,0,0]'), (4, '[1.0004,0,0]', '[1.0004,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> '[0,0,0]'::vector AS d FROM prec_t ORDER BY d, id LIMIT 2"
+   },
+   {
+    "sql": "SELECT id, hv <-> '[0,0,0]'::halfvec AS d FROM prec_t ORDER BY d, id LIMIT 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "coalesce_and_case_vector_fallbacks_and_dims",
+  "service": "pgvector",
+  "expect": "COALESCE and CASE work as distance operands, support vector equality in simple CASE, return NULL without ELSE, and widen mixed vector(2)/vector(3) branches",
+  "steps": [
+   {
+    "sql": "CREATE TABLE fb_t (id int PRIMARY KEY, kind text, primary_v vector(3), backup_v vector(3))"
+   },
+   {
+    "sql": "INSERT INTO fb_t VALUES (1, 'a', '[1,0,0]', '[0,1,0]'), (2, 'b', NULL, '[0,2,0]'), (3, 'c', NULL, NULL), (4, 'a', '[2,0,0]', '[0,0,3]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, COALESCE(primary_v, backup_v, '[0,0,0]'::vector) AS eff, COALESCE(primary_v, backup_v, '[0,0,0]'::vector) <-> '[1,0,0]'::vector AS d FROM fb_t ORDER BY d, id"
+   },
+   {
+    "sql": "SELECT id, COALESCE(primary_v, backup_v) <-> '[1,0,0]'::vector AS d_nullable FROM fb_t ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, CASE primary_v WHEN '[1.0,0.0,0.0]'::vector THEN 'unit_x' ELSE 'other' END AS lbl, CASE WHEN kind = 'a' THEN primary_v WHEN kind = 'b' THEN backup_v END AS chosen FROM fb_t ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, CASE WHEN id <= 2 THEN '[1,2]'::vector(2) ELSE '[1,2,3]'::vector(3) END AS dyn_v, vector_dims(CASE WHEN id <= 2 THEN '[1,2]'::vector(2) ELSE '[1,2,3]'::vector(3) END) AS dims FROM fb_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "coalesce_and_case_mixed_vector_halfvec_sparsevec",
+  "service": "pgvector",
+  "expect": "COALESCE and CASE mixing vector with halfvec or sparsevec coerce even non-NULL vector branches to halfvec or sparsevec via pgvector's IMPLICIT casts",
+  "steps": [
+   {
+    "sql": "CREATE TABLE mix_t (id int PRIMARY KEY, use_v boolean, v vector(3), hv halfvec(3), sv sparsevec(3))"
+   },
+   {
+    "sql": "INSERT INTO mix_t VALUES (1, true, '[0.1,0,0.3]', '[1,0,0]', '{1:2}/3'), (2, false, NULL, '[0.5,0,0]', '{2:3}/3'), (3, true, '[1,0,2]', NULL, '{3:4}/3')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, COALESCE(v, hv) AS res_vh FROM mix_t ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, COALESCE(v, sv) AS res_vs FROM mix_t ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, CASE WHEN use_v THEN v ELSE hv END AS case_vh, CASE WHEN use_v THEN hv ELSE sv END AS case_hs FROM mix_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "aggregates_avg_sum_filter_having_over_joins",
+  "service": "pgvector",
+  "expect": "LEFT JOIN avg/sum return NULL on empty and all-NULL groups (0.8.7 fix), FILTER and HAVING work on vector aggregates, and ordered sum(halfvec) reflects float16 non-associativity",
+  "steps": [
+   {
+    "sql": "CREATE TABLE cats (id int PRIMARY KEY, target vector(3))"
+   },
+   {
+    "sql": "CREATE TABLE c_items (id int PRIMARY KEY, cat_id int, active boolean, v vector(3), hv halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO cats VALUES (1, '[0,0,0]'), (2, '[1,0,0]'), (3, '[0,1,0]'), (4, '[0,0,0]')"
+   },
+   {
+    "sql": "INSERT INTO c_items VALUES (1, 1, true, '[4096,0,0]', '[4096,0,0]'), (2, 1, true, '[1.5,0,0]', '[1.5,0,0]'), (3, 1, true, '[1.5,0,0]', '[1.5,0,0]'), (4, 2, true, NULL, NULL), (5, 2, false, NULL, NULL), (6, 4, true, '[2,0,0]', '[2,0,0]'), (7, 4, false, '[10,0,0]', '[10,0,0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT c.id, COUNT(i.id) AS n, avg(i.v) AS avg_v, sum(i.v) AS sum_v, avg(i.v) FILTER (WHERE i.active) AS avg_act, min(i.v <-> c.target) AS min_d, max(i.v <-> c.target) AS max_d FROM cats c LEFT JOIN c_items i ON i.cat_id = c.id GROUP BY c.id ORDER BY c.id"
+   },
+   {
+    "sql": "SELECT c.id, avg(i.hv) AS avg_h, sum(i.hv ORDER BY i.id ASC) AS sum_asc, sum(i.hv ORDER BY i.id DESC) AS sum_desc FROM cats c JOIN c_items i ON i.cat_id = c.id WHERE c.id = 1 GROUP BY c.id ORDER BY c.id"
+   },
+   {
+    "sql": "SELECT c.id, avg(i.v) <-> c.target AS center_d FROM cats c JOIN c_items i ON i.cat_id = c.id GROUP BY c.id, c.target HAVING avg(i.v) <-> c.target < 100.0 ORDER BY c.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]
