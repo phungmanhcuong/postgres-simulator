@@ -24,6 +24,9 @@ def scenario_files() -> list:
 def replay(scenario: dict, version: str = "17") -> dict:
     """Run one scenario on a fresh simulated connection of that version and return its recording."""
     conn = postgres_simulator.connect(version=version)
+    if scenario.get("service") == "pgvector":     # recorded with the extension installed before the scenario
+        conn.cursor().execute("CREATE EXTENSION IF NOT EXISTS vector")
+        conn.commit()
     try:
         return json.loads(json.dumps(sqllab.run(scenario, conn)))
     finally:

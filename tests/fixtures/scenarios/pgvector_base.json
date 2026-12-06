@@ -1,0 +1,943 @@
+[
+ {
+  "name": "text_io",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2,3]'::vector"
+   },
+   {
+    "sql": "SELECT '[1.5, -2.25, 3e2]'::vector"
+   },
+   {
+    "sql": "SELECT ' [ 1 , 2 ] '::vector"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::vector"
+   },
+   {
+    "sql": "SELECT '[1e-7,123456789,1e20]'::vector"
+   },
+   {
+    "sql": "SELECT '[-0,0.000001,0.0001]'::vector"
+   },
+   {
+    "sql": "SELECT '[3.4e38,1.17549435e-38,1.4e-45]'::vector"
+   },
+   {
+    "sql": "SELECT '[100000,1000000,10000000,123456.7]'::vector"
+   }
+  ]
+ },
+ {
+  "name": "input_errors",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '1,2'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,a]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[NaN]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[Infinity]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e39]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,,2]'::vector"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "typmod_column",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, e vector(3))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1, '[1,2,3]'), (2, '[4,5,6]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (3, '[1,2]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (4, '[1,2,3,4]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, e FROM items ORDER BY id"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector(3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector(3)"
+   }
+  ]
+ },
+ {
+  "name": "typmod_errors",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (e vector(0))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE b (e vector(16001))"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE c (e vector(16000))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT '[1]'::vector(2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE d (e vector)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO d VALUES ('[1]'), ('[1,2,3]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT e FROM d ORDER BY vector_dims(e)"
+   }
+  ]
+ },
+ {
+  "name": "distances_literals",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2,3]'::vector <-> '[4,5,6]'"
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector <#> '[4,5,6]'"
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector <=> '[4,5,6]'"
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector <+> '[4,5,6]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::vector <-> '[0.4,0.5,0.6]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::vector <=> '[0.3,0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::vector <#> '[0.7,0.8,0.9]'"
+   },
+   {
+    "sql": "SELECT '[1,1]'::vector <=> '[1,1]'"
+   },
+   {
+    "sql": "SELECT '[1,0]'::vector <=> '[-1,0]'"
+   },
+   {
+    "sql": "SELECT '[0,0]'::vector <=> '[1,1]'"
+   }
+  ]
+ },
+ {
+  "name": "distance_functions",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT l2_distance('[1,2,3]'::vector, '[3,2,1]'), inner_product('[1,2,3]'::vector, '[3,2,1]'), cosine_distance('[1,2,3]'::vector, '[3,2,1]'), l1_distance('[1,2,3]'::vector, '[3,2,1]')"
+   },
+   {
+    "sql": "SELECT vector_dims('[1,2,3]'::vector), vector_norm('[3,4]'), l2_normalize('[3,4]'::vector)"
+   },
+   {
+    "sql": "SELECT l2_distance('[1,2]'::vector, '[1,2,3]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <-> '[1,2,3]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT cosine_distance('[0.6,0.8]'::vector, '[30,40]')"
+   },
+   {
+    "sql": "SELECT l2_normalize('[0,0]'::vector)"
+   },
+   {
+    "sql": "SELECT vector_norm('[0.1,0.2,0.3,0.4,0.5]')"
+   },
+   {
+    "sql": "SELECT l2_norm('[3,4]'::halfvec), l2_norm('{1:3,2:4}/2'::sparsevec)"
+   }
+  ]
+ },
+ {
+  "name": "knn_order",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, e vector(2))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1,'[0,0]'),(2,'[1,0]'),(3,'[0,1]'),(4,'[1,1]'),(5,'[2,2]'),(6,'[-1,0]'),(7,'[0.5,0.5]'),(8,NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, e <-> '[0.9,0.1]' AS d FROM items ORDER BY e <-> '[0.9,0.1]', id LIMIT 4"
+   },
+   {
+    "sql": "SELECT id FROM items ORDER BY e <=> '[1,1]', id LIMIT 5"
+   },
+   {
+    "sql": "SELECT id, e <#> '[1,2]' FROM items ORDER BY e <#> '[1,2]', id"
+   },
+   {
+    "sql": "SELECT id, (e <+> '[0,0]')::numeric(10,4) FROM items ORDER BY e <+> '[0,0]' DESC NULLS LAST, id"
+   },
+   {
+    "sql": "SELECT id FROM items WHERE e <-> '[0,0]' < 1.2 ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, 1 - (e <=> '[1,0]') AS sim FROM items WHERE e IS NOT NULL AND id <> 1 ORDER BY sim DESC, id"
+   }
+  ]
+ },
+ {
+  "name": "arithmetic_and_functions",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2,3]'::vector + '[4,5,6]', '[1,2,3]'::vector - '[4,5,6]', '[1,2,3]'::vector * '[4,5,6]'"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector || '[3]'::vector"
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3,4,5]'::vector, 2, 3)"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector + '[1,2,3]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[3e38]'::vector + '[3e38]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[0.1,0.2]'::vector + '[0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3]'::vector, 0, 2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3]'::vector, 3, 5)"
+   }
+  ]
+ },
+ {
+  "name": "comparisons_and_sort",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE v (id int, e vector)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO v VALUES (1,'[1,2]'),(2,'[1,2,0]'),(3,'[0,5]'),(4,'[1,1]'),(5,'[1,2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM v ORDER BY e, id"
+   },
+   {
+    "sql": "SELECT id FROM v WHERE e = '[1,2]' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM v WHERE e < '[1,2]' ORDER BY id"
+   },
+   {
+    "sql": "SELECT DISTINCT e FROM v ORDER BY e"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector = '[1,2]'::vector, '[1,2]'::vector <> '[2,1]'::vector, '[1,2]'::vector < '[1,2,0]'::vector"
+   }
+  ]
+ },
+ {
+  "name": "aggregates",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE v (g int, e vector(3))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO v VALUES (1,'[1,2,3]'),(1,'[3,2,1]'),(2,'[0.1,0.2,0.3]'),(2,'[0.2,0.2,0.2]'),(2,'[0.3,0.3,0.3]'),(3,NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT g, avg(e), sum(e) FROM v GROUP BY g ORDER BY g"
+   },
+   {
+    "sql": "SELECT avg(e) FROM v"
+   },
+   {
+    "sql": "SELECT sum(e) FROM v WHERE g = 9"
+   },
+   {
+    "sql": "SELECT avg(e) FROM (VALUES ('[1,2]'::vector), ('[1,2,3]'::vector)) t(e)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "casts_arrays",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2,3]'::vector::real[]"
+   },
+   {
+    "sql": "SELECT ARRAY[1,2,3]::vector"
+   },
+   {
+    "sql": "SELECT ARRAY[1.5,2.25]::numeric[]::vector"
+   },
+   {
+    "sql": "SELECT '{1,2,3}'::real[]::vector"
+   },
+   {
+    "sql": "SELECT ARRAY[0.1,0.2]::float8[]::vector"
+   },
+   {
+    "sql": "SELECT ARRAY[1,NULL]::int[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[]::int[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[[1,2],[3,4]]::int[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector::text"
+   },
+   {
+    "sql": "SELECT ('[1,2,3]'::vector)::vector(3)"
+   }
+  ]
+ },
+ {
+  "name": "index_ddl",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, e vector(3), f vector)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX ON items USING hnsw (e vector_l2_ops)"
+   },
+   {
+    "sql": "CREATE INDEX i_ip ON items USING hnsw (e vector_ip_ops) WITH (m = 8, ef_construction = 32)"
+   },
+   {
+    "sql": "CREATE INDEX i_cos ON items USING ivfflat (e vector_cosine_ops) WITH (lists = 10)"
+   },
+   {
+    "sql": "CREATE INDEX i_l1 ON items USING hnsw (e vector_l1_ops)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX ON items USING hnsw (f vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON items USING hnsw (e vector_bad_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON items USING hnsw (e vector_l2_ops) WITH (m = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON items USING hnsw (e vector_l2_ops) WITH (m = 16, ef_construction = 16)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON items USING ivfflat (e vector_l2_ops) WITH (lists = 0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO items VALUES (1,'[1,0,0]',NULL),(2,'[0,1,0]',NULL),(3,'[0,0,1]',NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM items ORDER BY e <-> '[0.9,0.1,0]' LIMIT 2"
+   },
+   {
+    "sql": "DROP INDEX i_ip"
+   },
+   {
+    "commit": true
+   }
+  ]
+ },
+ {
+  "name": "index_settings",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SET hnsw.ef_search = 100"
+   },
+   {
+    "sql": "SET ivfflat.probes = 10"
+   },
+   {
+    "sql": "SET hnsw.ef_search = 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET ivfflat.probes = 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.iterative_scan = relaxed_order"
+   },
+   {
+    "sql": "SET hnsw.iterative_scan = bad"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW hnsw.ef_search"
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_basics",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2,3]'::halfvec"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::halfvec"
+   },
+   {
+    "sql": "SELECT '[65504,70000]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::halfvec <-> '[4,5,6]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2]'::halfvec <=> '[0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::vector::halfvec"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3]'::halfvec::vector"
+   },
+   {
+    "sql": "CREATE TABLE h (id int, e halfvec(2))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO h VALUES (1,'[1.5,2.5]'),(2,'[0.001,1000]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, e, e <#> '[1,1]' FROM h ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_basics",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '{1:1.5,3:2}/5'::sparsevec"
+   },
+   {
+    "sql": "SELECT '{3:2,1:1.5}/5'::sparsevec"
+   },
+   {
+    "sql": "SELECT '{}/3'::sparsevec"
+   },
+   {
+    "sql": "SELECT '{1:0,2:1}/3'::sparsevec"
+   },
+   {
+    "sql": "SELECT '{6:1}/5'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1,1:2}/5'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1,3:2}/5'::sparsevec <-> '{2:1}/5'"
+   },
+   {
+    "sql": "SELECT '{1:1,3:2}/5'::sparsevec <#> '{1:3,3:1}/5'"
+   },
+   {
+    "sql": "SELECT '[1,0,2]'::vector::sparsevec"
+   },
+   {
+    "sql": "SELECT '{1:1,3:2}/3'::sparsevec::vector"
+   }
+  ]
+ },
+ {
+  "name": "bit_and_quantize",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT binary_quantize('[1,-2,0,3.5,-0.1]'::vector)"
+   },
+   {
+    "sql": "SELECT '101'::bit(3) <~> '011'::bit(3)"
+   },
+   {
+    "sql": "SELECT '1100'::bit(4) <%> '1010'::bit(4)"
+   },
+   {
+    "sql": "SELECT hamming_distance('111'::bit(3), '000'::bit(3))"
+   },
+   {
+    "sql": "SELECT jaccard_distance('000'::bit(3), '000'::bit(3))"
+   },
+   {
+    "sql": "SELECT '101'::bit(3) <~> '01'::bit(2)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "nulls_and_empty",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT NULL::vector <-> '[1,2]'"
+   },
+   {
+    "sql": "SELECT vector_dims(NULL::vector)"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <=> NULL"
+   },
+   {
+    "sql": "CREATE TABLE v (id int, e vector(2))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(e), sum(e) FROM v"
+   },
+   {
+    "sql": "SELECT id FROM v ORDER BY e <-> '[1,1]' LIMIT 3"
+   }
+  ]
+ },
+ {
+  "name": "update_delete_with_distance",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE docs (id int PRIMARY KEY, e vector(2), tag text)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO docs VALUES (1,'[1,0]','a'),(2,'[0,1]','b'),(3,'[1,1]','a'),(4,'[3,4]','b')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE docs SET e = e + '[1,1]' WHERE tag = 'a'"
+   },
+   {
+    "sql": "SELECT id, e FROM docs ORDER BY id"
+   },
+   {
+    "sql": "DELETE FROM docs WHERE e <-> '[0,0]' > 4"
+   },
+   {
+    "sql": "SELECT id, e <-> '[0,0]' FROM docs ORDER BY id"
+   },
+   {
+    "sql": "UPDATE docs SET e = '[1,2,3]' WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT tag, avg(e) FROM docs GROUP BY tag ORDER BY tag"
+   }
+  ]
+ },
+ {
+  "name": "params_and_text",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (id int, e vector(3))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO p VALUES (%s, %s)",
+    "params": [
+     1,
+     "[1,2,3]"
+    ]
+   },
+   {
+    "sql": "INSERT INTO p VALUES (%s, %s::vector)",
+    "params": [
+     2,
+     "[0.5,0.5,0.5]"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id FROM p ORDER BY e <-> %s::vector LIMIT 1",
+    "params": [
+     "[0,0,0]"
+    ]
+   },
+   {
+    "sql": "SELECT id, e <=> %s::vector FROM p ORDER BY id",
+    "params": [
+     "[1,1,1]"
+    ]
+   },
+   {
+    "sql": "SELECT e::text, length(e::text) FROM p ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "float_precision_sums",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9]'::vector <-> '[0.9,0.8,0.7,0.6,0.5,0.4,0.3,0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9]'::vector <#> '[0.9,0.8,0.7,0.6,0.5,0.4,0.3,0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9]'::vector <=> '[0.9,0.8,0.7,0.6,0.5,0.4,0.3,0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9]'::vector <+> '[0.9,0.8,0.7,0.6,0.5,0.4,0.3,0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT vector_norm('[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8]')"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8]'::vector <-> '[1.8,1.7,1.6,1.5,1.4,1.3,1.2,1.1,0.9,0.8,0.7,0.6,0.5,0.4,0.3,0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT '[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8]'::vector <=> '[1.8,1.7,1.6,1.5,1.4,1.3,1.2,1.1,0.9,0.8,0.7,0.6,0.5,0.4,0.3,0.2,0.1]'"
+   },
+   {
+    "sql": "SELECT l2_normalize('[0.1,0.2,0.3,0.4,0.5,0.6,0.7]'::vector)"
+   },
+   {
+    "sql": "SELECT avg(e) FROM (VALUES ('[0.1,0.7]'::vector), ('[0.2,0.3]'), ('[0.4,0.1]')) t(e)"
+   }
+  ]
+ },
+ {
+  "name": "pg_typeof_and_columns",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT pg_typeof('[1,2]'::vector), pg_typeof('[1,2]'::vector <-> '[1,1]'), pg_typeof(vector_dims('[1]'::vector))"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector AS v, '[1,2]'::vector <-> '[1,1]'"
+   },
+   {
+    "sql": "SELECT pg_typeof('[1,2]'::halfvec), pg_typeof('{1:1}/2'::sparsevec)"
+   }
+  ]
+ },
+ {
+  "name": "extension_statements",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "CREATE EXTENSION IF NOT EXISTS vector"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE EXTENSION vector"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "ambiguous_untyped",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT l2_distance('[1,2,3]', '[3,2,1]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]' <-> '[3,4]'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT vector_dims('[1,2,3]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT vector_norm('[3,4]')"
+   },
+   {
+    "sql": "SELECT l2_normalize('[3,4]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3]', 1, 2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT inner_product('[1,2]'::vector, '[3,4]'::halfvec)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <-> '[3,4]'::halfvec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "settings_after_load",
+  "service": "pgvector",
+  "steps": [
+   {
+    "sql": "SELECT '[1]'::vector"
+   },
+   {
+    "sql": "SHOW hnsw.ef_search"
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   },
+   {
+    "sql": "SET hnsw.ef_search = 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.ef_search = 1001"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET ivfflat.probes = 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.ef_search = 200"
+   },
+   {
+    "sql": "SHOW hnsw.ef_search"
+   },
+   {
+    "sql": "SET hnsw.iterative_scan = bad"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "sql": "SET LOCAL ivfflat.probes = 5"
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   }
+  ]
+ }
+]

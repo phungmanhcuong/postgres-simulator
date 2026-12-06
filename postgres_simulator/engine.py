@@ -20,26 +20,31 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions, modern, sqljson, versions
+from . import errors, functions, modern, pgvector, sqljson, versions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
 UUID, TIME, JSON, JSONB = "uuid", "time", "json", "jsonb"
+VECTOR, HALFVEC, SPARSEVEC, BIT = pgvector.VECTOR, pgvector.HALFVEC, pgvector.SPARSEVEC, pgvector.BIT
+VECTOR_KINDS = (VECTOR, HALFVEC, SPARSEVEC)
 JSON_FUNCTIONS = {"jsonb_set": JSONB, "jsonb_build_object": JSONB, "jsonb_build_array": JSONB, "jsonb_agg": JSONB,
                   "to_jsonb": JSONB, "json_build_object": JSON, "json_build_array": JSON, "json_agg": JSON, "to_json": JSON,
                   "row_to_json": JSON, "jsonb_typeof": "text", "json_typeof": "text", "jsonb_array_length": "int",
                   "json_array_length": "int", "pg_typeof": "text"}
 CATEGORY = {INT: "number", NUM: "number", FLOAT: "number", TEXT: "string", BOOL: "boolean", DATE: "datetime", TS: "datetime",
-            TSTZ: "datetime", INTERVAL: "interval", UUID: "uuid", TIME: "time", JSON: "json", JSONB: "json"}
+            TSTZ: "datetime", INTERVAL: "interval", UUID: "uuid", TIME: "time", JSON: "json", JSONB: "json",
+            VECTOR: "user", HALFVEC: "user", SPARSEVEC: "user", BIT: "bitstring"}
 TYPENAME = {INT: "integer", NUM: "numeric", FLOAT: "double precision", TEXT: "text", BOOL: "boolean", DATE: "date",
             TS: "timestamp without time zone", TSTZ: "timestamp with time zone", INTERVAL: "interval", UUID: "uuid",
-            TIME: "time without time zone", JSON: "json", JSONB: "jsonb"}
+            TIME: "time without time zone", JSON: "json", JSONB: "jsonb", VECTOR: "vector", HALFVEC: "halfvec",
+            SPARSEVEC: "sparsevec", BIT: "bit"}
 KINDS = {"INT": INT, "INTEGER": INT, "BIGINT": INT, "SMALLINT": INT, "SERIAL": INT, "BIGSERIAL": INT, "SMALLSERIAL": INT,
          "TINYINT": INT, "DECIMAL": NUM, "NUMERIC": NUM, "FLOAT": FLOAT, "DOUBLE": FLOAT, "REAL": FLOAT, "BOOLEAN": BOOL,
          "TEXT": TEXT, "VARCHAR": TEXT, "CHAR": TEXT, "NCHAR": TEXT, "NVARCHAR": TEXT, "BPCHAR": TEXT, "DATE": DATE,
          "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME, "JSON": JSON, "JSONB": JSONB}
 AFFINITY = {INT: "INTEGER", NUM: "NUMERIC", FLOAT: "REAL", BOOL: "INTEGER", TEXT: "TEXT", DATE: "TEXT", TS: "TEXT",
-            TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT", JSON: "TEXT", JSONB: "TEXT", INTERVAL: "REAL"}
+            TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT", JSON: "TEXT", JSONB: "TEXT", INTERVAL: "REAL", VECTOR: "TEXT",
+            HALFVEC: "TEXT", SPARSEVEC: "TEXT", BIT: "TEXT"}
 
 
 class Column:
@@ -47,9 +52,36 @@ class Column:
                  sqltype: str = ""):
         self.kind, self.scale, self.length, self.declared, self.sqltype = kind, scale, length, declared, sqltype
         self.notnull, self.default = False, None
+        self.dims, self.typenode = None, None          # pgvector: the dimensions of vector(n), the declared type
+
+
+def vector_type(node) -> Optional[Column]:
+    """vector(n), halfvec(n), sparsevec(n), bit(n), varbit(n): a Column, or None for other types."""
+    if not isinstance(node, exp.DataType):
+        return None
+    label = (node.this.name if isinstance(node.this, exp.DataType.Type) else str(node.this)).upper()
+    if label == "USERDEFINED" and node.args.get("kind") is not None:
+        label = node.args["kind"].name.upper()
+    if label not in ("VECTOR", "HALFVEC", "SPARSEVEC", "BIT", "VARBIT"):
+        return None
+    kind = BIT if label in ("BIT", "VARBIT") else label.lower()
+    args = [int(e.name) for e in node.expressions if re.fullmatch(r"-?\d+", e.name)]
+    dims = args[0] if args else None
+    if kind in VECTOR_KINDS and dims is not None:
+        if dims < 1:
+            raise errors.Error(f"dimensions for type {kind} must be at least 1", "22023")
+        if dims > pgvector.MAX_DIM[kind]:
+            raise errors.Error(f"dimensions for type {kind} cannot exceed {pgvector.MAX_DIM[kind]}", "22023")
+    col = Column(kind, None, None, label, node.sql(dialect="postgres"))
+    col.dims, col.typenode = dims, node.copy()
+    col.varying = label == "VARBIT"
+    return col
 
 
 def datatype(node: exp.DataType) -> Column:
+    found = vector_type(node)
+    if found is not None:
+        return found
     name = node.this.name if isinstance(node.this, exp.DataType.Type) else str(node.this)
     if node.this == exp.DataType.Type.ARRAY and node.expressions:              # int[], text[]: kept as JSON lists
         inner = datatype(node.expressions[0])
@@ -103,6 +135,31 @@ class Typer:
         self.schema, self.sources = schema, sources       # sources: alias -> table name, or alias -> {column: Column}
         self.prefer = list(prefer or [])                  # the tables of the SELECT being looked at come first
 
+    def vector_kind(self, e) -> Optional[tuple]:
+        """The pgvector type of an operator, a function or an aggregate over pgvector values (None: not one)."""
+        if isinstance(e, exp.Distance) or (isinstance(e, exp.Operator) and
+                                           str(e.args.get("operator")).split(".")[-1] in pgvector.DISTANCE_OPS):
+            return FLOAT, None
+        if isinstance(e, (exp.Add, exp.Sub, exp.Mul, exp.DPipe)):
+            kinds = [self.of(e.this)[0], self.of(e.expression)[0]]
+            plain = [k for x, k in zip((e.this, e.expression), kinds) if not (isinstance(x, exp.Literal) and x.is_string)]
+            if isinstance(e, exp.DPipe) and TEXT in plain:
+                return None
+            found = [k for k in kinds if k in VECTOR_KINDS]
+            if found:
+                return (VECTOR if VECTOR in found else found[0]), None
+            return None
+        if isinstance(e, (exp.Avg, exp.Sum)):
+            k = self.of(e.this)[0]
+            return (k, None) if k in VECTOR_KINDS else None
+        if isinstance(e, exp.Anonymous) and e.name.lower() in pgvector.FUNCTIONS:
+            result = pgvector.FUNCTIONS[e.name.lower()][1]
+            if result == "same":
+                k = self.of(e.expressions[0])[0] if e.expressions else None
+                return (k if k in VECTOR_KINDS else VECTOR), None
+            return {"float": FLOAT, "int": INT}.get(result, result), None
+        return None
+
     def column(self, node: exp.Column) -> Optional[Column]:
         table, name = node.table, node.name
         near = [self.sources[a] for a in self.prefer if a in self.sources]
@@ -121,6 +178,9 @@ class Typer:
             return e.meta["pgtype"]
         if "pgarray" in e.meta:
             return self.of(e.meta["pgarray"])
+        found = self.vector_kind(e)
+        if found is not None:
+            return found
         if isinstance(e, exp.JSONExtract):
             k = self.of(e.this)[0]
             return (k if k in (JSON, JSONB) else JSONB), None
@@ -299,15 +359,27 @@ def colname(e) -> str:
     if isinstance(e, exp.Column):
         return e.name
     if isinstance(e, (exp.Cast, exp.TryCast)):
-        inner = colname(e.this)
-        if inner != "?column?" and isinstance(e.this, (exp.Column, exp.Cast, exp.Func)):
+        base = e.this
+        while isinstance(base, (exp.Cast, exp.TryCast, exp.Paren)):      # a cast of a cast: the outer type names it
+            base = base.this
+        inner = colname(base)
+        if inner != "?column?" and isinstance(base, (exp.Column, exp.Func)) and not \
+                (isinstance(base, exp.Anonymous) and base.name.startswith("pg_")):
+            return inner
+        if inner != "?column?" and isinstance(e.this, (exp.Column, exp.Cast, exp.Func)) and \
+                not isinstance(e.this, (exp.Cast, exp.TryCast)):
             return inner
         if str(e.to.this.name).upper() == "USERDEFINED" and e.to.args.get("kind") is not None:
             return e.to.args["kind"].name.lower()
+        if str(e.to.this.name).upper() == "ARRAY" and e.to.expressions:
+            inner_type = str(e.to.expressions[0].this.name).upper()
+            return {"INT": "int4", "BIGINT": "int8", "FLOAT": "float4", "DOUBLE": "float8", "DECIMAL": "numeric",
+                    "TEXT": "text", "SMALLINT": "int2", "BOOLEAN": "bool"}.get(inner_type, "?column?")
         return {"INT": "int4", "INTEGER": "int4", "BIGINT": "int8", "DECIMAL": "numeric", "DOUBLE": "float8",
                 "FLOAT": "float4", "BOOLEAN": "bool", "VARCHAR": "varchar", "TEXT": "text", "DATE": "date",
                 "TIMESTAMP": "timestamp", "TIMESTAMPTZ": "timestamptz", "JSON": "json", "JSONB": "jsonb", "UUID": "uuid",
-                "TIME": "time", "SMALLINT": "int2", "INTERVAL": "interval"}.get(str(e.to.this.name).upper(), "?column?")
+                "TIME": "time", "SMALLINT": "int2", "INTERVAL": "interval", "VECTOR": "vector",
+                "BIT": "bit"}.get(str(e.to.this.name).upper(), "?column?")
     if isinstance(e, exp.Paren):
         return colname(e.this)
     if isinstance(e, (exp.Filter, exp.Window)):
@@ -391,6 +463,11 @@ class Database:
         self.db.execute("PRAGMA case_sensitive_like = ON")
         self.pending: Optional[errors.Error] = None
         functions.install(self.db, self._fail, self.version)
+        pgvector.install(self.db, self._fail)
+        self.pgv = {"installed": False, "gucs": {}}       # CREATE EXTENSION vector; SET values (transactional)
+        self.pgv_local: dict = {}                          # SET LOCAL values, until the transaction ends
+        self.pgv_loaded = False                            # pgvector's library is loaded in this session
+        self.placeholders: set = set()                     # custom settings this session has seen
         self.schema: dict = {}          # table -> {column: Column}
         self.meta: dict = {}            # table -> {"pk": [...], "unique": {...}, "fks": [...]}
         self.saved = None
@@ -475,10 +552,11 @@ class Database:
         return self.sequences[key]
 
     def _snapshot(self):
-        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums))
+        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums, self.pgv))
 
     def _restore(self, snapshot):
-        self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums = copy.deepcopy(snapshot)
+        self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums, self.pgv = \
+            copy.deepcopy(snapshot)
 
     def _fail(self, exc: errors.Error):
         self.pending = exc
@@ -498,6 +576,7 @@ class Database:
         if self.state == "open":
             self.db.execute("COMMIT")
         self.state, self.savepoints, self.restarted = "idle", [], {}
+        self.pgv_local = {}
 
     def rollback(self):
         if self.state in ("open", "failed"):
@@ -505,6 +584,7 @@ class Database:
             self._restore(self.saved)
             self.sequences.update(self.restarted)
         self.state, self.savepoints, self.restarted = "idle", [], {}
+        self.pgv_local = {}
 
     def _savepoint(self, verb: str, name: str) -> tuple:
         aborted = errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
@@ -557,6 +637,19 @@ class Database:
             merged = re.match(r"(?is)\s*WITH\s+(\w+)\s*(\([^)]*\))?\s+AS\s*\(\s*MERGE\b", head)
             if merged and self.state != "failed":
                 return self._merge_in_with(head, merged)
+            handled = self._vector_statement(head)
+            if handled is not None:
+                return handled
+            if self.pgv["installed"] and not self.pgv_loaded and pgvector.USES.search(text):
+                self._vector_load()
+            if not self.pgv["installed"] and re.search(r"(?i)::\s*(vector|halfvec|sparsevec)\b|\b(vector|halfvec|"
+                                                       r"sparsevec)\s*\(\s*\d", text):
+                if self.state == "failed":
+                    raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end "
+                                                        "of transaction block")
+                self.begin()
+                name = re.search(r"(?i)\b(vector|halfvec|sparsevec)\b", text).group(1).lower()
+                raise errors.Error(f'type "{name}" does not exist', "42704")
             shown = re.fullmatch(r"(?is)SHOW\s+(\w+)", head)
             if shown:
                 if self.state == "failed":
@@ -579,6 +672,7 @@ class Database:
                 text = versions.literals(text, self.version)
                 text = sqljson.prepare(text, self.version)
                 text = modern.prepare(text, self.version)
+                text = pgvector.operators_as_calls(text)
                 text, self._series_zones = self._series_zone_args(text)
             self._nnd_index = False
             if self.state != "failed":
@@ -660,6 +754,86 @@ class Database:
                 self.state = "failed"
             raise
 
+    def _vector_load(self):
+        """pgvector's library loads: values set before for its settings are checked now (a bad one is dropped)."""
+        self.pgv_loaded = True
+        for store in (self.pgv["gucs"], self.pgv_local):
+            for name in [n for n in store if n in pgvector.GUCS]:
+                try:
+                    store[name] = pgvector.setting_value(name, store[name], True)
+                except errors.Error:
+                    del store[name]
+
+    def _vector_statement(self, head: str):
+        """CREATE/DROP EXTENSION vector, and SET/SHOW/RESET of custom (dotted) settings such as hnsw.ef_search.
+        None when the statement is none of these."""
+        name_re = r'"?([a-z_][\w$]*)"?\."?([a-z_][\w$]*)"?'
+        m_set = re.fullmatch(rf"(?is)SET\s+(?:(LOCAL|SESSION)\s+)?{name_re}\s*(?:=|\s+TO\s+|\s+TO)\s*(.+?)", head)
+        m_show = re.fullmatch(rf"(?is)SHOW\s+{name_re}", head)
+        m_reset = re.fullmatch(rf"(?is)RESET\s+{name_re}", head)
+        m_ext = re.fullmatch(r'(?is)CREATE\s+EXTENSION\s+(IF\s+NOT\s+EXISTS\s+)?"?(\w+)"?(\s+.*)?', head)
+        m_drop = re.fullmatch(r'(?is)DROP\s+EXTENSION\s+(IF\s+EXISTS\s+)?"?(\w+)"?\s*(CASCADE|RESTRICT)?', head)
+        if not (m_set or m_show or m_reset or m_ext or m_drop):
+            return None
+        if self.state == "failed":
+            raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
+                                                "transaction block")
+        self.begin()
+        if m_ext:
+            if m_ext.group(2).lower() != "vector":
+                raise errors.Error(f'extension "{m_ext.group(2).lower()}" is not available', "0A000")
+            if self.pgv["installed"]:
+                if m_ext.group(1):
+                    return None, [], -1
+                raise errors.Error('extension "vector" already exists', "42710")
+            self.pgv["installed"] = True
+            return None, [], -1
+        if m_drop:
+            if m_drop.group(2).lower() != "vector" or not self.pgv["installed"]:
+                if m_drop.group(1):
+                    return None, [], -1
+                raise errors.Error(f'extension "{m_drop.group(2).lower()}" does not exist', "42704")
+            users = [(t, c) for t, cols in self.schema.items() for c, col in cols.items() if col.kind in VECTOR_KINDS]
+            if users and (m_drop.group(3) or "").upper() != "CASCADE":
+                raise errors.Error("cannot drop extension vector because other objects depend on it", "2BP01")
+            for table, column in users:
+                self._sqlite(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
+                del self.schema[table][column]
+            self.pgv["installed"] = False
+            return None, [], -1
+        m = m_set or m_show or m_reset
+        name = f"{m.group(2 if m_set else 1).lower()}.{m.group(3 if m_set else 2).lower()}"
+        if m_show:
+            if name in self.pgv_local:
+                return [name], [(self.pgv_local[name],)], 1
+            if name in self.pgv["gucs"]:
+                return [name], [(self.pgv["gucs"][name],)], 1
+            if name in pgvector.GUCS and self.pgv_loaded:
+                return [name], [(pgvector.GUCS[name][3],)], 1
+            if name in self.placeholders:
+                return [name], [("",)], 1
+            raise errors.Error(f'unrecognized configuration parameter "{name}"', "42704")
+        self.placeholders.add(name)
+        if m_reset:
+            self.pgv["gucs"].pop(name, None)
+            self.pgv_local.pop(name, None)
+            return None, [], -1
+        raw = m_set.group(4).strip()
+        if raw.upper() == "DEFAULT":
+            self.pgv["gucs"].pop(name, None)
+            self.pgv_local.pop(name, None)
+            return None, [], -1
+        value = raw[1:-1].replace("''", "'") if len(raw) > 1 and raw[0] == raw[-1] == "'" else raw
+        value = pgvector.setting_value(name, value, self.pgv_loaded)
+        if (m_set.group(1) or "").upper() == "LOCAL":
+            if self.autocommit and self.state == "idle":
+                return None, [], -1
+            self.pgv_local[name] = value
+        else:
+            self.pgv["gucs"][name] = value
+            self.pgv_local.pop(name, None)
+        return None, [], -1
+
     def _defaults(self, tree):
         """DEFAULT in INSERT ... VALUES and UPDATE ... SET: the column's default, NULL without one; a generated
         column is left to compute itself (any other value for it is refused, 428C9)."""
@@ -731,8 +905,10 @@ class Database:
     def _enum_casts(self, tree):
         """'x'::mood checks the label; the value stays text, named and typed as the enum."""
         def change(node):
+            if isinstance(node, exp.CosineDistance):          # pgvector's function, not sqlglot's
+                return exp.Anonymous(this="cosine_distance", expressions=[node.this, node.expression])
             if isinstance(node, exp.Cast) and node.to.this == exp.DataType.Type.USERDEFINED and \
-                    node.to.args.get("kind") is not None:
+                    node.to.args.get("kind") is not None and vector_type(node.to) is None:
                 name = node.to.args["kind"].name.lower()
                 if name not in self.enums:
                     raise errors.Error(f'type "{name}" does not exist', "42704")
@@ -797,6 +973,16 @@ class Database:
         if name not in self.enums:
             raise errors.Error(f'type "{name}" does not exist', "42704")
         return f' COLLATE "pg_enum_{name}" CHECK ("{column}" IS NULL OR pg_enum("{column}", \'{name}\') IS NOT NULL)'
+
+    def _vector_column(self, column: str, col) -> str:
+        """A pgvector column: ordered as pgvector orders its values, and of the declared dimensions."""
+        self._vector_needed()
+        if col.kind == BIT:
+            return ""
+        out = f' COLLATE "pgv_{col.kind}"'
+        if col.dims is not None:
+            out += f' CHECK (pgv_typmod("{column}", \'{col.kind}\', {col.dims}))'
+        return out
 
     def _enum_cmp(self, name: str, a: str, b: str) -> int:
         order = self.enums.get(name, [])
@@ -1125,6 +1311,20 @@ class Database:
             for c in cols:
                 if c not in self.schema[table]:
                     raise errors.UndefinedColumn(f'column "{c}" does not exist')
+            using = params.args.get("using") if params is not None else None
+            if using is not None and using.name.lower() in pgvector.OPCLASSES:
+                described = []
+                for item in listed:
+                    inner = item.this if isinstance(item, exp.Ordered) else item
+                    opclass = inner.expression.name.lower() if isinstance(inner, exp.Opclass) else None
+                    column = inner.this if isinstance(inner, exp.Opclass) else inner
+                    col = self.schema[table].get(column.name) if isinstance(column, exp.Column) else None
+                    kind = col.kind if col is not None else None
+                    described.append((kind, col.dims if col is not None else None, opclass,
+                                      TYPENAME.get(kind, str(kind))))
+                options = {p.this.name: p.args["value"].name for p in params.args.get("with_storage") or []
+                           if isinstance(p, exp.Property)}
+                pgvector.check_index(using.name, described, options, bool(tree.args.get("unique")))
             unique = "UNIQUE " if tree.args.get("unique") else ""
             name = index.name or f"{table}_{'_'.join(cols)}_idx"
             partial = " WHERE " + self._expr(where.this, {table: table}) if where is not None else ""
@@ -1217,6 +1417,8 @@ class Database:
                     text = text[:-len("INTEGER")] + "INT"     # not a rowid alias: SQLite would ignore the DEFAULT
                 if col.declared.startswith("ENUM:"):
                     text += self._enum_column(item.name, col)
+                elif col.kind in VECTOR_KINDS or col.kind == BIT:
+                    text += self._vector_column(item.name, col)
                 elif col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 serial = col.declared in ("SERIAL", "BIGSERIAL", "SMALLSERIAL")
@@ -1474,6 +1676,8 @@ class Database:
                         f'{"REAL" if col.kind == NUM and col.scale is not None else AFFINITY[col.kind]}')
                 if col.declared.startswith("ENUM:"):
                     text += self._enum_column(action.name, col)
+                elif col.kind in VECTOR_KINDS or col.kind == BIT:
+                    text += self._vector_column(action.name, col)
                 elif col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 for c in action.args.get("constraints") or []:
@@ -1668,6 +1872,9 @@ class Database:
             return None
 
         def rewrite(node):
+            done = self._vector_rewrite(node, typer, call)
+            if done is not None:
+                return done
             done = rewrite_json(node)
             if done is not None:
                 return done
@@ -2015,6 +2222,133 @@ class Database:
             return tree.sql(dialect="sqlite")
         except sqlglot.errors.SqlglotError as e:
             raise errors.NotSimulated(f"cannot express this statement for the engine: {str(e)[:100]}") from None
+
+    def _vector_rewrite(self, node, typer, call):
+        """pgvector: casts to and from its types, its operators, functions and aggregates as engine functions; None
+        when the node is none of these."""
+        def kind_of(e):
+            if isinstance(e, exp.Literal) and e.is_string:
+                return "unknown"
+            if isinstance(e, exp.Null):
+                return "null"
+            return typer.of(e)[0]
+
+        def name_of(k):
+            return {"unknown": "unknown", "null": "unknown", None: "unknown"}.get(k, TYPENAME.get(k, str(k)))
+
+        def collated(out, kind):
+            if kind in VECTOR_KINDS:
+                out = exp.Collate(this=out, expression=exp.to_identifier(f"pgv_{kind}", quoted=True))
+            out.meta["pgtype"] = (kind, None)
+            return out
+
+        if isinstance(node, (exp.Cast, exp.TryCast)):
+            target = vector_type(node.to)
+            source = kind_of(node.this)
+            if target is not None:
+                self._vector_needed()
+                if source in ("unknown", "null", TEXT, None) or source in VECTOR_KINDS or source == BIT or \
+                        str(source).startswith("array:"):
+                    if target.kind == BIT:
+                        return collated(call("pgv_bit", node.this, exp.Literal.number(-1 if target.dims is None
+                                                                                       else target.dims),
+                                             exp.Literal.number(1 if getattr(target, "varying", False) else 0)), BIT)
+                    src = "text" if source in ("unknown", "null", TEXT, None) else str(source)
+                    if source == BIT:
+                        raise errors.UndefinedFunction(f"cannot cast type bit to {target.kind}")
+                    return collated(call("pgv_cast", node.this, exp.Literal.string(src), exp.Literal.string(target.kind),
+                                         exp.Literal.number(-1 if target.dims is None else target.dims)), target.kind)
+                raise errors.Error(f"cannot cast type {name_of(source)} to {target.kind}", "42846")
+            if source in VECTOR_KINDS:
+                col = datatype(node.to)
+                if col.kind.startswith("array:"):
+                    if source == SPARSEVEC:
+                        raise errors.Error(f"cannot cast type sparsevec to {node.to.sql(dialect='postgres').lower()}",
+                                           "42846")
+                    return call("pgv_to_array", node.this, exp.Literal.string(source))
+                if col.kind == TEXT:
+                    return call("pgv_text", node.this)
+                raise errors.Error(f"cannot cast type {source} to {TYPENAME.get(col.kind, col.kind)}", "42846")
+            return None
+        op = None
+        if isinstance(node, exp.Distance):
+            op = "<->"
+        elif isinstance(node, exp.Operator) and str(node.args.get("operator")).split(".")[-1] in pgvector.DISTANCE_OPS:
+            op = str(node.args.get("operator")).split(".")[-1]
+        elif isinstance(node, (exp.Add, exp.Sub, exp.Mul, exp.DPipe)):
+            ka, kb = kind_of(node.this), kind_of(node.expression)
+            if isinstance(node, exp.DPipe) and TEXT in (ka, kb):
+                return None                                # text || vector: text concatenation
+            if ka in VECTOR_KINDS or kb in VECTOR_KINDS:
+                op = {exp.Add: "+", exp.Sub: "-", exp.Mul: "*", exp.DPipe: "||"}[type(node)]
+        if op is not None:
+            ka, kb = kind_of(node.this), kind_of(node.expression)
+            kind = self._vector_operand_kind(op, ka, kb, name_of)
+            if kind is None:
+                return exp.Null()
+            out = call("pgv_op", exp.Literal.string(op), node.this, node.expression, exp.Literal.string(kind))
+            result = FLOAT if op in pgvector.DISTANCE_OPS else kind
+            out.meta["pgtype"] = (result, None)
+            return collated(out, result) if result in VECTOR_KINDS else out
+        if isinstance(node, (exp.Avg, exp.Sum)):
+            k = kind_of(node.this)
+            if k in VECTOR_KINDS:
+                if k == SPARSEVEC:
+                    raise errors.UndefinedFunction(f"function {'avg' if isinstance(node, exp.Avg) else 'sum'}"
+                                                   "(sparsevec) does not exist")
+                out = call("pgv_avg" if isinstance(node, exp.Avg) else "pgv_sum", node.this, exp.Literal.string(k))
+                return collated(out, k)
+            return None
+        if isinstance(node, exp.Anonymous) and node.name.lower() in pgvector.FUNCTIONS:
+            name = node.name.lower()
+            allowed, result = pgvector.FUNCTIONS[name]
+            args = list(node.expressions)
+            vec_args = args[:2] if name in ("l2_distance", "inner_product", "cosine_distance", "l1_distance",
+                                            "hamming_distance", "jaccard_distance") else args[:1]
+            kinds = [kind_of(a) for a in vec_args]
+            known = [k for k in kinds if k not in ("unknown", "null")]
+            if not known:
+                if len(allowed) > 1:
+                    shown = ", ".join(["unknown"] * len(vec_args) + ["integer"] * (len(args) - len(vec_args)))
+                    raise errors.Error(f"function {name}({shown}) is not unique", "42725")
+                kind = allowed[0]
+            else:
+                kind = VECTOR if VECTOR in known and HALFVEC in known and VECTOR in allowed else known[0]
+                if len(set(known)) > 1 and not (set(known) == {VECTOR, HALFVEC}) or kind not in allowed:
+                    shown = ", ".join(name_of(k) for k in kinds)
+                    raise errors.UndefinedFunction(f"function {name}({shown}) does not exist")
+            self._vector_needed()
+            out = call("pgv_fn", exp.Literal.string(name), exp.Literal.string(kind), *args)
+            res = {"float": FLOAT, "int": INT, "same": kind}.get(result, result)
+            out.meta["pgtype"] = (res, None)
+            return collated(out, res) if res in VECTOR_KINDS or res == BIT else out
+        return None
+
+    def _vector_operand_kind(self, op, ka, kb, name_of) -> Optional[str]:
+        """The pgvector type an operator works on, from its operands' types; PostgreSQL's errors when none fits."""
+        if "null" in (ka, kb) and (ka in VECTOR_KINDS or kb in VECTOR_KINDS or {ka, kb} <= {"null", "unknown"}):
+            return (ka if ka in VECTOR_KINDS else kb if kb in VECTOR_KINDS else VECTOR)
+        if op in ("<~>", "<%>"):
+            if {ka, kb} <= {BIT, "unknown"} and BIT in (ka, kb):
+                return BIT
+        elif ka in VECTOR_KINDS or kb in VECTOR_KINDS:
+            known = {k for k in (ka, kb) if k != "unknown"}
+            if len(known) == 1:
+                kind = known.pop()
+                if op in ("+", "-", "*") and kind == SPARSEVEC:
+                    raise errors.UndefinedFunction(f"operator does not exist: sparsevec {op} sparsevec")
+                if op == "||" and kind == SPARSEVEC:
+                    raise errors.UndefinedFunction("operator does not exist: sparsevec || sparsevec")
+                return kind
+            if known == {VECTOR, HALFVEC}:
+                return VECTOR                              # halfvec is cast to vector implicitly
+        if ka == "unknown" and kb == "unknown" and op in pgvector.DISTANCE_OPS:
+            raise errors.Error(f"operator is not unique: unknown {op} unknown", "42725")
+        raise errors.UndefinedFunction(f"operator does not exist: {name_of(ka)} {op} {name_of(kb)}")
+
+    def _vector_needed(self):
+        if not self.pgv["installed"]:
+            raise errors.Error('type "vector" does not exist', "42704")
 
     def _sqlite(self, text: str):
         self.pending = None
@@ -2882,6 +3216,9 @@ class Database:
                 continue
             if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME, JSON, JSONB) and col.sqltype:
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
+            elif (col.kind in VECTOR_KINDS or col.kind == BIT) and col.typenode is not None and \
+                    isinstance(cell, exp.Literal) and cell.is_string:
+                cell.replace(exp.Cast(this=cell.copy(), to=col.typenode.copy()))
 
     def _next_serial(self, insert, table: str):
         """A SERIAL column takes the next value of its sequence for every row that does not give one; the sequence
