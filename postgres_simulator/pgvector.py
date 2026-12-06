@@ -821,8 +821,12 @@ def install(db, fail):
                 return self.value()
         return Frame
 
-    db.create_window_function("pgv_avg", 2, windowed(Avg))
-    db.create_window_function("pgv_sum", 2, windowed(Sum))
+    if hasattr(db, "create_window_function"):       # Python 3.11+: also usable with OVER (...)
+        db.create_window_function("pgv_avg", 2, windowed(Avg))
+        db.create_window_function("pgv_sum", 2, windowed(Sum))
+    else:
+        db.create_aggregate("pgv_avg", 2, windowed(Avg))
+        db.create_aggregate("pgv_sum", 2, windowed(Sum))
     for kind in (VECTOR, HALFVEC):                  # one argument, so that DISTINCT can be used
         db.create_aggregate(f"pgv_avg_{kind}", 1, windowed(Avg, kind))
         db.create_aggregate(f"pgv_sum_{kind}", 1, windowed(Sum, kind))

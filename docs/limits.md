@@ -94,6 +94,8 @@ frozen engine 4b2ea12: **27 of 39 on each version**; after the fixes it agrees 3
 - **Float32 sums** follow the recorded build (aarch64): four lanes with fused multiply-add. A server built for
   another CPU (x86 with AVX) can round the last bits of a distance differently.
 - **`unnest(...) WITH ORDINALITY` in a LATERAL join** (any LATERAL over a function) is refused (0A000).
+- **`avg(vector)` / `sum(vector)` OVER (...)** need Python 3.11 or newer (SQLite window functions from Python);
+  on 3.10 they are refused.
 - **A sum of numeric quotients** is rounded once; PostgreSQL adds the quotients rounded to their own scale, so the
   last of 20 digits can differ by one.
 - `hnsw.*` / `ivfflat.*` settings are placeholders until a pgvector value is used in the session, as on the server;
