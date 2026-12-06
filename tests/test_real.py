@@ -17,8 +17,8 @@ FLOORS = {"base.json": 0.92, "gemini_r1.json": 0.9, "features_0_2.json": 0.9, "j
           "pgvector_base.json": 1.0, "pgvector_gemini_r1a.json": 1.0, "pgvector_gemini_r1b.json": 1.0,
           "pgvector_gemini_r2a.json": 1.0, "pgvector_gemini_r2b.json": 1.0,
           # the pgvector held-out file, scored once with the engine frozen (4b2ea12): 27/39 on 15, 16 and 17; fixed
-          # after: 37/39 (an unnest WITH ORDINALITY in LATERAL and the last digit of a sum of numeric quotients)
-          "pgvector_holdout_h1.json": 0.94}
+          # after: 38/39 (the last digit of a sum of numeric quotients, docs/limits.md)
+          "pgvector_holdout_h1.json": 0.97}
 # the file of what differs between the versions (0.3.0): the plan text of EXPLAIN and two system catalog queries are
 # not simulated (docs/limits.md)
 VERSION_FLOORS = {("15", "versions_0_3.json"): 0.95, ("16", "versions_0_3.json"): 0.9, ("17", "versions_0_3.json"): 0.9,
@@ -44,7 +44,7 @@ def test_scenarios_agree_with_the_real_server(version, name):
     share = 1 - len(failing) / len(rows)
     floor = VERSION_FLOORS.get((version, name), FLOORS.get(name, 0.0))
     if name == "pgvector_holdout_h1.json" and sys.version_info < (3, 11):
-        floor -= 1 / 39        # avg(vector) OVER (...) needs SQLite window functions from Python 3.11 (docs/limits.md)
+        floor -= 1 / 39 + 0.001  # avg(vector) OVER (...) needs SQLite window functions from Python 3.11 (limits.md)
     assert share >= floor, f"PostgreSQL {version}: {len(failing)} of {len(rows)} scenarios differ from the real server: {failing[:8]}"
     steps = [s for r in rows for s in r["steps"]]
     assert sum(s["outcome"] for s in steps) / len(steps) >= (0.78 if name.startswith("holdout") else 0.9)

@@ -1890,11 +1890,63 @@ class Database:
                          f"BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: {name}'); END")
 
     # -- queries
+    def _unnest(self, tree):
+        """unnest(array) [WITH ORDINALITY] [AS u(value [, ordinality])], in FROM or a LATERAL join: SQLite's json_each
+        over the array (arrays are JSON text in the engine); the value is json_each's value, the ordinality its key
+        plus one, and both keep the names PostgreSQL gives them."""
+        for node in list(tree.find_all(exp.Unnest)):
+            holder = node.parent
+            lateral = isinstance(holder, exp.Lateral)
+            if not (lateral or isinstance(holder, (exp.From, exp.Join))) or len(node.expressions) != 1:
+                continue
+            alias = holder.args.get("alias") if lateral else node.args.get("alias")
+            cols = [c.name for c in (alias.args.get("columns") or [])] if alias is not None else []
+            name = alias.name if alias is not None and alias.name else "unnest"
+            offset = node.args.get("offset")
+            value = cols[0] if cols else name
+            ordinal = offset.name if isinstance(offset, exp.Identifier) else (cols[1] if len(cols) > 1 else
+                                                                                 ("ordinality" if offset else None))
+            array = node.expressions[0]
+            kind = Typer(self.schema, self._sources(tree)).of(array)[0] or ""
+            element = kind[6:] if isinstance(kind, str) and kind.startswith("array:") else None
+            table = exp.Table(this=exp.Anonymous(this="json_each", expressions=[array.copy()]),
+                              alias=exp.TableAlias(this=exp.to_identifier(name)))
+            table.meta["pgcols"] = {"value": Column(element if element not in (None, "None") else TEXT),
+                                    "key": Column(INT)}
+            (holder if lateral else node).replace(table)
+            for c in list(tree.find_all(exp.Column)):
+                if c.table not in ("", name) or c.name not in (value, ordinal):
+                    continue
+                if c.table == "" and any(c.name in self.schema.get(s, {}) for s in self._sources(tree).values()
+                                         if isinstance(s, str)):
+                    continue                                # a column of a table, not of the unnest
+                if c.name == value:
+                    made = exp.column("value", table=name)
+                else:
+                    made = exp.Paren(this=exp.Add(this=exp.column("key", table=name), expression=exp.Literal.number(1)))
+                    made.meta["pgtype"] = (INT, None)
+                if isinstance(c.parent, exp.Select) and c.arg_key == "expressions":
+                    c.replace(exp.alias_(made, c.name))
+                else:
+                    c.replace(made)
+            for sel in tree.find_all(exp.Select):          # SELECT * over an unnest: its own columns, not json_each's
+                if any(isinstance(s, exp.Star) for s in sel.expressions) and not sel.args.get("joins") and \
+                        isinstance((sel.args.get("from_") or exp.From()).this, exp.Table) and \
+                        sel.args["from_"].this.alias == name:
+                    picks = [exp.alias_(exp.column("value", table=name), value)]
+                    if ordinal:
+                        picks.append(exp.alias_(exp.Paren(this=exp.Add(this=exp.column("key", table=name),
+                                                                       expression=exp.Literal.number(1))), ordinal))
+                    sel.set("expressions", picks)
+        return tree
+
     def _sources(self, tree) -> dict:
         sources = {}
         for t in tree.find_all(exp.Table):
             if t.name in self.schema:
                 sources[t.alias or t.name] = t.name
+            elif "pgcols" in t.meta:                    # unnest(...) as json_each: its columns and their types
+                sources[t.alias] = t.meta["pgcols"]
         return sources
 
     def _expr(self, e, sources: dict) -> str:
@@ -2747,6 +2799,7 @@ class Database:
                     and not any(t.name == c.alias for c in tree.find_all(exp.CTE)):
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
+        tree = self._unnest(tree)
         tree = _unlateral(tree)
         tree = _array_quantifiers(tree)
         if tree.find(exp.Lateral) is not None:
