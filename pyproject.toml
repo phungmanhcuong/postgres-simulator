@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "postgres-simulator"
-version = "0.3.0"
+version = "0.4.0"
 description = "A PostgreSQL-shaped DB-API connection without a server: SQL, types and SQLSTATE errors checked against recordings of real PostgreSQL 16"
 readme = "README.md"
 license = "Apache-2.0"

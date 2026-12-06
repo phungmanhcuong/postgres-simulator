@@ -6,7 +6,29 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+- pgvector 0.8.7 (`CREATE EXTENSION vector`), recorded on PostgreSQL 15.20, 16.16 and 17.12 with the
+  pgvector/pgvector images: the `vector`, `halfvec`, `sparsevec` and `bit` types with their text input and output,
+  typmods, casts (with arrays, between the types; PostgreSQL's resolution over pgvector's implicit casts), the
+  operators `<->`, `<#>`, `<=>`, `<+>`, `<~>`, `<%>`, `+`, `-`, `*`, `||`, comparisons and ordering, the functions
+  (`l2_distance`, `inner_product`, `cosine_distance`, `l1_distance`, `vector_dims`, `vector_norm`, `l2_norm`,
+  `l2_normalize`, `subvector`, `binary_quantize`, `hamming_distance`, `jaccard_distance`), `avg` and `sum` (also
+  ordered, DISTINCT and over a window on Python 3.11+), the checks of `CREATE INDEX ... USING hnsw | ivfflat`
+  (operator classes, options, dimensions) and the `hnsw.*` / `ivfflat.*` settings. Distances are computed in pgvector's
+  float32 arithmetic as the recorded build does it (four lanes with fused multiply-add: 2100 of 2100 recorded values
+  equal). A base file and four Gemini files agree 100% on every version; the held-out file was scored once on the
+  frozen engine (27/39 on each version) and agrees 37/39 after the fixes ([limits](docs/limits.md)).
+- SQL used around vectors: `ARRAY(SELECT ...)`, `array_fill`, `ALTER TABLE ... ALTER COLUMN ... TYPE [USING]`,
+  `SET/DROP DEFAULT`, `SET/DROP NOT NULL`, `ADD CONSTRAINT ... CHECK`, `DISTINCT ON` and `FETCH ... WITH TIES` inside
+  other statements, RETURNING that mixes the updated table and a FROM table, `DELETE ... USING ... RETURNING`, an
+  aggregate's `FILTER`, `DROP INDEX a, b`, views that follow a renamed column, numbered default index names, bit
+  string operators.
+
 ### Fixed
+- The scale of a numeric quotient survives `+` and `COALESCE`; psycopg's own refusal of a `%` placeholder it does not
+  know is simulated (the transaction is not touched).
 - From the 0.3.0 held-out file, each from its recording of PostgreSQL 15, 16 and 17: syntax errors (also those of a
   version without the syntax) come before "current transaction is aborted", as PostgreSQL parses first; a subquery
   without an alias on 15 is reported before an unknown function; `MERGE ... RETURNING` is refused before 17 only for

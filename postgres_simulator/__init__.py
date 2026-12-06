@@ -26,6 +26,6 @@ from .errors import (
 apilevel = "2.0"
 threadsafety = 1
 paramstyle = "pyformat"
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = ["connect", "Connection", "Cursor", "dict_row", "errors", "Error", "InterfaceError", "DatabaseError", "DataError",
            "OperationalError", "IntegrityError", "InternalError", "ProgrammingError", "NotSupportedError", "NotSimulated"]
