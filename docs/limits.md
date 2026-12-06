@@ -81,3 +81,20 @@ tests such as `(a, b) IS NULL`, the scale that an unconstrained `NUMERIC` rememb
 
 The recordings are the scenarios in `tests/fixtures/scenarios`: what is in them is checked; what is not is the
 author's reading of PostgreSQL. If you find a difference, the most useful report is a scenario that shows it.
+
+## pgvector
+
+The pgvector extension (0.8.7) was recorded on PostgreSQL 15.20, 16.16 and 17.12 (pgvector/pgvector images): a base
+file and four Gemini files agree 39 of 39 (base 24 of 24) on every version. The held-out file was scored once on the
+frozen engine 4b2ea12: **27 of 39 on each version**; after the fixes it agrees 37 of 39. What is not simulated:
+
+- **Approximate indexes.** `CREATE INDEX ... USING hnsw | ivfflat` is checked (operator classes, options,
+  dimensions) and kept, but every search is exact. On a real server an index scan can return other rows (ivfflat with
+  few probes, hnsw with a small ef_search, iterative scans).
+- **Float32 sums** follow the recorded build (aarch64): four lanes with fused multiply-add. A server built for
+  another CPU (x86 with AVX) can round the last bits of a distance differently.
+- **`unnest(...) WITH ORDINALITY` in a LATERAL join** (any LATERAL over a function) is refused (0A000).
+- **A sum of numeric quotients** is rounded once; PostgreSQL adds the quotients rounded to their own scale, so the
+  last of 20 digits can differ by one.
+- `hnsw.*` / `ivfflat.*` settings are placeholders until a pgvector value is used in the session, as on the server;
+  a value set before that and refused when the library loads is dropped without the server's WARNING.

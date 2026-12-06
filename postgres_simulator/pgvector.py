@@ -454,7 +454,8 @@ def from_array(items, kind: str, dims=None, element="float"):
     if items is None:
         return None
     if isinstance(items, str):
-        items = json.loads(items) if not items.strip().startswith("{") else _pg_array(items)
+        text = items.strip()
+        items = _pg_array(text) if text.startswith("{") or re.match(r"\[-?\d+:-?\d+\]", text) else json.loads(text)
     if any(isinstance(x, list) for x in items):
         raise error("array must be 1-D")
     if any(x is None for x in items):
@@ -484,6 +485,8 @@ def from_array(items, kind: str, dims=None, element="float"):
 def _pg_array(text: str) -> list:
     """A one-dimensional PostgreSQL array literal of numbers: '{1,2.5,NULL}'."""
     body = text.strip()
+    if body.startswith("["):                            # explicit bounds: '[5:7]={1,2,3}'
+        body = body.split("=", 1)[1].strip()
     if body.startswith("{{"):
         return [[0]]                                    # more than one dimension: refused by the caller
     inner = body[1:-1].strip()
@@ -790,8 +793,53 @@ def install(db, fail):
                 fail(e)
 
     db.create_aggregate("pgv_sum_ordered", -1, OrderedSum)
-    db.create_aggregate("pgv_avg", 2, aggregate(Avg))
-    db.create_aggregate("pgv_sum", 2, aggregate(Sum))
+
+    def windowed(cls, kind=None):
+        """An aggregate that also works over a window frame: the frame's values are kept and folded again."""
+        class Frame:
+            def __init__(self):
+                self.values, self.kind = [], kind or VECTOR
+
+            def step(self, value, *rest):
+                if rest:
+                    self.kind = rest[0]
+                self.values.append(value)
+
+            def inverse(self, value, *rest):
+                self.values.remove(value)
+
+            def value(self):
+                folded = cls()
+                try:
+                    for v in self.values:
+                        folded.step(v, self.kind)
+                    return folded.finalize()
+                except errors.Error as e:
+                    fail(e)
+
+            def finalize(self):
+                return self.value()
+        return Frame
+
+    db.create_window_function("pgv_avg", 2, windowed(Avg))
+    db.create_window_function("pgv_sum", 2, windowed(Sum))
+    for kind in (VECTOR, HALFVEC):                  # one argument, so that DISTINCT can be used
+        db.create_aggregate(f"pgv_avg_{kind}", 1, windowed(Avg, kind))
+        db.create_aggregate(f"pgv_sum_{kind}", 1, windowed(Sum, kind))
+
+    def bitop(op, a, b):
+        if a is None or (op != "~" and b is None):
+            return None
+        a = parse_bit(a)
+        if op == "~":
+            return "".join("1" if c == "0" else "0" for c in a)
+        b = parse_bit(b)
+        if len(a) != len(b):
+            word = {"&": "AND", "|": "OR", "#": "XOR"}[op]
+            raise error(f"cannot {word} bit strings of different sizes", "22026")
+        f = {"&": lambda x, y: x & y, "|": lambda x, y: x | y, "#": lambda x, y: x ^ y}[op]
+        return "".join(str(f(int(x), int(y))) for x, y in zip(a, b))
+    db.create_function("pgv_bitop", 3, guard(bitop), deterministic=True)
 
     def ordering(kind):
         def cmp(a, b):
@@ -849,6 +897,9 @@ UNTYPED = ("unknown", "null")
 
 
 def resolve(kinds: list, allowed) -> tuple:
+    if None in kinds and not any(k in KINDS or k == BIT for k in kinds) and VECTOR in allowed:
+        return VECTOR, None                         # values the engine could not type: taken as vectors
+    kinds = ["unknown" if k is None else k for k in kinds]
     """(type, None) or (None, "ambiguous" | "missing"): the candidate every argument reaches (itself, by an implicit
     cast, or untyped), the one with the most arguments of exactly its type; a tie is ambiguous."""
     fits = [t for t in allowed if all(k in UNTYPED or k == t or (k, t) in IMPLICIT for k in kinds)]

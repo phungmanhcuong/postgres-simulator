@@ -124,6 +124,8 @@ def widest(known: list) -> tuple:
             return FLOAT, None
         if NUM in kinds:
             scales = [s for k, s in known if k == NUM]
+            if any(s is not None and s < 0 for s in scales):     # a quotient: its scale follows its size
+                return NUM, -max(abs(s) for s in scales if s is not None)
             return NUM, (None if any(s is None for s in scales) else max(scales))
     if kinds <= {DATE, TS, TSTZ} and len(kinds) > 1:
         return (TSTZ if TSTZ in kinds else TS), None
@@ -153,6 +155,9 @@ class Typer:
             return None
         if isinstance(e, exp.BitString):
             return BIT, None
+        if isinstance(e, (exp.BitwiseNot, exp.BitwiseAnd, exp.BitwiseOr, exp.BitwiseXor)):
+            kinds = [self.of(e.this)[0]] + ([self.of(e.expression)[0]] if e.args.get("expression") is not None else [])
+            return (BIT, None) if BIT in kinds else None
         if isinstance(e, (exp.Coalesce, exp.Case)):
             parts = [e.this] + list(e.expressions) if isinstance(e, exp.Coalesce) else \
                 [i.args.get("true") for i in e.args.get("ifs") or []] + [e.args.get("default")]
@@ -165,7 +170,8 @@ class Typer:
         if isinstance(e, exp.Anonymous) and e.name.lower() == "array_fill" and e.expressions:
             return f"array:{self.of(e.expressions[0])[0]}", None
         if isinstance(e, (exp.Avg, exp.Sum)):
-            k = self.of(e.this)[0]
+            inner = e.this.expressions[0] if isinstance(e.this, exp.Distinct) and e.this.expressions else e.this
+            k = self.of(inner)[0]
             return (k, None) if k in VECTOR_KINDS else None
         if isinstance(e, exp.Anonymous) and e.name.lower() in pgvector.FUNCTIONS:
             result = pgvector.FUNCTIONS[e.name.lower()][1]
@@ -263,7 +269,9 @@ class Typer:
                     return NUM, None
                 sa, sb = sa or 0, sb or 0
                 if isinstance(e, exp.Div):
-                    return NUM, -max(1, sa, sb)        # negative: the scale depends on the size of the quotient
+                    return NUM, -max(1, abs(sa), abs(sb))   # negative: the scale depends on the size of the quotient
+                if (sa < 0 or sb < 0) and not isinstance(e, exp.Mul):
+                    return NUM, -max(abs(sa), abs(sb))
                 return NUM, (sa + sb if isinstance(e, exp.Mul) else max(sa, sb))
             if ka == INT and kb == INT:
                 return INT, None
@@ -1365,7 +1373,14 @@ class Database:
                            if isinstance(p, exp.Property)}
                 pgvector.check_index(using.name, described, options, bool(tree.args.get("unique")))
             unique = "UNIQUE " if tree.args.get("unique") else ""
-            name = index.name or f"{table}_{'_'.join(cols)}_idx"
+            name = index.name
+            if not name:                                 # PostgreSQL numbers a default name that is taken
+                base = f"{table}_{'_'.join(cols) or 'expr'}_idx"
+                taken = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+                name, n = base, 0
+                while name in taken:
+                    n += 1
+                    name = f"{base}{n}"
             partial = " WHERE " + self._expr(where.this, {table: table}) if where is not None else ""
             nnd = self._nnd_index and unique
             listed = ", ".join((f"ifnull(\"{c}\", X'00')" if nnd else f'"{c}"') for c in cols)
@@ -1721,7 +1736,12 @@ class Database:
                 elif col.kind == TEXT:
                     text += " COLLATE pg_locale"
                 for c in action.args.get("constraints") or []:
-                    if isinstance(c.kind, exp.DefaultColumnConstraint):
+                    if isinstance(c.kind, exp.DefaultColumnConstraint) and (col.kind in VECTOR_KINDS or col.kind == BIT) \
+                            and not list(c.kind.this.find_all(exp.Column)):
+                        value = self._sqlite("SELECT " + self._expr(c.kind.this, {})).fetchone()[0]   # once, as a constant
+                        text += " DEFAULT " + ("NULL" if value is None else "'" + str(value).replace("'", "''") + "'")
+                        col.default = c.kind.this.sql(dialect="postgres")
+                    elif isinstance(c.kind, exp.DefaultColumnConstraint):
                         text += " DEFAULT (" + self._expr(c.kind.this, {}) + ")"
                         col.default = str(c.kind.this).lower() if isinstance(c.kind.this, exp.Boolean) else c.kind.this.sql(dialect="postgres")
                     elif isinstance(c.kind, exp.NotNullColumnConstraint):
@@ -2575,6 +2595,25 @@ class Database:
                             it.set("this", made)
                         else:
                             it.replace(exp.alias_(made, colname(it)))
+            return None
+        if isinstance(node, (exp.Avg, exp.Sum)) and isinstance(node.this, exp.Distinct) and \
+                len(node.this.expressions) == 1 and kind_of(node.this.expressions[0]) in (VECTOR, HALFVEC):
+            k = kind_of(node.this.expressions[0])
+            name = f"pgv_{'avg' if isinstance(node, exp.Avg) else 'sum'}_{k}"
+            out = call(name, exp.Distinct(expressions=[node.this.expressions[0]]))
+            out.meta["pgtype"] = (k, None)
+            return out
+        if isinstance(node, (exp.Min, exp.Max)) and kind_of(node.this) in VECTOR_KINDS:
+            raise errors.UndefinedFunction(f"function {'min' if isinstance(node, exp.Min) else 'max'}"
+                                           f"({kind_of(node.this)}) does not exist")
+        if isinstance(node, (exp.BitwiseNot, exp.BitwiseAnd, exp.BitwiseOr, exp.BitwiseXor)):
+            sides = [node.this] + ([node.expression] if not isinstance(node, exp.BitwiseNot) else [])
+            kinds = [kind_of(x) for x in sides]
+            if BIT in kinds:
+                symbol = {exp.BitwiseNot: "~", exp.BitwiseAnd: "&", exp.BitwiseOr: "|", exp.BitwiseXor: "#"}[type(node)]
+                out = call("pgv_bitop", exp.Literal.string(symbol), sides[0], sides[1] if len(sides) > 1 else exp.Null())
+                out.meta["pgtype"] = (BIT, None)
+                return out
             return None
         if isinstance(node, (exp.Avg, exp.Sum)):
             k = kind_of(node.this)
@@ -3684,6 +3723,22 @@ def _unlateral(tree):
                                for r in rest for col in r.find_all(exp.Column)):
             continue
         own, outer = link
+        reach = [c for part in list(inner.expressions) + ([inner.args["order"]] if inner.args.get("order") else [])
+                 for c in part.find_all(exp.Column) if c.table == outer.table]
+        if reach:                                     # outer columns used in the select list or the order
+            home = None
+            for src in [tree.args.get("from_").this if tree.args.get("from_") else None] + \
+                    [j.this for j in tree.args.get("joins") or []]:
+                if isinstance(src, exp.Table) and src.alias_or_name == outer.table:
+                    home = src
+            if home is None:
+                continue
+            inner = inner.copy()
+            inner = inner.join(exp.Table(this=exp.to_identifier(home.name), alias=exp.TableAlias(
+                this=exp.to_identifier("pg_lo"))), on=exp.EQ(this=own.copy(), expression=exp.column(outer.name, table="pg_lo")))
+            for c in inner.find_all(exp.Column):
+                if c.table == outer.table:
+                    c.set("table", exp.to_identifier("pg_lo"))
         limit = inner.args.get("limit")
         order = inner.args.get("order")
         numbered = inner.copy()
@@ -3731,6 +3786,11 @@ def _folded(node) -> bool:
 
 
 def convert(v, kind, scale):
+    if v is not None and isinstance(kind, str) and kind[6:] in VECTOR_KINDS and kind.startswith("array:"):
+        # psycopg has no loader for vector[]: it returns PostgreSQL's text of the array
+        items = json.loads(v) if isinstance(v, str) else v
+        return "{" + ",".join("NULL" if x is None else '"' + str(x).replace("\\", "\\\\").replace('"', '\\"') + '"'
+                              for x in items) + "}"
     if v is not None and isinstance(kind, str) and kind.startswith("array:"):
         inner = kind[6:]
         return [convert(x, None if inner == "None" else inner, scale) for x in json.loads(v)]

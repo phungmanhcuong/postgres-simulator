@@ -1,0 +1,1481 @@
+[
+ {
+  "name": "vector_float32_rounding_and_distances",
+  "service": "pgvector",
+  "expect": "float32 tie-to-even rounding and all four dense distance metrics differ from float64; <#> is negative inner_product",
+  "steps": [
+   {
+    "sql": "CREATE TABLE items (id int PRIMARY KEY, embedding vector(3))"
+   },
+   {
+    "sql": "INSERT INTO items VALUES (%s, %s), (%s, %s), (%s, %s), (%s, %s)",
+    "params": [
+     1,
+     " [ 16777217 , 0.1 , -0.2 ] ",
+     2,
+     "[16777219, 0.3, 1e-2]",
+     3,
+     "[+1.5, -2.5e-1, 3E+2]",
+     4,
+     "[1, 2, 3]"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, embedding, vector_dims(embedding) AS dims, vector_norm(embedding) AS norm FROM items ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, embedding <-> %s AS l2, l2_distance(embedding, %s) AS l2_fn, embedding <#> %s AS neg_ip, inner_product(embedding, %s) AS pos_ip FROM items ORDER BY l2, id",
+    "params": [
+     "[1,0.2,0.3]",
+     "[1,0.2,0.3]",
+     "[1,0.2,0.3]",
+     "[1,0.2,0.3]"
+    ]
+   },
+   {
+    "sql": "SELECT id, embedding <=> %s AS cos, cosine_distance(embedding, %s) AS cos_fn, embedding <+> %s AS l1, l1_distance(embedding, %s) AS l1_fn FROM items ORDER BY cos, id",
+    "params": [
+     "[0.1,0.2,0.3]",
+     "[0.1,0.2,0.3]",
+     "[0.1,0.2,0.3]",
+     "[0.1,0.2,0.3]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_fp16_rounding_and_norms",
+  "service": "pgvector",
+  "expect": "halfvec applies IEEE-754 float16 tie-to-even rounding (2049->2048, 2051->2052) and exposes l2_norm and all four metrics",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv_items (id int PRIMARY KEY, tag text, emb halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO hv_items VALUES (%s, %s, %s), (%s, %s, %s), (%s, %s, %s), (%s, %s, %s)",
+    "params": [
+     1,
+     "a",
+     "[2049, 0.1, 65504]",
+     2,
+     "a",
+     "[2051, 0.3, -0.5]",
+     3,
+     "b",
+     "[1, 2, 3]",
+     4,
+     "b",
+     "[0.0001, -2.5, 4.25]"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb, vector_dims(emb) AS dims, l2_norm(emb) AS norm, l2_normalize(emb) AS unit FROM hv_items ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, emb <-> %s AS l2, emb <#> %s AS nip, inner_product(emb, %s::halfvec) AS ip, emb <=> %s AS cos, emb <+> %s AS l1 FROM hv_items ORDER BY l1, id",
+    "params": [
+     "[1,2,3]",
+     "[1,2,3]",
+     "[1,2,3]",
+     "[1,2,3]",
+     "[1,2,3]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_canonical_io_and_distances",
+  "service": "pgvector",
+  "expect": "sparsevec sorts unsorted 1-based indices, strips explicit 0 and -0.0 entries, supports 1e9 dims without dense allocation",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_items (id int PRIMARY KEY, emb sparsevec(1000000000))"
+   },
+   {
+    "sql": "INSERT INTO sp_items VALUES (%s, %s), (%s, %s), (%s, %s), (%s, %s)",
+    "params": [
+     1,
+     " { 500000 : 2.5 , 1 : -1.0 , 3 : 0 , 999999999 : -0.0 } / 1000000000 ",
+     2,
+     "{1:2, 500000:1.5, 1000000000:4}/1000000000",
+     3,
+     "{}/1000000000",
+     4,
+     "{1000000000:-3, 1:0.5}/1000000000"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb, l2_norm(emb) AS norm, l2_normalize(emb) AS unit FROM sp_items ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, emb <-> %s AS l2, emb <#> %s AS nip, inner_product(emb, %s::sparsevec) AS ip, emb <+> %s AS l1, emb <=> %s AS cos FROM sp_items WHERE id <> 3 ORDER BY l2, id",
+    "params": [
+     "{1:1,1000000000:2}/1000000000",
+     "{1:1,1000000000:2}/1000000000",
+     "{1:1,1000000000:2}/1000000000",
+     "{1:1,1000000000:2}/1000000000",
+     "{1:1,1000000000:2}/1000000000"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bit_quantize_hamming_jaccard_rerank",
+  "service": "pgvector",
+  "expect": "binary_quantize maps 0 and -0.0 to 0 (not 1), hamming returns float8, jaccard of all-zeros is 0.0, CTE reranks by cosine",
+  "steps": [
+   {
+    "sql": "CREATE TABLE docs (id int PRIMARY KEY, emb vector(4), b bit(4) GENERATED ALWAYS AS (binary_quantize(emb)::bit(4)) STORED)"
+   },
+   {
+    "sql": "INSERT INTO docs (id, emb) VALUES (1, '[0, -0.0, -1, 0]'), (2, '[0.5, 0, -2, 3]'), (3, '[1, 2, -1, 4]'), (4, '[-1, -2, -3, -4]'), (5, '[2, 1, 0.1, 2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, b, binary_quantize(emb::halfvec(4)) AS bh, b <~> '0000'::bit(4) AS ham, b <%> '0000'::bit(4) AS jac FROM docs ORDER BY id"
+   },
+   {
+    "sql": "WITH cands AS (SELECT id, emb, b <~> binary_quantize(%s::vector) AS hdist FROM docs ORDER BY hdist, id LIMIT 3) SELECT id, hdist, emb <=> %s::vector AS cdist FROM cands ORDER BY cdist, id",
+    "params": [
+     "[1, 0.5, -1, 2]",
+     "[1, 0.5, -1, 2]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "zero_vector_cosine_nan_and_normalize",
+  "service": "pgvector",
+  "expect": "cosine_distance against zero vector returns NaN (sorting last in ASC and first in DESC); l2_normalize keeps zero vector",
+  "steps": [
+   {
+    "sql": "CREATE TABLE zvecs (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(3))"
+   },
+   {
+    "sql": "INSERT INTO zvecs VALUES (1, '[0,0,0]', '[0,0,0]', '{}/3'), (2, '[1,0,0]', '[1,0,0]', '{1:1}/3'), (3, '[-1,0,0]', '[-1,0,0]', '{1:-1}/3'), (4, '[0,0,0]', '[0,0,0]', '{}/3')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_normalize(v) AS nv, l2_normalize(h) AS nh, l2_normalize(s) AS ns FROM zvecs ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, v <=> '[1,0,0]'::vector AS cv, h <=> '[1,0,0]'::halfvec AS ch, s <=> '{1:1}/3'::sparsevec AS cs FROM zvecs ORDER BY cv ASC, id"
+   },
+   {
+    "sql": "SELECT id, v <=> '[1,0,0]'::vector AS cv FROM zvecs ORDER BY cv DESC, id"
+   },
+   {
+    "sql": "SELECT id FROM zvecs WHERE (v <=> '[1,0,0]'::vector) = 'NaN'::float8 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "cosine_clamping_parallel_and_rank",
+  "service": "pgvector",
+  "expect": "cosine_distance clamps similarity to [-1,1] so parallel/opposite vectors yield exact 0.0/2.0 without -1e-16 drift",
+  "steps": [
+   {
+    "sql": "CREATE TABLE dirs (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(3))"
+   },
+   {
+    "sql": "INSERT INTO dirs VALUES (1, '[0.3, 0.6, 0.9]', '[0.3, 0.6, 0.9]', '{1:0.3,2:0.6,3:0.9}/3'), (2, '[1, 2, 3]', '[1, 2, 3]', '{1:1,2:2,3:3}/3'), (3, '[-0.3, -0.6, -0.9]', '[-0.3, -0.6, -0.9]', '{1:-0.3,2:-0.6,3:-0.9}/3'), (4, '[3, -3, 1]', '[3, -3, 1]', '{1:3,2:-3,3:1}/3')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH q AS (SELECT l2_normalize('[0.3, 0.6, 0.9]'::vector) AS qv) SELECT d.id, d.v <=> q.qv AS dv, 1 - (d.v <=> q.qv) AS sim, DENSE_RANK() OVER (ORDER BY d.v <=> q.qv) AS rnk FROM dirs d CROSS JOIN q ORDER BY rnk, d.id"
+   },
+   {
+    "sql": "SELECT id, (v <=> '[0.3, 0.6, 0.9]'::vector) = 0 AS exact_zero, (v <=> '[-0.3, -0.6, -0.9]'::vector) = 2 AS exact_two, h <=> '[0.3, 0.6, 0.9]'::halfvec AS dh, s <=> '{1:0.3,2:0.6,3:0.9}/3'::sparsevec AS ds FROM dirs ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_casts_nondefault_bounds_and_unnest",
+  "service": "pgvector",
+  "expect": "int/real/float8/numeric arrays cast to vector/halfvec/sparsevec (ignoring custom SQL lower bounds), and vector/halfvec cast to real[]",
+  "steps": [
+   {
+    "sql": "CREATE TABLE acast (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(4))"
+   },
+   {
+    "sql": "INSERT INTO acast VALUES (1, ARRAY[1, 2, 3]::int[]::vector, ARRAY[1.25, 2.5, 3.75]::numeric[]::halfvec, ARRAY[0, 2, 0, -4]::int[]::sparsevec)"
+   },
+   {
+    "sql": "INSERT INTO acast VALUES (2, '[5:7]={1.5, 2.5, 3.5}'::real[]::vector, ARRAY[1.5, 2.5, 3.5]::double precision[]::halfvec, '[10:13]={0, 0.5, -0.0, 1.5}'::double precision[]::sparsevec)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, h, s, v::real[] AS vr, h::real[] AS hr FROM acast ORDER BY id"
+   },
+   {
+    "sql": "SELECT a.id, u.ord, u.val FROM acast a CROSS JOIN LATERAL unnest(a.v::real[]) WITH ORDINALITY AS u(val, ord) ORDER BY a.id, u.ord"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "invalid_casts_and_array_cast_errors",
+  "service": "pgvector",
+  "expect": "vector cannot cast directly to float8[] or jsonb, and 2D/NULL/empty arrays and >16000-dim sparsevec casts raise errors",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2,3]'::vector::double precision[]"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::vector::jsonb"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[[1,2],[3,4]]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1, NULL, 3]::int[]::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[]::real[]::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/20000'::sparsevec::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT ARRAY[1.0, 'NaN'::float8]::vector"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "unconstrained_mixed_dims_lex_ordering",
+  "service": "pgvector",
+  "expect": "unconstrained columns hold mixed dimensions and lexicographical comparison orders across dimensions and negative sparse entries",
+  "steps": [
+   {
+    "sql": "CREATE TABLE mixed (id int PRIMARY KEY, v vector, h halfvec, s sparsevec)"
+   },
+   {
+    "sql": "INSERT INTO mixed VALUES (1, '[1,2]', '[1,2]', '{1:1}/2'), (2, '[1,2,0]', '[1,2,0]', '{1:1}/3'), (3, '[1,2,-1]', '[1,2,-1]', '{1:1,2:-1}/3'), (4, '[1,3]', '[1,3]', '{1:1,2:1}/3'), (5, '[1,2]', '[1,2]', '{1:1}/2')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, vector_dims(v) AS vd FROM mixed ORDER BY v ASC, id"
+   },
+   {
+    "sql": "SELECT id, s FROM mixed ORDER BY s ASC, id"
+   },
+   {
+    "sql": "SELECT v, COUNT(*) AS cnt FROM mixed GROUP BY v ORDER BY v"
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector = '[1,2,0]'::vector AS eq_diff_dim, '[1,2]'::vector < '[1,2,0]'::vector AS lt_diff_dim, '{1:1,2:-1}/3'::sparsevec < '{1:1}/3'::sparsevec AS neg_lt_zero"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "subvector_bounds_overflow_and_view",
+  "service": "pgvector",
+  "expect": "subvector is 1-based, shifts when start<=0, clamps past end and on int32 overflow, and errors when resulting slice is empty",
+  "steps": [
+   {
+    "sql": "CREATE TABLE matryoshka (id int PRIMARY KEY, v vector(5), h halfvec(5))"
+   },
+   {
+    "sql": "INSERT INTO matryoshka VALUES (1, '[1,2,3,4,5]', '[1,2,3,4,5]'), (2, '[2,1,4,3,5]', '[2,1,4,3,5]'), (3, '[5,4,3,2,1]', '[5,4,3,2,1]')"
+   },
+   {
+    "sql": "CREATE VIEW mat_short AS SELECT id, l2_normalize(subvector(v, 1, 3)) AS sv, subvector(h, 0, 3) AS sh0, subvector(v, 3, 2147483647) AS tail FROM matryoshka"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, sv, sh0, tail FROM mat_short ORDER BY sv <=> l2_normalize('[1,2,3]'::vector), id"
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3,4,5]'::vector, -1, 3) AS shifted, subvector('[1,2,3,4,5]'::halfvec, 4, 10) AS clamped"
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3]'::vector, 1, 0)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3]'::vector, -2, 2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT subvector('[1,2,3]'::halfvec, 4, 1)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_arithmetic_concat_and_upsert",
+  "service": "pgvector",
+  "expect": "*, +, - are element-wise, || concatenates differing dimensions, and ON CONFLICT DO UPDATE blends EXCLUDED vectors",
+  "steps": [
+   {
+    "sql": "CREATE TABLE profiles (id int PRIMARY KEY, a vector(2), b vector(3), h halfvec(2))"
+   },
+   {
+    "sql": "INSERT INTO profiles VALUES (1, '[1,2]', '[3,4,5]', '[2,4]'), (2, '[4,1]', '[0,2,1]', '[1,3]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO profiles VALUES (1, '[3,4]', '[1,0,1]', '[6,2]'), (3, '[2,2]', '[1,1,1]', '[3,3]') ON CONFLICT (id) DO UPDATE SET a = profiles.a + EXCLUDED.a, b = profiles.b * EXCLUDED.b, h = profiles.h - EXCLUDED.h RETURNING id, a, b, h"
+   },
+   {
+    "sql": "SELECT id, a || b AS full_vec, (a || b) <-> '[4,6,3,0,5]'::vector AS dist, h || '[10,20,30]'::halfvec AS hcat FROM profiles ORDER BY dist, id"
+   },
+   {
+    "sql": "UPDATE profiles SET a = l2_normalize(a * '[2,0.5]'::vector) WHERE id IN (1, 2) RETURNING id, a"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "float32_and_halfvec_overflow_errors",
+  "service": "pgvector",
+  "expect": "overflow to Infinity in vector arithmetic or halfvec input/cast/arithmetic must raise errors, as must dimension mismatches",
+  "steps": [
+   {
+    "sql": "SELECT '[3e38, 1]'::vector + '[3e38, 1]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e20, 1]'::vector * '[1e20, 1]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[70000, 1]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[70000, 1]'::vector::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[40000, 1]'::halfvec + '[40000, 1]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[300, 1]'::halfvec * '[300, 1]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector + '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::halfvec - '[1,2,3]'::halfvec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "avg_sum_empty_null_filter_having",
+  "service": "pgvector",
+  "expect": "pgvector 0.8.7 avg and sum return NULL on empty or all-NULL sets and FILTER clauses, skip NULLs, and work in HAVING",
+  "steps": [
+   {
+    "sql": "CREATE TABLE obs (id int PRIMARY KEY, grp text, active boolean, v vector(3), h halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO obs VALUES (1, 'a', true, '[1,2,3]', '[1,2,3]'), (2, 'a', true, '[3,4,5]', '[3,4,5]'), (3, 'a', false, NULL, NULL), (4, 'b', true, NULL, NULL), (5, 'c', false, '[10,10,10]', '[10,10,10]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(v) AS av, sum(v) AS sv, avg(h) AS ah, sum(h) AS sh FROM obs WHERE false"
+   },
+   {
+    "sql": "SELECT grp, avg(v) AS av, sum(v) AS sv, avg(v) FILTER (WHERE active) AS av_act, avg(h) FILTER (WHERE active) AS ah_act FROM obs GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT grp, avg(v) AS centroid FROM obs GROUP BY grp HAVING avg(v) <-> '[2,3,4]'::vector < 5 ORDER BY grp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_avg_vs_sum_overflow_and_dim_err",
+  "service": "pgvector",
+  "expect": "avg(halfvec) accumulates in float64 so three [40000,10] rows succeed, while sum(halfvec) overflows; mixed dims error",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_agg (id int PRIMARY KEY, grp text, h halfvec(2), v vector)"
+   },
+   {
+    "sql": "INSERT INTO t_agg VALUES (1, 'big', '[40000, 10]', '[1,2]'), (2, 'big', '[40000, 20]', '[3,4]'), (3, 'big', '[40000, 30]', '[5,6,7]'), (4, 'small', '[1.5, 2.5]', '[1,2]'), (5, 'small', '[2.5, 3.5]', '[3,4]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, avg(h) AS avg_h FROM t_agg GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT sum(h) AS sum_small, avg(v) AS avg_v FROM t_agg WHERE grp = 'small'"
+   },
+   {
+    "sql": "SELECT sum(h) FROM t_agg WHERE grp = 'big'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT avg(v) FROM t_agg WHERE grp = 'big'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT sum(v) FROM t_agg WHERE grp = 'big'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "window_aggregates_and_centroid_drift",
+  "service": "pgvector",
+  "expect": "avg and sum vector aggregates work inside window frames alongside LAG and ROW_NUMBER to measure per-partition drift",
+  "steps": [
+   {
+    "sql": "CREATE TABLE series (id int PRIMARY KEY, grp text, seq int, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO series VALUES (1, 'x', 1, '[1,0,0]'), (2, 'x', 2, '[1,2,0]'), (3, 'x', 3, '[4,2,0]'), (4, 'y', 1, '[0,0,2]'), (5, 'y', 2, '[0,2,2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH w AS (SELECT id, grp, seq, emb, avg(emb) OVER (PARTITION BY grp ORDER BY seq ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS run_avg, sum(emb) OVER (PARTITION BY grp) AS part_sum, LAG(emb) OVER (PARTITION BY grp ORDER BY seq) AS prev_emb FROM series) SELECT id, grp, run_avg, part_sum, emb <-> run_avg AS drift, emb <=> prev_emb AS step_cos FROM w ORDER BY grp, seq, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "hybrid_rrf_dense_sparse_full_join",
+  "service": "pgvector",
+  "expect": "hybrid RAG query combining dense cosine and sparse negative inner product via CTEs, ROW_NUMBER, and FULL OUTER JOIN RRF",
+  "steps": [
+   {
+    "sql": "CREATE TABLE corpus (id int PRIMARY KEY, dense vector(3), sparse sparsevec(5))"
+   },
+   {
+    "sql": "INSERT INTO corpus VALUES (1, '[1,0,0]', '{1:0.2,2:0.8}/5'), (2, '[0.8,0.6,0]', '{1:0.9,3:0.5}/5'), (3, '[0,1,0]', '{4:1.0}/5'), (4, '[0,0,1]', '{1:0.7,5:0.7}/5'), (5, '[0.6,0.8,0]', '{2:0.5,3:0.5}/5')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH d AS (SELECT id, ROW_NUMBER() OVER (ORDER BY dense <=> %s::vector, id) AS r FROM corpus ORDER BY dense <=> %s::vector, id LIMIT 3), s AS (SELECT id, ROW_NUMBER() OVER (ORDER BY sparse <#> %s::sparsevec, id) AS r FROM corpus ORDER BY sparse <#> %s::sparsevec, id LIMIT 3) SELECT COALESCE(d.id, s.id) AS doc_id, COALESCE(1.0 / (60 + d.r), 0.0) + COALESCE(1.0 / (60 + s.r), 0.0) AS rrf FROM d FULL OUTER JOIN s ON d.id = s.id ORDER BY rrf DESC, doc_id",
+    "params": [
+     "[0.9,0.4,0]",
+     "[0.9,0.4,0]",
+     "{1:1,3:0.5}/5",
+     "{1:1,3:0.5}/5"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "lateral_top_k_per_category_join",
+  "service": "pgvector",
+  "expect": "LEFT JOIN LATERAL nearest-neighbor lookup per category returns top-2 matches and preserves unmatched categories as NULL",
+  "steps": [
+   {
+    "sql": "CREATE TABLE cats (cid int PRIMARY KEY, centroid halfvec(3))"
+   },
+   {
+    "sql": "CREATE TABLE prods (pid int PRIMARY KEY, cid int, emb halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO cats VALUES (1, '[1,0,0]'), (2, '[0,1,0]'), (3, '[0,0,1]')"
+   },
+   {
+    "sql": "INSERT INTO prods VALUES (10, 1, '[1,0.1,0]'), (11, 1, '[0.5,0.5,0]'), (12, 1, '[0,1,1]'), (20, 2, '[0,1,0.2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT c.cid, p.pid, p.dist FROM cats c LEFT JOIN LATERAL (SELECT pr.pid, pr.emb <-> c.centroid AS dist FROM prods pr WHERE pr.cid = c.cid ORDER BY dist, pr.pid LIMIT 2) p ON true ORDER BY c.cid, p.dist, p.pid"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "correlated_subquery_knn_and_exists",
+  "service": "pgvector",
+  "expect": "scalar subquery returning vector works as RHS of <-> and correlated EXISTS distance thresholds filter correctly",
+  "steps": [
+   {
+    "sql": "CREATE TABLE nodes (id int PRIMARY KEY, grp text, emb vector(3), sig bit(4))"
+   },
+   {
+    "sql": "INSERT INTO nodes VALUES (1, 'a', '[1,0,0]', '1000'), (2, 'a', '[0.9,0.1,0]', '1000'), (3, 'b', '[0,1,0]', '0100'), (4, 'b', '[0.8,0.2,0]', '1010'), (5, 'b', '[0,0,1]', '0001')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT n.id, n.emb <-> (SELECT emb FROM nodes WHERE id = %s) AS d_ref, n.sig <~> (SELECT sig FROM nodes WHERE id = %s) AS d_bit FROM nodes n WHERE n.id <> %s AND EXISTS (SELECT 1 FROM nodes m WHERE m.grp = 'a' AND (n.emb <-> m.emb) < %s) ORDER BY d_ref, n.id",
+    "params": [
+     1,
+     1,
+     1,
+     0.5
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "set_ops_union_intersect_except_vectors",
+  "service": "pgvector",
+  "expect": "UNION, INTERSECT, and EXCEPT deduplicate vector, halfvec, and canonicalized sparsevec values properly",
+  "steps": [
+   {
+    "sql": "CREATE TABLE s1 (v vector, s sparsevec(4))"
+   },
+   {
+    "sql": "CREATE TABLE s2 (v vector, s sparsevec(4))"
+   },
+   {
+    "sql": "INSERT INTO s1 VALUES ('[1,2]', '{2:3,1:1}/4'), ('[1,2,3]', '{4:2}/4'), ('[5,6]', '{}/4')"
+   },
+   {
+    "sql": "INSERT INTO s2 VALUES ('[1,2]', '{1:1,2:3,3:0}/4'), ('[7,8]', '{1:1}/4')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT v, s FROM s1 UNION SELECT v, s FROM s2 ORDER BY v, s"
+   },
+   {
+    "sql": "SELECT v, s FROM s1 INTERSECT SELECT v, s FROM s2 ORDER BY v, s"
+   },
+   {
+    "sql": "SELECT v, s FROM s1 EXCEPT SELECT v, s FROM s2 ORDER BY v, s"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "alter_table_typmod_using_and_check",
+  "service": "pgvector",
+  "expect": "ALTER COLUMN TYPE validates existing dims, rewrites via USING expression, and CHECK(vector_norm>0) rejects zero vectors",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_alt (id int PRIMARY KEY, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO t_alt VALUES (1, '[1,2,3]'), (2, '[4,5,6]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE t_alt ALTER COLUMN emb TYPE vector(4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE t_alt ALTER COLUMN emb TYPE vector(4) USING (emb || '[1]'::vector)::vector(4)"
+   },
+   {
+    "sql": "ALTER TABLE t_alt ADD COLUMN h halfvec(4) NOT NULL DEFAULT '[0,0,0,1]'::halfvec(4)"
+   },
+   {
+    "sql": "ALTER TABLE t_alt ADD CONSTRAINT nonzero_emb CHECK (vector_norm(emb) > 0)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_alt (id, emb) VALUES (3, '[0,0,0,0]')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t_alt (id, emb) VALUES (3, '[1,0,0,0]')"
+   },
+   {
+    "sql": "SELECT id, emb, h, vector_dims(emb) AS d FROM t_alt ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "hnsw_empty_table_and_all_opclasses",
+  "service": "pgvector",
+  "expect": "HNSW indexes build on empty tables across all 4 types and L2/IP/cosine/L1/Hamming/Jaccard opclasses and handle inserts",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_hnsw (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(5), b bit(4))"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (v vector_l2_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (v vector_ip_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (v vector_cosine_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (v vector_l1_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (h halfvec_l1_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (s sparsevec_l2_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (b bit_hamming_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_hnsw USING hnsw (b bit_jaccard_ops)"
+   },
+   {
+    "sql": "INSERT INTO t_hnsw VALUES (1, '[1,0,0]', '[1,0,0]', '{1:1,4:2}/5', '1010'), (2, '[0,2,0]', '[0,2,0]', '{2:2}/5', '0110'), (3, '[0,0,3]', '[0,0,3]', '{5:3}/5', '0000'), (4, '[1,1,1]', '[1,1,1]', '{1:1,2:1,3:1}/5', '1111')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> '[1,0,0]'::vector AS l2, v <#> '[1,1,1]'::vector AS nip, v <=> '[1,1,0]'::vector AS cos, v <+> '[0,1,1]'::vector AS l1 FROM t_hnsw ORDER BY l1, id"
+   },
+   {
+    "sql": "SELECT id, h <+> '[1,1,0]'::halfvec AS hl1, s <-> '{1:1,2:1}/5'::sparsevec AS sl2, b <~> '1010'::bit(4) AS ham, b <%> '1010'::bit(4) AS jac FROM t_hnsw ORDER BY sl2, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "hnsw_expression_and_partial_indexes",
+  "service": "pgvector",
+  "expect": "HNSW supports expression indexes (halfvec cast, binary_quantize, subvector) and partial WHERE indexes with custom options",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_expr (id int PRIMARY KEY, active boolean, emb vector(4))"
+   },
+   {
+    "sql": "INSERT INTO t_expr VALUES (1, true, '[1,2,-1,0]'), (2, true, '[2,1,1,-1]'), (3, false, '[-1,-2,3,4]'), (4, true, '[0.5,0.5,0.5,0.5]')"
+   },
+   {
+    "sql": "CREATE INDEX ON t_expr USING hnsw ((emb::halfvec(4)) halfvec_cosine_ops) WITH (m = 8, ef_construction = 16)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_expr USING hnsw ((binary_quantize(emb)::bit(4)) bit_hamming_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_expr USING hnsw ((subvector(emb, 1, 2)::vector(2)) vector_l2_ops) WHERE (active = true)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb::halfvec(4) <=> '[1,2,-1,0]'::halfvec(4) AS dc FROM t_expr ORDER BY dc, id LIMIT 3"
+   },
+   {
+    "sql": "SELECT id, binary_quantize(emb)::bit(4) <~> '1100'::bit(4) AS dh FROM t_expr ORDER BY dh, id LIMIT 3"
+   },
+   {
+    "sql": "SELECT id, subvector(emb, 1, 2)::vector(2) <-> '[1,2]'::vector(2) AS ds FROM t_expr WHERE active = true ORDER BY ds, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "hnsw_option_and_dimension_limit_errors",
+  "service": "pgvector",
+  "expect": "HNSW allows halfvec(2001) (cap 4000) but rejects untyped columns, missing opclass, ef_construction<2*m, m<2, vector(2001), halfvec(4001)",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_dims (id int PRIMARY KEY, u vector, v3 vector(3), v2001 vector(2001), h2001 halfvec(2001), h4001 halfvec(4001))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_dims USING hnsw (h2001 halfvec_l2_ops)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_dims USING hnsw (u vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_dims USING hnsw (v3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_dims USING hnsw (v3 vector_l2_ops) WITH (m = 16, ef_construction = 16)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_dims USING hnsw (v3 vector_l2_ops) WITH (m = 1, ef_construction = 4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_dims USING hnsw (v2001 vector_l2_ops)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_dims USING hnsw (h4001 halfvec_l2_ops)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "ivfflat_valid_and_unsupported_opclasses",
+  "service": "pgvector",
+  "expect": "IVFFlat supports vector/halfvec L2/IP/cosine and bit_hamming_ops, but rejects L1, sparsevec, bit_jaccard_ops, and lists=0",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_ivf (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(5), b bit(4))"
+   },
+   {
+    "sql": "INSERT INTO t_ivf VALUES (1, '[1,0,0]', '[1,0,0]', '{1:1}/5', '1000'), (2, '[0,1,0]', '[0,1,0]', '{2:1}/5', '0100'), (3, '[0,0,1]', '[0,0,1]', '{3:1}/5', '0010'), (4, '[1,1,0]', '[1,1,0]', '{1:1,2:1}/5', '1100')"
+   },
+   {
+    "sql": "CREATE INDEX ON t_ivf USING ivfflat (v vector_l2_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_ivf USING ivfflat (h halfvec_cosine_ops) WITH (lists = 1)"
+   },
+   {
+    "sql": "CREATE INDEX ON t_ivf USING ivfflat (b bit_hamming_ops) WITH (lists = 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> '[1,0.2,0]'::vector AS dl2, h <=> '[1,0.2,0]'::halfvec AS dcos, b <~> '1000'::bit(4) AS dham FROM t_ivf ORDER BY dl2, id"
+   },
+   {
+    "sql": "CREATE INDEX ON t_ivf USING ivfflat (v vector_l1_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_ivf USING ivfflat (s sparsevec_l2_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_ivf USING ivfflat (b bit_jaccard_ops) WITH (lists = 1)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE INDEX ON t_ivf USING ivfflat (v vector_l2_ops) WITH (lists = 0)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_hnsw_defaults_set_local_savepoint",
+  "service": "pgvector",
+  "expect": "hnsw.* GUC defaults match pgvector 0.8.7, ROLLBACK TO SAVEPOINT reverts SET, and COMMIT reverts SET LOCAL but keeps SET",
+  "steps": [
+   {
+    "sql": "SHOW hnsw.ef_search"
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "sql": "SHOW hnsw.max_scan_tuples"
+   },
+   {
+    "sql": "SHOW hnsw.scan_mem_multiplier"
+   },
+   {
+    "sql": "SET hnsw.ef_search = 100"
+   },
+   {
+    "sql": "SET LOCAL hnsw.iterative_scan = strict_order"
+   },
+   {
+    "sql": "SAVEPOINT sp1"
+   },
+   {
+    "sql": "SET hnsw.max_scan_tuples = 5000"
+   },
+   {
+    "sql": "SET LOCAL hnsw.scan_mem_multiplier = 2.5"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp1"
+   },
+   {
+    "sql": "SHOW hnsw.max_scan_tuples"
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW hnsw.ef_search"
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "sql": "RESET hnsw.ef_search"
+   }
+  ]
+ },
+ {
+  "name": "guc_ivfflat_defaults_and_invalid_gucs",
+  "service": "pgvector",
+  "expect": "ivfflat.* defaults match (1, off, 32768), rollback reverts SET, and strict_order is invalid for ivfflat.iterative_scan",
+  "steps": [
+   {
+    "sql": "SHOW ivfflat.probes"
+   },
+   {
+    "sql": "SHOW ivfflat.iterative_scan"
+   },
+   {
+    "sql": "SHOW ivfflat.max_probes"
+   },
+   {
+    "sql": "SET ivfflat.probes = 10"
+   },
+   {
+    "sql": "SET ivfflat.iterative_scan = relaxed_order"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW ivfflat.probes"
+   },
+   {
+    "sql": "SET ivfflat.iterative_scan = strict_order"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET ivfflat.probes = 0"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.ef_search = 1001"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET hnsw.scan_mem_multiplier = 0.5"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "tx_aborted_25p02_and_savepoint_recovery",
+  "service": "pgvector",
+  "expect": "vector error aborts transaction (next SELECT fails with 25P02), while SAVEPOINT recovers from sparsevec and halfvec errors",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_tx (id int PRIMARY KEY, v vector(3), h halfvec(2), s sparsevec(4))"
+   },
+   {
+    "sql": "INSERT INTO t_tx VALUES (1, '[1,2,3]', '[1,2]', '{1:1}/4')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t_tx VALUES (2, '[1,2]', '[1,2]', '{1:1}/4')"
+   },
+   {
+    "sql": "SELECT id FROM t_tx ORDER BY id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO t_tx VALUES (2, '[4,5,6]', '[3,4]', '{2:2}/4')"
+   },
+   {
+    "sql": "SAVEPOINT sp_sparse"
+   },
+   {
+    "sql": "INSERT INTO t_tx VALUES (3, '[7,8,9]', '[5,6]', '{2:1,2:2}/4')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_sparse"
+   },
+   {
+    "sql": "SAVEPOINT sp_half"
+   },
+   {
+    "sql": "INSERT INTO t_tx VALUES (4, '[7,8,9]', '[70000,1]', '{3:3}/4')"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_half"
+   },
+   {
+    "sql": "INSERT INTO t_tx VALUES (5, '[7,8,9]', '[5,6]', '{4:4}/4')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, h, s FROM t_tx ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "malformed_text_inputs_all_four_types",
+  "service": "pgvector",
+  "expect": "empty vector, trailing comma, NaN/Inf, 0-based/out-of-range/duplicate/zero-dim sparsevec, and bad bit literals all fail",
+  "steps": [
+   {
+    "sql": "SELECT '[]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,NaN]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,-Infinity]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{0:1}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{4:1}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1,1:2}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '102'::bit(3)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "pgvector_087_missing_funcs_and_ops",
+  "service": "pgvector",
+  "expect": "in 0.8.7 vector_dims(sparsevec) does not exist yet (0.9.0), nor l2_norm(vector), vector_norm(sparsevec), sparsevec +, avg(sparsevec), min(vector)",
+  "steps": [
+   {
+    "sql": "SELECT vector_norm('[3,4]'::vector), l2_norm('[3,4]'::halfvec), l2_norm('{1:3,2:4}/2'::sparsevec)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT vector_dims('{1:1,3:2}/5'::sparsevec)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT l2_norm('[3,4]'::vector)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT vector_norm('{1:3,2:4}/2'::sparsevec)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/3'::sparsevec + '{2:2}/3'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT avg(s) FROM (VALUES ('{1:1}/3'::sparsevec), ('{2:2}/3'::sparsevec)) AS t(s)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT min(v) FROM (VALUES ('[1,2]'::vector), ('[3,4]'::vector)) AS t(v)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "typmod_and_distance_dim_mismatch_errors",
+  "service": "pgvector",
+  "expect": "typmod casts and table constraints reject wrong dimensions, and all distance operators reject mismatched lengths including bit",
+  "steps": [
+   {
+    "sql": "SELECT '[1,2]'::vector(3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2,3]'::halfvec(2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/4'::sparsevec(3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::vector <-> '[1,2,3]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1,2]'::halfvec <=> '[1,2,3]'::halfvec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/3'::sparsevec <+> '{1:1}/4'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '101'::bit(3) <~> '10'::bit(2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '101'::bit(3) <%> '10'::bit(2)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "materialized_cte_relaxed_scan_filter",
+  "service": "pgvector",
+  "expect": "canonical pgvector 0.8 relaxed_order iterative scan with MATERIALIZED CTE and outer distance threshold filter",
+  "steps": [
+   {
+    "sql": "CREATE TABLE articles (id int PRIMARY KEY, topic text, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO articles VALUES (1, 'db', '[1,0,0]'), (2, 'db', '[0.9,0.4,0]'), (3, 'ml', '[0.8,0.6,0]'), (4, 'db', '[0,1,0]'), (5, 'db', '[-1,0,0]')"
+   },
+   {
+    "sql": "CREATE INDEX ON articles USING hnsw (emb vector_cosine_ops)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SET LOCAL hnsw.iterative_scan = relaxed_order"
+   },
+   {
+    "sql": "WITH nearest AS MATERIALIZED (SELECT id, topic, emb <=> %s::vector AS dist FROM articles WHERE topic = %s ORDER BY emb <=> %s::vector LIMIT 4) SELECT id, dist, CASE WHEN dist < 0.2 THEN 'close' ELSE 'far' END AS band FROM nearest WHERE dist < %s ORDER BY dist, id",
+    "params": [
+     "[1,0,0]",
+     "db",
+     "[1,0,0]",
+     1.1
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW hnsw.iterative_scan"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "null_propagation_all_ops_and_funcs",
+  "service": "pgvector",
+  "expect": "NULL inputs propagate cleanly as NULL across all distance, arithmetic, norm, subvector, quantize, and IS DISTINCT FROM expressions",
+  "steps": [
+   {
+    "sql": "CREATE TABLE ntab (id int PRIMARY KEY, v vector(3), h halfvec(3), s sparsevec(3), b bit(3))"
+   },
+   {
+    "sql": "INSERT INTO ntab VALUES (1, '[1,2,3]', '[1,2,3]', '{1:1}/3', '101'), (2, NULL, NULL, NULL, NULL), (3, '[4,5,6]', NULL, '{2:2}/3', '010')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <-> '[1,2,3]'::vector AS dl2, v + '[1,1,1]'::vector AS vadd, v || '[9]'::vector AS vcat, vector_dims(v) AS vd, vector_norm(v) AS vn, l2_normalize(v) AS vnorm, subvector(v, 1, 2) AS sv, binary_quantize(v) AS bq FROM ntab ORDER BY dl2 ASC NULLS LAST, id"
+   },
+   {
+    "sql": "SELECT id, h <=> '[1,2,3]'::halfvec AS hc, l2_norm(h) AS hn, s <+> '{1:1}/3'::sparsevec AS sl1, b <~> '101'::bit(3) AS bh, b <%> '101'::bit(3) AS bj, v IS DISTINCT FROM '[1,2,3]'::vector AS diff FROM ntab ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_high_dim_hnsw_and_normalize",
+  "service": "pgvector",
+  "expect": "HNSW indexes sparsevec(100000) without hitting the 2000-dim dense cap, handling negative weights, L1, cosine, and l2_normalize",
+  "steps": [
+   {
+    "sql": "CREATE TABLE splade (id int PRIMARY KEY, emb sparsevec(100000))"
+   },
+   {
+    "sql": "CREATE INDEX ON splade USING hnsw (emb sparsevec_cosine_ops)"
+   },
+   {
+    "sql": "CREATE INDEX ON splade USING hnsw (emb sparsevec_ip_ops)"
+   },
+   {
+    "sql": "INSERT INTO splade VALUES (1, '{10:1.5, 50000:-2.0, 99999:0.5}/100000'), (2, '{10:3.0, 50000:-4.0, 99999:1.0}/100000'), (3, '{25000:2.0, 99999:2.0}/100000'), (4, '{10:-1.0, 50000:2.0}/100000')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH normed AS (SELECT id, l2_normalize(emb) AS nemb, l2_norm(emb) AS orig_norm FROM splade) SELECT id, orig_norm, nemb <=> l2_normalize(%s::sparsevec) AS cos, nemb <#> %s::sparsevec AS nip, nemb <+> %s::sparsevec AS l1 FROM normed WHERE orig_norm > 1.0 ORDER BY cos, id",
+    "params": [
+     "{10:1.5,50000:-2.0,99999:0.5}/100000",
+     "{10:1,99999:1}/100000",
+     "{10:1,99999:1}/100000"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "generated_columns_views_and_returning",
+  "service": "pgvector",
+  "expect": "STORED generated halfvec and bit columns recompute automatically on UPDATE and flow through RETURNING and views",
+  "steps": [
+   {
+    "sql": "CREATE TABLE embeddings (id int PRIMARY KEY, label text, v vector(4), h halfvec(4) GENERATED ALWAYS AS (v::halfvec(4)) STORED, b bit(4) GENERATED ALWAYS AS (binary_quantize(v)::bit(4)) STORED)"
+   },
+   {
+    "sql": "CREATE VIEW emb_view AS SELECT id, label, h, b, vector_norm(v) AS vnorm FROM embeddings"
+   },
+   {
+    "sql": "INSERT INTO embeddings (id, label, v) VALUES (1, 'a', '[2049, -1, 0, 0.5]'), (2, 'b', '[-2, 3, 4, -5]'), (3, 'c', '[1, 1, 1, 1]') RETURNING id, h, b"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE embeddings SET v = '[0, 2, -3, 4]' WHERE id = 1 RETURNING id, h, b"
+   },
+   {
+    "sql": "DELETE FROM embeddings WHERE id = 2 RETURNING id, label, h, b"
+   },
+   {
+    "sql": "SELECT id, label, h, b, vnorm FROM emb_view ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_implicit_widening_to_vector",
+  "service": "pgvector",
+  "expect": "halfvec widens implicitly to vector in mixed operators and COALESCE while INSERT uses assignment cast vector->halfvec",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t_mix (id int PRIMARY KEY, v vector(3), h halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO t_mix VALUES (1, '[1, 2049, 0.1]'::vector, '[1, 2049, 0.1]'::vector), (2, NULL, '[2, 4, 6]'::halfvec)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, h, v <-> h AS d_l2, v <=> h AS d_cos, v + h AS sum_v, COALESCE(v, h) AS coal_v FROM t_mix ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, h <-> '[1, 2049, 0.1]'::vector AS d_rev FROM t_mix ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bit_nonbyte_aligned_bitwise_and_metrics",
+  "service": "pgvector",
+  "expect": "non-byte-aligned bit(5) and bit(13) lengths with bitwise &, |, #, ~ and Hamming/Jaccard catch trailing-bit masking bugs",
+  "steps": [
+   {
+    "sql": "CREATE TABLE bvecs (id int PRIMARY KEY, b5 bit(5), b13 bit(13))"
+   },
+   {
+    "sql": "INSERT INTO bvecs VALUES (1, '10101', '1010101010101'), (2, '10011', '1010101010011'), (3, '00000', '0000000000000'), (4, '11111', '1111111111111')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, (~b5) <~> '01010'::bit(5) AS not_ham5, (b5 & '11001'::bit(5)) <%> '10001'::bit(5) AS and_jac5, (b5 # '10101'::bit(5)) <%> '00000'::bit(5) AS xor_jac5 FROM bvecs ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, b13 <~> '1010101010101'::bit(13) AS ham13, b13 <%> '1010101010101'::bit(13) AS jac13, b13 <%> '0000000000000'::bit(13) AS jac13_zero FROM bvecs ORDER BY ham13, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "writable_cte_centroid_update_residuals",
+  "service": "pgvector",
+  "expect": "writable CTE computing avg(vector) centroids feeds UPDATE FROM to store residuals and norms accurately",
+  "steps": [
+   {
+    "sql": "CREATE TABLE pts (id int PRIMARY KEY, cid int, v vector(3), resid vector(3))"
+   },
+   {
+    "sql": "INSERT INTO pts (id, cid, v) VALUES (1, 1, '[1,0,0]'), (2, 1, '[3,2,0]'), (3, 2, '[0,4,2]'), (4, 2, '[0,6,4]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH centroids AS (SELECT cid, avg(v) AS c FROM pts GROUP BY cid) UPDATE pts p SET resid = p.v - c.c FROM centroids c WHERE p.cid = c.cid RETURNING p.id, p.cid, p.resid, vector_norm(p.resid) AS rnorm"
+   },
+   {
+    "sql": "SELECT cid, sum(resid) AS sum_resid, avg(v) AS centroid FROM pts GROUP BY cid ORDER BY cid"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_roundtrip_casts_and_zeros",
+  "service": "pgvector",
+  "expect": "vector->sparsevec->halfvec->sparsevec->vector drops zeros/-0.0 and applies fp16 quantization deterministically",
+  "steps": [
+   {
+    "sql": "CREATE TABLE rt (id int PRIMARY KEY, orig vector(4))"
+   },
+   {
+    "sql": "INSERT INTO rt VALUES (1, '[0, 2049, -0.0, 0.1]'), (2, '[0, 0, 0, 0]'), (3, '[-3.5, 0, 1.25, -2051]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "WITH steps AS (SELECT id, orig, orig::sparsevec(4) AS s1, (orig::sparsevec(4))::halfvec(4) AS h1, ((orig::sparsevec(4))::halfvec(4))::sparsevec(4) AS s2 FROM rt) SELECT id, s1, h1, s2, s2::vector(4) AS v_end, orig <+> (s2::vector(4)) AS l1_err FROM steps ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "distinct_aggregates_and_array_agg_order",
+  "service": "pgvector",
+  "expect": "COUNT(DISTINCT), avg(DISTINCT), sum(DISTINCT), and ARRAY_AGG(... ORDER BY <->, id) work on vector and halfvec with duplicates and NULLs",
+  "steps": [
+   {
+    "sql": "CREATE TABLE dupv (id int PRIMARY KEY, grp text, v vector(3), h halfvec(2))"
+   },
+   {
+    "sql": "INSERT INTO dupv VALUES (1, 'a', '[1,2,3]', '[2,4]'), (2, 'a', '[1,2,3]', '[2,4]'), (3, 'a', '[3,6,9]', '[6,8]'), (4, 'a', NULL, NULL), (5, 'b', '[5,5,5]', '[1,1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, COUNT(DISTINCT v) AS cdv, avg(DISTINCT v) AS avg_dv, sum(DISTINCT v) AS sum_dv, avg(DISTINCT h) AS avg_dh FROM dupv GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT grp, ARRAY_AGG(v ORDER BY v <-> '[1,2,3]'::vector, id) FILTER (WHERE v IS NOT NULL) AS ordered_vecs FROM dupv GROUP BY grp ORDER BY grp"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]
