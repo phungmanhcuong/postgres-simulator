@@ -96,6 +96,26 @@ def db():
 
 Pass the connection to the code under test where it would get one from psycopg2 or psycopg.
 
+## pgvector
+
+The pgvector extension (0.8.7) is simulated too: `CREATE EXTENSION vector`, the `vector`, `halfvec`, `sparsevec`
+and `bit` types, the distance operators `<->`, `<#>`, `<=>`, `<+>`, `<~>` and `<%>`, the functions, `avg` and `sum`,
+casts with arrays, and the checks of `CREATE INDEX ... USING hnsw | ivfflat`. Distances come out with the same float32
+rounding as the real extension (fitted on 300 recorded pairs: every value equal to 12 significant digits). Indexes are
+checked and kept, but every search is exact.
+
+```python
+import postgres_simulator
+
+conn = postgres_simulator.connect()
+cur = conn.cursor()
+cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+cur.execute("CREATE TABLE items (id int PRIMARY KEY, embedding vector(3))")
+cur.execute("INSERT INTO items VALUES (1, '[1,2,3]'), (2, '[4,5,6]'), (3, '[0.1,0.2,0.3]')")
+cur.execute("SELECT id, embedding <-> '[1,1,1]' FROM items ORDER BY embedding <-> '[1,1,1]' LIMIT 2")
+print(cur.fetchall())          # [(3, 1.3928388054657184), (1, 2.23606797749979)]
+```
+
 ## PostgreSQL versions
 
 `connect(version=...)` picks the version a connection behaves like: `"15"`, `"16"` or `"17"` (the default). Syntax
