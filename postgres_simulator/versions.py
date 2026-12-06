@@ -70,9 +70,9 @@ def gate(text: str, version: int, missing=None):
     words = outside(text)
     if version < 16:
         for m in re.finditer(r"\bgenerate_series\s*\(", words, re.I):
-            if arguments(words, m.end() - 1) == 4:
-                raise errors.UndefinedFunction("function generate_series(timestamp with time zone, timestamp with time "
-                                               "zone, interval, unknown) does not exist")
+            if arguments(words, m.end() - 1) == 4 and missing is None:   # a missing function: after 25P02
+                missing = errors.UndefinedFunction("function generate_series(timestamp with time zone, timestamp "
+                                                   "with time zone, interval, unknown) does not exist")
     found = []
     if version < 17 and re.match(r"\s*(WITH\b.*?\(\s*)?MERGE\b", words, re.I | re.S):
         depth = 0                                   # RETURNING of the MERGE itself, not one inside a call

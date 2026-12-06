@@ -335,7 +335,12 @@ def _query_fn(kind):
         c = Clauses(rest, toks, k).read(stops)
         c.opts["kind"] = kind
         c.opts["vars"] = [n for n, _ in c.passing]
-        extra = [c.defaults.get("empty", "NULL"), c.defaults.get("error", "NULL")] + [v for _, v in c.passing]
+        def kept(v):                                   # a numeric default keeps its scale (0.00) as text
+            if re.fullmatch(r"(?i)\s*(numeric|decimal)\s*", c.opts.get("returning") or "") and \
+                    re.fullmatch(r"\s*[+-]?\d+\.\d+\s*", v or ""):
+                return "'" + v.strip() + "'"
+            return v
+        extra = [kept(c.defaults.get("empty", "NULL")), kept(c.defaults.get("error", "NULL"))] + [v for _, v in c.passing]
         return f"pg_sj_query({_q(json.dumps(c.opts))}, {ctx.strip()}, {path.strip()}, {', '.join(extra)})"
     return handle
 

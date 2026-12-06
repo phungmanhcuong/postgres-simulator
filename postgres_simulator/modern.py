@@ -908,6 +908,8 @@ def _sqljson_node(node, version, probe):
             return _with_type(_call(name, *args, kind=_KIND_NAMES[out], pgname="json_query"), opts, out)
         call = _call(name, *args, kind="text", pgname="json_value")
         returning = opts.get("returning")
+        if returning and re.fullmatch(r"(?i)\s*(numeric|decimal)\s*", returning):
+            return _call(name, *args, kind="numeric", pgname="json_value")   # the text keeps its scale ('20.00')
         if returning and not returning.lower().startswith(("text", "varchar", "character varying")):
             cast = exp.Cast(this=call, to=exp.DataType.build(returning, dialect="postgres"))
             cast.meta["pgname"] = "json_value"
