@@ -555,6 +555,42 @@ def install(db, fail, version=17):
         return s[-n:] if n > 0 else s[-n:] if n < 0 else ""
 
     fn("pg_div", 3, div)
+
+    def number(x):
+        if isinstance(x, str) and x.startswith("="):
+            return Decimal(x[1:])
+        return Decimal(repr(x)) if isinstance(x, float) else Decimal(str(x))
+
+    def div_exact(a, b, scale):
+        """A numeric quotient as PostgreSQL keeps it: rounded to its own scale, exactly ('=' marks exact text)."""
+        if a is None or b is None:
+            return None
+        if number(b) == 0:
+            raise errors.DivisionByZero("division by zero")
+        from .engine import quotient_scale
+        with decimal.localcontext() as ctx:
+            ctx.prec = 80
+            q = number(a) / number(b)
+            return "=" + str(q.quantize(Decimal(1).scaleb(-quotient_scale(q, int(scale))),
+                                        rounding=decimal.ROUND_HALF_UP))
+
+    def num_add(a, b, sign):
+        if a is None or b is None:
+            return None
+        with decimal.localcontext() as ctx:
+            ctx.prec = 80
+            return "=" + str(number(a) + number(b) if sign > 0 else number(a) - number(b))
+
+    fn("pg_div_exact", 3, div_exact)
+    fn("pg_num_add", 3, num_add)
+
+    def numeric_order(x, y):
+        try:
+            a, b = number(x), number(y)
+        except (decimal.InvalidOperation, ValueError):
+            return (x > y) - (x < y)
+        return (a > b) - (a < b)
+    db.create_collation("pg_numeric", numeric_order)
     fn("pg_mod", 2, mod)
     def to_int_numeric(v):
         if isinstance(v, float):

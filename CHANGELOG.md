@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- A sum or difference with a numeric quotient in it is computed in exact decimals, each quotient rounded to its own
+  scale first, as PostgreSQL adds them (the last of 20 digits was off by one); `unnest(...) [WITH ORDINALITY]` in FROM
+  and in LATERAL joins. The pgvector held-out file now agrees 39 of 39 on 15, 16 and 17.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added

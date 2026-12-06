@@ -2182,6 +2182,11 @@ class Database:
             if isinstance(node, exp.Nullif) and isinstance(node.expression, exp.Cast) and \
                     typer.of(node.this)[0] == INT and typer.of(node.expression)[0] == TEXT:
                 raise errors.UndefinedFunction("operator does not exist: integer = text")
+            if isinstance(node, (exp.Add, exp.Sub)) and typer.of(node)[0] == NUM and \
+                    isinstance(typer.of(node)[1], int) and typer.of(node)[1] < 0:
+                exact = self._exact_sum(node, call)
+                if exact is not None:
+                    return exact
             if isinstance(node, exp.Mod):
                 return call("pg_mod", node.this, node.expression)
             if isinstance(node, (exp.Add, exp.Sub, exp.Mul)) and typer.of(node.this)[0] == INT and typer.of(node.expression)[0] == INT:
@@ -2702,6 +2707,35 @@ class Database:
             out.meta["pgtype"] = typer.of(node)
             return out
         return None
+
+    @staticmethod
+    def _exact_sum(node, call):
+        """A sum or difference with a numeric quotient in it, in exact decimals as PostgreSQL adds (each quotient
+        rounded to its own scale first): text marked '=', ordered and compared as a number. None: no quotient."""
+        def exact(e):
+            """(the operand with its numeric quotients made exact, whether it had any)"""
+            found = False
+            for q in list(e.find_all(exp.Anonymous)):
+                if q.name == "pg_div" and len(q.expressions) == 3 and q.expressions[2].name == "num":
+                    s = (q.meta.get("pgtype") or (None, -1))[1]
+                    made = call("pg_div_exact", q.expressions[0], q.expressions[1],
+                                exp.Literal.number(s if isinstance(s, int) and s < 0 else -1))
+                    if q is e:
+                        e = made
+                    else:
+                        q.replace(made)
+                    found = True
+                elif q.name in ("pg_num_add", "pg_div_exact"):
+                    found = True
+            return e, found
+        (left, a), (right, b) = exact(node.this.copy()), exact(node.expression.copy())
+        if not (a or b):
+            return None
+        out = call("pg_num_add", left, right, exp.Literal.number(1 if isinstance(node, exp.Add) else -1))
+        out.meta["pgtype"] = node.meta.get("pgtype") or (NUM, -1)
+        made = exp.Collate(this=out, expression=exp.to_identifier("pg_numeric", quoted=True))
+        made.meta["pgtype"] = out.meta["pgtype"]
+        return made
 
     def _vector_needed(self):
         if not self.pgv["installed"]:
@@ -3838,6 +3872,17 @@ def _folded(node) -> bool:
     return True
 
 
+def quotient_scale(d: Decimal, scale) -> int:
+    """The scale PostgreSQL gives a numeric quotient: at least 16 significant digits (fewer decimals as the value
+    grows), at least the scale of its operands (scale: -1 for integers, -s for operands of scale s)."""
+    size = abs(d)
+    digits = 16 if size >= 1 else 20 if size >= Decimal("0.0001") or size == 0 else 24
+    if size >= 10000:
+        weight = (len(str(int(size))) - 1) // 4
+        digits = max(16 - 4 * weight, 0)
+    return digits if scale == -1 else max(digits, -scale)
+
+
 def convert(v, kind, scale):
     if v is not None and isinstance(kind, str) and kind[6:] in VECTOR_KINDS and kind.startswith("array:"):
         # psycopg has no loader for vector[]: it returns PostgreSQL's text of the array
@@ -3872,6 +3917,8 @@ def convert(v, kind, scale):
     if kind == INT:
         return int(Decimal(repr(v)).quantize(Decimal(1), rounding=decimal.ROUND_HALF_UP)) if isinstance(v, float) else int(v)
     if kind == NUM:
+        if isinstance(v, str) and v.startswith("="):      # an exact result (pg_num_add): its digits are final
+            return Decimal(v[1:])
         d = Decimal(str(v)) if not isinstance(v, float) else Decimal(format(v, ".15g"))
         if scale is not None and scale < 0:
             # a quotient or an average: PostgreSQL keeps at least 16 significant digits, so the scale grows as the
