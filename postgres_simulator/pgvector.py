@@ -378,8 +378,8 @@ def _sparse_distance(op, a, b) -> float:
     if op == "l1":
         return seq_sum(abs(f32(xa.get(k, 0.0) - xb.get(k, 0.0))) for k in keys)
     dot = seq_sum(xa[k] * xb[k] for k in sorted(set(xa) & set(xb)))
-    na = seq_sum(v * v for _, v in sorted(xa.items()))
-    nb = seq_sum(v * v for _, v in sorted(xb.items()))
+    na = lane_sum(v * v for _, v in sorted(xa.items()))      # a plain loop over the values: vectorised
+    nb = lane_sum(v * v for _, v in sorted(xb.items()))
     return _cosine(dot, na, nb)
 
 
@@ -493,7 +493,12 @@ def convert(value, source: str, target: str, dims=None):
     """A cast between the types (and from text: the value's own input)."""
     if value is None:
         return None
-    if source in (None, "text", "None", "") or source == target:
+    if source == "untyped" and isinstance(value, str) and value.startswith("["):
+        try:                                     # an array whose type the engine lost on the way (a derived column)
+            return from_array(json.loads(value), target, dims)
+        except ValueError:
+            pass
+    if source in (None, "text", "None", "", "untyped") or source == target:
         values = read(value, target, dims)
         return write(values, target)
     if source.startswith("array:"):

@@ -696,8 +696,8 @@ class Database:
                 text = versions.literals(text, self.version)
                 text = sqljson.prepare(text, self.version)
                 text = modern.prepare(text, self.version)
-                text = pgvector.operators_as_calls(text)
                 text, self._series_zones = self._series_zone_args(text)
+            text = pgvector.operators_as_calls(text)     # also in a failed transaction: the parser runs first
             self._nnd_index = False
             if self.state != "failed":
                 m = re.fullmatch(r"(?is)ALTER\s+TYPE\s+(\w+)\s+ADD\s+VALUE\s+(IF\s+NOT\s+EXISTS\s+)?'((?:[^']|'')*)'"
@@ -2300,6 +2300,19 @@ class Database:
                 return call("pgv_cast", e, exp.Literal.string(have), exp.Literal.string(want), exp.Literal.number(-1))
             return e
 
+        if isinstance(node, exp.Array) and len(node.expressions) == 1 and \
+                isinstance(node.expressions[0], (exp.Select, exp.Subquery)):
+            inner = node.expressions[0]                   # ARRAY(SELECT ...): the rows in order, as one array
+            inner = inner.this if isinstance(inner, exp.Subquery) else inner
+            first = inner.selects[0]
+            inner = inner.copy()
+            inner.set("expressions", [exp.alias_(first.this if isinstance(first, exp.Alias) else first, "_e")])
+            gathered = exp.Select(expressions=[call("json_group_array", exp.column("_e"))],
+                                  from_=exp.From(this=exp.Subquery(this=inner, alias=exp.TableAlias(
+                                      this=exp.to_identifier("_arr")))))
+            out = call("coalesce", exp.Subquery(this=gathered), exp.Literal.string("[]"))
+            out.meta["pgtype"] = (f"array:{typer.of(first)[0]}", None)
+            return out
         if isinstance(node, exp.BitString):              # B'1010': a bit string of that length, not a number
             out = exp.Literal.string(node.name)
             out.meta["pgtype"] = (BIT, None)
@@ -2324,7 +2337,7 @@ class Database:
                     return out
                 if source in ("unknown", "null", TEXT, None) or source in VECTOR_KINDS or \
                         str(source).startswith("array:"):
-                    src = "text" if source in ("unknown", "null", TEXT, None) else str(source)
+                    src = "untyped" if source is None else "text" if source in ("unknown", "null", TEXT) else str(source)
                     return collated(call("pgv_cast", node.this, exp.Literal.string(src), exp.Literal.string(target.kind),
                                          exp.Literal.number(-1 if target.dims is None else target.dims)), target.kind)
                 raise errors.Error(f"cannot cast type {name_of(source)} to {target.kind}", "42846")

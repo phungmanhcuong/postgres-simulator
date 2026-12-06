@@ -1,0 +1,1174 @@
+[
+ {
+  "name": "halfvec_round_to_nearest_even",
+  "service": "pgvector",
+  "expect": "Half-precision midpoints near 1, 2048, and 4096 tie to even; emulators using float32 storage or round-half-away-from-zero diverge.",
+  "steps": [
+   {
+    "sql": "SELECT '[1.00048828125, 1.00146484375, -1.00048828125, -1.00146484375]'::halfvec AS near_one"
+   },
+   {
+    "sql": "SELECT '[2049, 2051, 2053, -2049, -2051, -2053]'::halfvec AS near_2048"
+   },
+   {
+    "sql": "SELECT '[4098, 4102, 4106, -4098, -4102, -4106]'::halfvec AS near_4096"
+   },
+   {
+    "sql": "SELECT '[1.00048828125, 1.00146484375]'::halfvec <-> '[1, 1.001953125]'::halfvec AS d_ties"
+   },
+   {
+    "sql": "SELECT '[2049, 2051]'::halfvec = '[2048, 2052]'::halfvec AS eq_even"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_subnormals_and_underflow",
+  "service": "pgvector",
+  "expect": "Halfvec preserves IEEE 754 binary16 subnormals down to 2^-24 and rounds 3e-8 up to 2^-24, while nonzero values below 2^-25 underflow with 22003.",
+  "steps": [
+   {
+    "sql": "SELECT '[6.103515625e-5, 6.097555e-5, 5.9604645e-8, -5.9604645e-8]'::halfvec AS subnormals"
+   },
+   {
+    "sql": "SELECT '[3.0e-8, -3.0e-8, 8.940697e-8, 1.4901161e-7]'::halfvec AS subnormal_rounding"
+   },
+   {
+    "sql": "SELECT '[3.0e-8, 0]'::halfvec = '[5.9604645e-8, 0]'::halfvec AS rounded_up_eq"
+   },
+   {
+    "sql": "SELECT '[5.9604645e-8, 0]'::halfvec <-> '[0, 0]'::halfvec AS subnormal_dist"
+   },
+   {
+    "sql": "SELECT '[1e-8, 0]'::halfvec AS underflow_in"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[2.9e-8, 0]'::vector::halfvec AS underflow_cast"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_max_65504_and_above",
+  "service": "pgvector",
+  "expect": "Values up to 65519.5 round down to +-65504 in binary16 while +-65520 and above overflow with 22003; naive checks at > 65504 falsely reject 65505..65519.",
+  "steps": [
+   {
+    "sql": "SELECT '[65504, -65504, 65505, -65505, 65519, -65519, 65519.5]'::halfvec AS rounded_to_max"
+   },
+   {
+    "sql": "SELECT '[65519, -65519]'::halfvec = '[65504, -65504]'::halfvec AS eq_max"
+   },
+   {
+    "sql": "SELECT '[65519]'::vector::halfvec AS vec_cast_ok"
+   },
+   {
+    "sql": "SELECT '[65520]'::halfvec AS overflow_pos"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[-65520]'::halfvec AS overflow_neg"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[65536]'::halfvec AS overflow_65536"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[70000]'::vector::halfvec AS overflow_vec_cast"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_negative_zero",
+  "service": "pgvector",
+  "expect": "Halfvec preserves -0 in text output yet treats -0 as equal to +0 in comparisons, DISTINCT, distances, binary_quantize, and sparsevec zero stripping.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv_negzero (id int PRIMARY KEY, v halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO hv_negzero VALUES (1, '[-0, 0, 1]'), (2, '[0, -0, 1]'), (3, '[-0.0, -0.0, 1]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v, v::text AS txt FROM hv_negzero ORDER BY id"
+   },
+   {
+    "sql": "SELECT '[-0, 1]'::halfvec = '[0, 1]'::halfvec AS eq, '[-0, 1]'::halfvec < '[0, 1]'::halfvec AS lt, '[-0, 1]'::halfvec > '[0, 1]'::halfvec AS gt"
+   },
+   {
+    "sql": "SELECT COUNT(DISTINCT v) AS distinct_cnt FROM hv_negzero"
+   },
+   {
+    "sql": "SELECT '[-0, 1]'::halfvec <-> '[0, 1]'::halfvec AS l2, '[-0, 1]'::halfvec <+> '[0, 1]'::halfvec AS l1"
+   },
+   {
+    "sql": "SELECT '[-0, 0, 1]'::halfvec::sparsevec AS sp, binary_quantize('[-0, 0, 1, -1]'::halfvec) AS bq"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_casts_from_arrays_and_double_rounding",
+  "service": "pgvector",
+  "expect": "Casting float8[] and numeric[] to halfvec goes through float4 first (double rounding), so 1.00048828125001 rounds to 1 instead of 1.0009766.",
+  "steps": [
+   {
+    "sql": "SELECT ARRAY[1.00048828125001, 1.00048835, 65519]::double precision[]::halfvec AS from_f8"
+   },
+   {
+    "sql": "SELECT ARRAY[1.00048828125001, 1.00048835, 65519]::numeric[]::halfvec AS from_num"
+   },
+   {
+    "sql": "SELECT ARRAY[1.00048828125, 1.00146484375, 65519]::real[]::halfvec AS from_f4"
+   },
+   {
+    "sql": "SELECT ARRAY[2049, 2051, 65519, -65519]::integer[]::halfvec AS from_int"
+   },
+   {
+    "sql": "SELECT ARRAY[65520]::integer[]::halfvec AS from_int_overflow"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_vector_implicit_cast_distances",
+  "service": "pgvector",
+  "expect": "vector->halfvec is IMPLICIT while halfvec->vector is ASSIGNMENT, so mixed distances downcast the vector to float16 and overflow on 70000.",
+  "steps": [
+   {
+    "sql": "SELECT '[1, 0, 0]'::halfvec <-> '[1.0002, 0, 0]'::vector AS hv_l2_vec, '[1.0002, 0, 0]'::vector <-> '[1, 0, 0]'::halfvec AS vec_l2_hv"
+   },
+   {
+    "sql": "SELECT '[1, 0, 0]'::halfvec::vector <-> '[1.0002, 0, 0]'::vector AS explicit_vec_l2"
+   },
+   {
+    "sql": "SELECT '[1, 2, 3]'::halfvec <#> '[1.0002, 2.0005, 3.001]'::vector AS hv_ip_vec, '[1, 2, 3]'::halfvec <=> '[1.0002, 2.0005, 3.001]'::vector AS hv_cos_vec, '[1, 2, 3]'::halfvec <+> '[1.0002, 2.0005, 3.001]'::vector AS hv_l1_vec"
+   },
+   {
+    "sql": "SELECT '[1, 0, 0]'::halfvec::vector <-> '[70000, 0, 0]'::vector AS explicit_70k_ok"
+   },
+   {
+    "sql": "SELECT '[1, 0, 0]'::halfvec <-> '[70000, 0, 0]'::vector AS implicit_70k_overflow"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[70000, 0, 0]'::vector <=> '[1, 0, 0]'::halfvec AS implicit_70k_cos_overflow"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_vector_implicit_cast_arithmetic",
+  "service": "pgvector",
+  "expect": "Arithmetic, concat, and equality between halfvec and vector implicitly cast vector to halfvec, returning halfvec precision and failing on >65519.",
+  "steps": [
+   {
+    "sql": "SELECT '[1, 2, 2048]'::halfvec + '[0.0002, 0.0004, 1]'::vector AS add_hv_vec"
+   },
+   {
+    "sql": "SELECT '[1, 2, 2048]'::vector - '[0.0002, 0.0004, 1]'::halfvec AS sub_vec_hv"
+   },
+   {
+    "sql": "SELECT '[2, 3, 2048]'::halfvec * '[1.0002, 0.33333334, 1.0002]'::vector AS mul_hv_vec"
+   },
+   {
+    "sql": "SELECT '[1, 2]'::halfvec || '[1.0002, 2049]'::vector AS concat_hv_vec"
+   },
+   {
+    "sql": "SELECT '[1, 2048]'::halfvec = '[1.0002, 2049]'::vector AS eq_hv_vec"
+   },
+   {
+    "sql": "SELECT '[1, 2]'::halfvec + '[70000, 0]'::vector AS add_overflow_cast"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_arithmetic_rounding_and_overflow",
+  "service": "pgvector",
+  "expect": "Halfvec +, -, * round each element back to float16 and raise 22003 on float16 overflow or underflow rather than returning Inf or silently widening.",
+  "steps": [
+   {
+    "sql": "SELECT '[2048, 30000, 1]'::halfvec + '[1, 35519, 0.00048828125]'::halfvec AS hv_add"
+   },
+   {
+    "sql": "SELECT '[2050, -30000, 1]'::halfvec - '[1, 35519, 0.00048828125]'::halfvec AS hv_sub"
+   },
+   {
+    "sql": "SELECT '[256, 0.1, -100]'::halfvec * '[255.875, 0.2, 655]'::halfvec AS hv_mul"
+   },
+   {
+    "sql": "SELECT '[40000, 1]'::halfvec + '[30000, 1]'::halfvec AS add_overflow"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[256, 1]'::halfvec * '[256, 1]'::halfvec AS mul_overflow"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1e-4, 1]'::halfvec * '[1e-4, 1]'::halfvec AS mul_underflow"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_table_vs_vector_param_ranking",
+  "service": "pgvector",
+  "expect": "Querying a halfvec column against a vector parameter downcasts the parameter to float16, changing exact distances compared to casting the column to vector.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv_rank (id int PRIMARY KEY, emb halfvec(4))"
+   },
+   {
+    "sql": "INSERT INTO hv_rank VALUES (1, '[1, 0.5, 0.25, 0.125]'), (2, '[1.001, 0.5, 0.25, 0.125]'), (3, '[0.999, 0.5, 0.25, 0.125]'), (4, '[1, 0.5005, 0.25, 0.125]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, emb <-> %s::vector AS d_implicit, emb::vector <-> %s::vector AS d_explicit FROM hv_rank ORDER BY d_implicit, id",
+    "params": [
+     "[1.0004, 0.5002, 0.2501, 0.1251]",
+     "[1.0004, 0.5002, 0.2501, 0.1251]"
+    ]
+   },
+   {
+    "sql": "SELECT id, emb <=> %s::vector AS c_implicit, emb::vector <=> %s::vector AS c_explicit FROM hv_rank ORDER BY c_explicit, id",
+    "params": [
+     "[1.0004, 0.5002, 0.2501, 0.1251]",
+     "[1.0004, 0.5002, 0.2501, 0.1251]"
+    ]
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_many_nnz_distances_and_norm",
+  "service": "pgvector",
+  "expect": "High-dimensional sparsevec (dim 5000) with 35-40 non-zero entries and partial overlap must merge indices accurately for all four distances and l2_norm.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_many (id int PRIMARY KEY, v sparsevec(5000))"
+   },
+   {
+    "sql": "INSERT INTO sp_many VALUES (1, (SELECT ('{' || string_agg((x * 111)::text || ':' || ((x::real - 18) / 7::real)::text, ',') || '}/5000')::sparsevec FROM generate_series(1, 36) AS x))"
+   },
+   {
+    "sql": "INSERT INTO sp_many VALUES (2, (SELECT ('{' || string_agg((x * 74)::text || ':' || ((20 - x::real) / 11::real)::text, ',') || '}/5000')::sparsevec FROM generate_series(1, 40) AS x))"
+   },
+   {
+    "sql": "INSERT INTO sp_many VALUES (3, (SELECT ('{' || string_agg((x * 111)::text || ':' || ((x::real / 13::real))::text, ',') || '}/5000')::sparsevec FROM generate_series(1, 36) AS x))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_norm(v) AS norm FROM sp_many ORDER BY id"
+   },
+   {
+    "sql": "SELECT a.id AS aid, b.id AS bid, a.v <-> b.v AS l2, a.v <#> b.v AS neg_ip, a.v <=> b.v AS cos, a.v <+> b.v AS l1 FROM sp_many a CROSS JOIN sp_many b WHERE a.id < b.id ORDER BY aid, bid"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_no_common_indices",
+  "service": "pgvector",
+  "expect": "Disjoint sparsevec index sets yield inner_product 0, cosine_distance 1, l2_distance sqrt(norm_a^2 + norm_b^2), and l1_distance sum of both L1 norms.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_disjoint (id int PRIMARY KEY, v sparsevec(1000))"
+   },
+   {
+    "sql": "INSERT INTO sp_disjoint VALUES (1, (SELECT ('{' || string_agg((x * 2 - 1)::text || ':' || (x::real / 3::real)::text, ',') || '}/1000')::sparsevec FROM generate_series(1, 30) AS x))"
+   },
+   {
+    "sql": "INSERT INTO sp_disjoint VALUES (2, (SELECT ('{' || string_agg((x * 2)::text || ':' || ((-x::real) / 5::real)::text, ',') || '}/1000')::sparsevec FROM generate_series(1, 30) AS x))"
+   },
+   {
+    "sql": "INSERT INTO sp_disjoint VALUES (3, '{1:3.5}/1000'), (4, '{1000:-4.25}/1000')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT a.id AS aid, b.id AS bid, inner_product(a.v, b.v) AS ip, a.v <#> b.v AS neg_ip, a.v <=> b.v AS cos, a.v <-> b.v AS l2, a.v <+> b.v AS l1 FROM sp_disjoint a JOIN sp_disjoint b ON (a.id = 1 AND b.id = 2) OR (a.id = 3 AND b.id = 4) ORDER BY aid, bid"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_l2_normalize_many_nnz",
+  "service": "pgvector",
+  "expect": "l2_normalize on sparsevec scales only non-zero entries in float32, preserves zero sparsevec without NaN/error, and yields unit norm up to float32 rounding.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_norm (id int PRIMARY KEY, v sparsevec(200))"
+   },
+   {
+    "sql": "INSERT INTO sp_norm VALUES (1, (SELECT ('{' || string_agg((x * 5)::text || ':' || ((x::real - 15) / 3::real)::text, ',') || '}/200')::sparsevec FROM generate_series(1, 30) AS x))"
+   },
+   {
+    "sql": "INSERT INTO sp_norm VALUES (2, '{50:-7.5}/200'), (3, '{}/200')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_norm(v) AS raw_norm, l2_norm(l2_normalize(v)) AS unit_norm FROM sp_norm ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, l2_normalize(v) AS normed FROM sp_norm WHERE id IN (2, 3) ORDER BY id"
+   },
+   {
+    "sql": "SELECT a.v <=> b.v AS raw_cos, l2_normalize(a.v) <=> l2_normalize(b.v) AS norm_cos, l2_normalize(a.v) <-> l2_normalize(b.v) AS norm_l2 FROM sp_norm a JOIN sp_norm b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_canonical_unsorted_and_zero_drop",
+  "service": "pgvector",
+  "expect": "Sparsevec sorts indices on input, strips 0 and -0 entries, and matches dense vector distances after casting from dense arrays and halfvec.",
+  "steps": [
+   {
+    "sql": "SELECT '{50:2.5, 10:1.25, 30:0, 20:-0.0, 5:-3.75}/100'::sparsevec AS canon"
+   },
+   {
+    "sql": "SELECT ARRAY[0, 1.5, 0, -0.0, -2.25, 0]::real[]::sparsevec AS from_arr"
+   },
+   {
+    "sql": "SELECT '[0, 1.5, -0, 0, -2.25, 0]'::halfvec::sparsevec AS from_hv"
+   },
+   {
+    "sql": "WITH d AS (SELECT '[0, 1.5, 0, 0, -2.25, 0.3]'::vector AS v1, '[0.7, 0, 0, -1.1, -2.25, 0]'::vector AS v2) SELECT (v1::sparsevec <-> v2::sparsevec) - (v1 <-> v2) AS l2_diff, (v1::sparsevec <=> v2::sparsevec) - (v1 <=> v2) AS cos_diff, (v1::sparsevec <+> v2::sparsevec) - (v1 <+> v2) AS l1_diff, (v1::sparsevec <#> v2::sparsevec) - (v1 <#> v2) AS ip_diff FROM d"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_cosine_zero_norm_basic",
+  "service": "pgvector",
+  "expect": "Cosine distance involving an all-zero sparsevec returns NaN (not 0, 1, or error), while l2, l1, inner_product, and l2_norm remain finite.",
+  "steps": [
+   {
+    "sql": "SELECT '{}/10'::sparsevec <=> '{1:3, 5:4}/10'::sparsevec AS left_zero, '{1:3, 5:4}/10'::sparsevec <=> '{}/10'::sparsevec AS right_zero, '{}/10'::sparsevec <=> '{}/10'::sparsevec AS both_zero"
+   },
+   {
+    "sql": "SELECT cosine_distance('{}/10'::sparsevec, '{2:-1}/10'::sparsevec) AS fn_cos, l2_norm('{}/10'::sparsevec) AS z_norm"
+   },
+   {
+    "sql": "SELECT '{}/10'::sparsevec <-> '{1:3, 5:4}/10'::sparsevec AS l2_z, '{}/10'::sparsevec <+> '{1:3, 5:4}/10'::sparsevec AS l1_z, '{}/10'::sparsevec <#> '{1:3, 5:4}/10'::sparsevec AS ip_z"
+   },
+   {
+    "sql": "SELECT '{}/10'::sparsevec <-> '{}/10'::sparsevec AS zz_l2, '{}/10'::sparsevec <+> '{}/10'::sparsevec AS zz_l1, inner_product('{}/10'::sparsevec, '{}/10'::sparsevec) AS zz_ip"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_cosine_zero_norm_nan_ordering",
+  "service": "pgvector",
+  "expect": "In PostgreSQL float8 ordering, NaN from zero-norm sparsevec cosine sorts LAST in ASC and FIRST in DESC, and equals NaN::float8.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_cos (id int PRIMARY KEY, v sparsevec(20))"
+   },
+   {
+    "sql": "INSERT INTO sp_cos VALUES (1, '{}/20'), (2, '{1:2, 2:4}/20'), (3, '{5:3}/20'), (4, '{1:-2, 2:-4}/20'), (5, '{1:1, 2:3}/20'), (6, '{}/20')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v <=> '{1:1, 2:2}/20'::sparsevec AS d FROM sp_cos ORDER BY d ASC, id"
+   },
+   {
+    "sql": "SELECT id, v <=> '{1:1, 2:2}/20'::sparsevec AS d FROM sp_cos ORDER BY d DESC, id"
+   },
+   {
+    "sql": "SELECT id FROM sp_cos WHERE (v <=> '{1:1, 2:2}/20'::sparsevec) = 'NaN'::float8 ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM sp_cos WHERE (v <=> '{1:1, 2:2}/20'::sparsevec) < 1.5 ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_cosine_clamp_and_tiny_values",
+  "service": "pgvector",
+  "expect": "Sparsevec cosine clamps similarity to [-1, 1] so self/opposite cosine stays within [0, 2], and tiny 1e-22 entries expose float32 vs float64 norm squaring.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_tiny (id int PRIMARY KEY, v sparsevec(100))"
+   },
+   {
+    "sql": "INSERT INTO sp_tiny VALUES (1, (SELECT ('{' || string_agg(x::text || ':' || (x::real / 7::real)::text, ',') || '}/100')::sparsevec FROM generate_series(1, 40) AS x))"
+   },
+   {
+    "sql": "INSERT INTO sp_tiny VALUES (2, (SELECT ('{' || string_agg(x::text || ':' || ((-x::real) / 7::real)::text, ',') || '}/100')::sparsevec FROM generate_series(1, 40) AS x))"
+   },
+   {
+    "sql": "INSERT INTO sp_tiny VALUES (3, '{1:1e-22, 2:2e-22}/100'), (4, '{1:3e-22, 2:6e-22}/100')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT a.v <=> a.v AS self_cos, a.v <=> b.v AS opp_cos FROM sp_tiny a JOIN sp_tiny b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "sql": "SELECT a.v <=> b.v AS tiny_cos, l2_norm(a.v) AS tiny_norm, a.v <-> b.v AS tiny_l2 FROM sp_tiny a JOIN sp_tiny b ON a.id = 3 AND b.id = 4"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "highdim_120_generate_series_vector",
+  "service": "pgvector",
+  "expect": "120-dim vectors built from generate_series(1, 120) accumulate distances in float32, causing visible rounding differences from float64 at 12 significant digits.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE vec120 (id int PRIMARY KEY, emb vector(120))"
+   },
+   {
+    "sql": "INSERT INTO vec120 VALUES (1, ARRAY(SELECT (x::real / 7::real) FROM generate_series(1, 120) AS x)::vector)"
+   },
+   {
+    "sql": "INSERT INTO vec120 VALUES (2, ARRAY(SELECT ((121 - x)::real / 11::real) FROM generate_series(1, 120) AS x)::vector)"
+   },
+   {
+    "sql": "INSERT INTO vec120 VALUES (3, ARRAY(SELECT (CASE WHEN x % 2 = 0 THEN x::real ELSE -x::real END / 13::real) FROM generate_series(1, 120) AS x)::vector)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, vector_dims(emb) AS dims, l2_norm(emb) AS norm FROM vec120 ORDER BY id"
+   },
+   {
+    "sql": "SELECT a.id AS aid, b.id AS bid, a.emb <-> b.emb AS l2, a.emb <#> b.emb AS neg_ip, a.emb <=> b.emb AS cos, a.emb <+> b.emb AS l1 FROM vec120 a CROSS JOIN vec120 b WHERE a.id <= b.id ORDER BY aid, bid"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "highdim_250_array_fill_precision",
+  "service": "pgvector",
+  "expect": "250-dim array_fill vectors of 0.1 and 0.3 expose float32 element representation and float32 distance summation across real[], float8[], and numeric[] casts.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE vec250 (id int PRIMARY KEY, emb vector(250))"
+   },
+   {
+    "sql": "INSERT INTO vec250 VALUES (1, array_fill(0.1::real, ARRAY[250])::vector)"
+   },
+   {
+    "sql": "INSERT INTO vec250 VALUES (2, array_fill(0.3::real, ARRAY[250])::vector)"
+   },
+   {
+    "sql": "INSERT INTO vec250 VALUES (3, array_fill(0.1::double precision, ARRAY[250])::vector)"
+   },
+   {
+    "sql": "INSERT INTO vec250 VALUES (4, array_fill(0.1::numeric, ARRAY[250])::vector)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_norm(emb) AS norm FROM vec250 ORDER BY id"
+   },
+   {
+    "sql": "SELECT a.emb = b.emb AS f4_eq_f8, a.emb = c.emb AS f4_eq_num FROM vec250 a JOIN vec250 b ON a.id = 1 AND b.id = 3 JOIN vec250 c ON c.id = 4"
+   },
+   {
+    "sql": "SELECT a.emb <-> b.emb AS l2, a.emb <#> b.emb AS neg_ip, a.emb <=> b.emb AS cos, a.emb <+> b.emb AS l1 FROM vec250 a JOIN vec250 b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "highdim_300_vector_halfvec_sparsevec",
+  "service": "pgvector",
+  "expect": "300-dim generate_series vectors cast to vector, halfvec, and 60-nnz sparsevec show distinct float32 vs float16 quantization and distance drift.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE vec300 (id int PRIMARY KEY, v vector(300), h halfvec(300), s sparsevec(300))"
+   },
+   {
+    "sql": "INSERT INTO vec300 SELECT 1, arr::vector(300), arr::halfvec(300), arr::sparsevec(300) FROM (SELECT ARRAY(SELECT CASE WHEN x % 5 = 0 THEN (x::real - 150::real) / 13::real ELSE 0::real END FROM generate_series(1, 300) AS x) AS arr) q"
+   },
+   {
+    "sql": "INSERT INTO vec300 SELECT 2, arr::vector(300), arr::halfvec(300), arr::sparsevec(300) FROM (SELECT ARRAY(SELECT CASE WHEN x % 3 = 0 THEN (x::real - 100::real) / 17::real ELSE 0::real END FROM generate_series(1, 300) AS x) AS arr) q"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_norm(v) AS v_norm, l2_norm(h) AS h_norm, l2_norm(s) AS s_norm FROM vec300 ORDER BY id"
+   },
+   {
+    "sql": "SELECT a.v <-> b.v AS v_l2, a.h <-> b.h AS h_l2, a.s <-> b.s AS s_l2, a.v <=> b.v AS v_cos, a.h <=> b.h AS h_cos, a.s <=> b.s AS s_cos FROM vec300 a JOIN vec300 b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "sql": "SELECT a.v <#> b.v AS v_ip, a.h <#> b.h AS h_ip, a.s <#> b.s AS s_ip, a.v <+> b.v AS v_l1, a.h <+> b.h AS h_l1, a.s <+> b.s AS s_l1 FROM vec300 a JOIN vec300 b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "highdim_80_subvector_concat_arithmetic",
+  "service": "pgvector",
+  "expect": "80-dim subvector slicing, concatenation, and elementwise +, -, * on vector and halfvec verify 1-based indexing and float32 vs float16 rounding.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE vec80 (id int PRIMARY KEY, v vector(80), h halfvec(80))"
+   },
+   {
+    "sql": "INSERT INTO vec80 SELECT 1, arr::vector(80), arr::halfvec(80) FROM (SELECT ARRAY(SELECT (x::real / 9::real) FROM generate_series(1, 80) AS x) AS arr) q"
+   },
+   {
+    "sql": "INSERT INTO vec80 SELECT 2, arr::vector(80), arr::halfvec(80) FROM (SELECT array_fill(0.1::real, ARRAY[80]) AS arr) q"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT subvector(v, 1, 40) || subvector(v, 41, 40) = v AS v_roundtrip, subvector(h, 1, 40) || subvector(h, 41, 40) = h AS h_roundtrip FROM vec80 WHERE id = 1"
+   },
+   {
+    "sql": "SELECT l2_norm(a.v + b.v) AS v_add_n, l2_norm(a.v - b.v) AS v_sub_n, l2_norm(a.v * b.v) AS v_mul_n, l2_norm(a.h + b.h) AS h_add_n, l2_norm(a.h - b.h) AS h_sub_n, l2_norm(a.h * b.h) AS h_mul_n FROM vec80 a JOIN vec80 b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "sql": "SELECT subvector(a.v * b.v, 76, 5) AS v_tail, subvector(a.h * b.h, 76, 5) AS h_tail FROM vec80 a JOIN vec80 b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_avg_and_sum_30_rows_tenth",
+  "service": "pgvector",
+  "expect": "avg(vector) accumulates in float64 then casts to float32 while sum(vector) accumulates step-by-step in float32, diverging over 30 rows of 0.1-like values.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE agg30 (id int PRIMARY KEY, emb vector(8))"
+   },
+   {
+    "sql": "INSERT INTO agg30 SELECT g, ARRAY[0.1::real, 0.2::real, 0.3::real, 0.7::real, (1::real / 3::real), (1::real / 7::real), 0.15::real, 0.05::real]::vector(8) FROM generate_series(1, 30) AS g"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(emb) AS v_avg, sum(emb) AS v_sum FROM agg30"
+   },
+   {
+    "sql": "SELECT avg(emb) <-> '[0.1, 0.2, 0.3, 0.7, 0.33333334, 0.14285715, 0.15, 0.05]'::vector AS avg_err, sum(emb) <-> '[3, 6, 9, 21, 10, 4.285714, 4.5, 1.5]'::vector AS sum_err FROM agg30"
+   },
+   {
+    "sql": "SELECT sum(emb) * array_fill((1::real / 30::real), ARRAY[8])::vector = avg(emb) AS sum_div_eq_avg, (sum(emb) * array_fill((1::real / 30::real), ARRAY[8])::vector) <-> avg(emb) AS diff_l2 FROM agg30"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_sum_overflow_vs_avg_succeeds",
+  "service": "pgvector",
+  "expect": "Over 35 rows of 1e37, avg(vector) succeeds via float64 state accumulation while sum(vector) overflows float32 with 22003.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE agg_ovf (id int PRIMARY KEY, emb vector(3))"
+   },
+   {
+    "sql": "INSERT INTO agg_ovf SELECT g, '[1e37, 0.1, -1e37]'::vector(3) FROM generate_series(1, 35) AS g"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(emb) AS avg_ok FROM agg_ovf"
+   },
+   {
+    "sql": "SELECT sum(emb) AS sum_overflow FROM agg_ovf"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_avg_and_sum_30_rows",
+  "service": "pgvector",
+  "expect": "avg(halfvec) accumulates in float64 then rounds to float16, so 30 rows of 3000 succeed in avg(halfvec) while sum(halfvec) overflows 65504 with 22003.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv_agg30 (id int PRIMARY KEY, grp int, emb halfvec(6))"
+   },
+   {
+    "sql": "INSERT INTO hv_agg30 SELECT g, 1, '[0.1, 0.2, 0.3, 0.01, 0.001, 1000]'::halfvec(6) FROM generate_series(1, 30) AS g"
+   },
+   {
+    "sql": "INSERT INTO hv_agg30 SELECT 30 + g, 2, '[3000, 0.1, -3000, 0.2, 0.3, 1]'::halfvec(6) FROM generate_series(1, 10) AS g"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(emb) AS g1_avg, sum(emb) AS g1_sum FROM hv_agg30 WHERE grp = 1"
+   },
+   {
+    "sql": "SELECT avg(emb) AS g2_avg FROM hv_agg30 WHERE grp = 2"
+   },
+   {
+    "sql": "SELECT sum(emb) AS g2_sum_ok FROM hv_agg30 WHERE grp = 2"
+   },
+   {
+    "sql": "INSERT INTO hv_agg30 SELECT 40 + g, 2, '[3000, 0.1, -3000, 0.2, 0.3, 1]'::halfvec(6) FROM generate_series(1, 15) AS g"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(emb) AS g2_avg_25 FROM hv_agg30 WHERE grp = 2"
+   },
+   {
+    "sql": "SELECT sum(emb) AS g2_sum_overflow FROM hv_agg30 WHERE grp = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_halfvec_agg_empty_nulls_and_groups",
+  "service": "pgvector",
+  "expect": "avg and sum return NULL on empty or all-NULL sets (0.8.7 empty-avg fix), ignore NULLs per group, and fail with 22000 on mixed dimensions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE agg_edge (id int PRIMARY KEY, grp int, v vector, h halfvec)"
+   },
+   {
+    "sql": "INSERT INTO agg_edge VALUES (1, 1, '[0.1, 0.2, 0.3]', '[0.1, 0.2, 0.3]'), (2, 1, NULL, NULL), (3, 1, '[0.3, 0.4, 0.5]', '[0.3, 0.4, 0.5]'), (4, 2, NULL, NULL), (5, 3, '[1, 2]', '[1, 2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT avg(v) AS ev_avg, sum(v) AS ev_sum, avg(h) AS eh_avg, sum(h) AS eh_sum FROM agg_edge WHERE false"
+   },
+   {
+    "sql": "SELECT grp, avg(v) AS v_avg, sum(v) AS v_sum, avg(h) AS h_avg, sum(h) AS h_sum FROM agg_edge WHERE grp IN (1, 2) GROUP BY grp ORDER BY grp"
+   },
+   {
+    "sql": "SELECT avg(v) FROM agg_edge WHERE grp IN (1, 3)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT sum(h) FROM agg_edge WHERE grp IN (1, 3)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_l2_normalize_then_distance",
+  "service": "pgvector",
+  "expect": "l2_normalize rounds components to float32 so post-norm cosine and L2 distances drift slightly from unnormalized cosine; zero vector normalizes to zero.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE norm_v (id int PRIMARY KEY, emb vector(60))"
+   },
+   {
+    "sql": "INSERT INTO norm_v VALUES (1, ARRAY(SELECT (x::real / 7::real) FROM generate_series(1, 60) AS x)::vector)"
+   },
+   {
+    "sql": "INSERT INTO norm_v VALUES (2, ARRAY(SELECT ((61 - x)::real / 11::real) FROM generate_series(1, 60) AS x)::vector)"
+   },
+   {
+    "sql": "INSERT INTO norm_v VALUES (3, array_fill(0::real, ARRAY[60])::vector)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_norm(emb) AS raw_n, l2_norm(l2_normalize(emb)) AS unit_n FROM norm_v ORDER BY id"
+   },
+   {
+    "sql": "SELECT l2_normalize(a.emb) <-> l2_normalize(b.emb) AS norm_l2, l2_normalize(a.emb) <=> l2_normalize(b.emb) AS norm_cos, a.emb <=> b.emb AS raw_cos, l2_normalize(a.emb) <#> l2_normalize(b.emb) AS norm_ip, l2_normalize(a.emb) <+> l2_normalize(b.emb) AS norm_l1 FROM norm_v a JOIN norm_v b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "sql": "SELECT l2_normalize('[0, 0, 0]'::vector) AS zero_normed, l2_normalize('[3, -4, 0]'::vector) AS exact_normed"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_l2_normalize_then_distance",
+  "service": "pgvector",
+  "expect": "halfvec l2_normalize handles vectors whose Euclidean norm exceeds float16 max 65504, quantizes unit components to float16, and keeps zero halfvec as zero.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE norm_hv (id int PRIMARY KEY, emb halfvec(6))"
+   },
+   {
+    "sql": "INSERT INTO norm_hv VALUES (1, '[50000, 50000, 0, 0, 0, 0]'), (2, '[1, 2, 3, 4, 5, 6]'), (3, '[0, 0, 0, 0, 0, 0]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_normalize(emb) AS normed, l2_norm(l2_normalize(emb)) AS unit_n FROM norm_hv ORDER BY id"
+   },
+   {
+    "sql": "SELECT l2_normalize(a.emb) <-> l2_normalize(b.emb) AS norm_l2, l2_normalize(a.emb) <=> l2_normalize(b.emb) AS norm_cos, a.emb <=> b.emb AS raw_cos, l2_normalize(a.emb) <#> l2_normalize(b.emb) AS norm_ip, l2_normalize(a.emb) <+> l2_normalize(b.emb) AS norm_l1 FROM norm_hv a JOIN norm_hv b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_l2_normalize_then_distance",
+  "service": "pgvector",
+  "expect": "sparsevec l2_normalize handles huge 1e20 entries without float32 squaring overflow and produces float32-quantized normalized entries for subsequent distances.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE norm_sp (id int PRIMARY KEY, v sparsevec(500))"
+   },
+   {
+    "sql": "INSERT INTO norm_sp VALUES (1, '{10:3e20, 250:4e20}/500'), (2, '{10:1e20, 250:-1e20, 400:2e20}/500')"
+   },
+   {
+    "sql": "INSERT INTO norm_sp VALUES (3, (SELECT ('{' || string_agg((x * 15)::text || ':' || (x::real / 7::real)::text, ',') || '}/500')::sparsevec FROM generate_series(1, 25) AS x))"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, l2_norm(v) AS raw_n, l2_norm(l2_normalize(v)) AS unit_n FROM norm_sp ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, l2_normalize(v) AS normed FROM norm_sp WHERE id IN (1, 2) ORDER BY id"
+   },
+   {
+    "sql": "SELECT l2_normalize(a.v) <-> l2_normalize(b.v) AS norm_l2, l2_normalize(a.v) <=> l2_normalize(b.v) AS norm_cos, a.v <=> b.v AS raw_cos, l2_normalize(a.v) <#> l2_normalize(b.v) AS norm_ip, l2_normalize(a.v) <+> l2_normalize(b.v) AS norm_l1 FROM norm_sp a JOIN norm_sp b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_inner_product_large_magnitudes",
+  "service": "pgvector",
+  "expect": "Vector inner product accumulates in float32: 4096^2 + 1 + 1 loses both 1s (2^24 absorption), [1e8, 1, -1e8] cancels the 1, and 1e20*1e20 overflows to Infinity.",
+  "steps": [
+   {
+    "sql": "SELECT inner_product('[4096, 1, 1]'::vector, '[4096, 1, 1]'::vector) AS absorb_front, inner_product('[1, 1, 4096]'::vector, '[1, 1, 4096]'::vector) AS keep_front"
+   },
+   {
+    "sql": "SELECT '[4096, 1, 1]'::vector <#> '[4096, 1, 1]'::vector AS neg_absorb, '[1, 1, 4096]'::vector <#> '[1, 1, 4096]'::vector AS neg_keep"
+   },
+   {
+    "sql": "SELECT inner_product('[1e8, 1, -1e8]'::vector, '[1e8, 1, 1e8]'::vector) AS cancel_f32"
+   },
+   {
+    "sql": "SELECT inner_product('[1e15, 2e15, -1e15]'::vector, '[3e15, -1e15, 2e15]'::vector) AS mag_1e30"
+   },
+   {
+    "sql": "SELECT inner_product('[1e20, 1e20]'::vector, '[1e20, 1e20]'::vector) AS ip_inf, '[1e20, 1e20]'::vector <#> '[1e20, 1e20]'::vector AS neg_ip_inf"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_inner_product_large_magnitudes",
+  "service": "pgvector",
+  "expect": "Halfvec inner product accumulates in float32, so 65504*65504 across 100 dims succeeds (~4.29e11) instead of overflowing float16 max 65504.",
+  "steps": [
+   {
+    "sql": "SELECT inner_product('[65504, -65504, 65504, -65504]'::halfvec, '[65504, -65504, -65504, 65504]'::halfvec) AS cancel_max"
+   },
+   {
+    "sql": "SELECT inner_product('[65504, 65504, 65504, 65504]'::halfvec, '[65504, 65504, 65504, 65504]'::halfvec) AS ip_4, '[65504, 65504, 65504, 65504]'::halfvec <#> '[65504, 65504, 65504, 65504]'::halfvec AS neg_ip_4"
+   },
+   {
+    "sql": "SELECT inner_product(array_fill(65504::real, ARRAY[100])::halfvec, array_fill(65504::real, ARRAY[100])::halfvec) AS ip_100, array_fill(65504::real, ARRAY[100])::halfvec <#> array_fill(-65504::real, ARRAY[100])::halfvec AS neg_ip_100"
+   },
+   {
+    "sql": "SELECT inner_product('[4096, 1, 1]'::halfvec, '[4096, 1, 1]'::halfvec) AS hv_absorb, inner_product('[1, 1, 4096]'::halfvec, '[1, 1, 4096]'::halfvec) AS hv_keep"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_inner_product_large_magnitudes",
+  "service": "pgvector",
+  "expect": "Large-magnitude sparsevec inner products (4096^2+1, 1e8 cancellation, 1e15, 1e20) test exact accumulator width (float32 vs float64) in sparsevec.",
+  "steps": [
+   {
+    "sql": "SELECT inner_product('{1:4096, 2:1, 3:1}/10000'::sparsevec, '{1:4096, 2:1, 3:1}/10000'::sparsevec) AS sp_front, inner_product('{1:1, 2:1, 3:4096}/10000'::sparsevec, '{1:1, 2:1, 3:4096}/10000'::sparsevec) AS sp_back"
+   },
+   {
+    "sql": "SELECT inner_product('{1:1e8, 500:1, 9999:-1e8}/10000'::sparsevec, '{1:1e8, 500:1, 9999:1e8}/10000'::sparsevec) AS sp_cancel"
+   },
+   {
+    "sql": "SELECT inner_product('{10:1e15, 20:2e15}/10000'::sparsevec, '{10:3e15, 20:-1e15}/10000'::sparsevec) AS sp_1e30, '{10:1e15, 20:2e15}/10000'::sparsevec <#> '{10:3e15, 20:-1e15}/10000'::sparsevec AS sp_neg_1e30"
+   },
+   {
+    "sql": "SELECT inner_product('{1:1e20, 2:1e20}/10000'::sparsevec, '{1:1e20, 2:1e20}/10000'::sparsevec) AS sp_1e40, '{1:1e20, 2:1e20}/10000'::sparsevec <#> '{1:1e20, 2:1e20}/10000'::sparsevec AS sp_neg_1e40"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_l1_distance_highdim_and_scale",
+  "service": "pgvector",
+  "expect": "l1_distance (<+>) on 100-dim vectors and mixed-scale components (1e8 vs 0.25) exposes float32 accumulation rounding and sign handling.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE l1_v (id int PRIMARY KEY, emb vector(100))"
+   },
+   {
+    "sql": "INSERT INTO l1_v VALUES (1, ARRAY(SELECT (CASE WHEN x % 2 = 0 THEN x::real ELSE -x::real END / 7::real) FROM generate_series(1, 100) AS x)::vector)"
+   },
+   {
+    "sql": "INSERT INTO l1_v VALUES (2, ARRAY(SELECT (x::real / 13::real) FROM generate_series(1, 100) AS x)::vector)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT a.emb <+> b.emb AS op_l1, l1_distance(a.emb, b.emb) AS fn_l1, a.emb <+> a.emb AS self_l1 FROM l1_v a JOIN l1_v b ON a.id = 1 AND b.id = 2"
+   },
+   {
+    "sql": "SELECT '[1e8, 0.25, 0.25]'::vector <+> '[0, 0, 0]'::vector AS front_large, '[0.25, 0.25, 1e8]'::vector <+> '[0, 0, 0]'::vector AS back_large"
+   },
+   {
+    "sql": "SELECT '[16777216, 1, 1]'::vector <+> '[0, 0, 0]'::vector AS l1_absorb, '[1, 1, 16777216]'::vector <+> '[0, 0, 0]'::vector AS l1_keep"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_l1_distance_extremes_and_vector_mix",
+  "service": "pgvector",
+  "expect": "Halfvec L1 distance computes differences in float32 (|65504 - (-65504)| = 131008 without float16 overflow) and implicitly downcasts mixed vector operands.",
+  "steps": [
+   {
+    "sql": "SELECT '[65504, -65504]'::halfvec <+> '[-65504, 65504]'::halfvec AS extreme_l1, l1_distance('[65504, -65504]'::halfvec, '[-65504, 65504]'::halfvec) AS fn_l1"
+   },
+   {
+    "sql": "SELECT array_fill(0.1::real, ARRAY[80])::halfvec <+> array_fill(-0.3::real, ARRAY[80])::halfvec AS hv80_l1"
+   },
+   {
+    "sql": "SELECT '[1, 2, 3]'::halfvec <+> '[1.0002, 2.0004, 3.0005]'::vector AS implicit_mix_l1, '[1, 2, 3]'::halfvec::vector <+> '[1.0002, 2.0004, 3.0005]'::vector AS explicit_vec_l1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_l1_distance_overlap_disjoint_cancel",
+  "service": "pgvector",
+  "expect": "Sparsevec L1 distance must merge sorted indices handling exact cancellation, opposite signs, non-overlapping indices, and all-zero sparsevec.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE l1_sp (id int PRIMARY KEY, v sparsevec(1000))"
+   },
+   {
+    "sql": "INSERT INTO l1_sp VALUES (1, '{1:2.5, 10:-3.25, 50:4.5, 200:-1.75, 999:0.125}/1000')"
+   },
+   {
+    "sql": "INSERT INTO l1_sp VALUES (2, '{1:2.5, 10:3.25, 50:1.5, 300:6.25, 999:-0.125}/1000')"
+   },
+   {
+    "sql": "INSERT INTO l1_sp VALUES (3, '{2:1.5, 11:-2.5, 51:3.5}/1000'), (4, '{}/1000')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT a.id AS aid, b.id AS bid, a.v <+> b.v AS op_l1, l1_distance(a.v, b.v) AS fn_l1 FROM l1_sp a CROSS JOIN l1_sp b WHERE a.id <= b.id ORDER BY aid, bid"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "halfvec_ordering_and_distinct",
+  "service": "pgvector",
+  "expect": "Distinct float32 inputs that round to identical float16 values collapse under halfvec DISTINCT and GROUP BY, with lexicographical float ordering.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE hv_ord (id int PRIMARY KEY, h halfvec(3))"
+   },
+   {
+    "sql": "INSERT INTO hv_ord VALUES (1, '[1, 2, 3]'::vector::halfvec), (2, '[1.0002, 2, 3]'::vector::halfvec), (3, '[2048, 0, 0]'::vector::halfvec), (4, '[2049, 0, 0]'::vector::halfvec), (5, '[-5.9604645e-8, 0, 0]'), (6, '[5.9604645e-8, 0, 0]'), (7, '[0, 0, 0]'), (8, '[-1, 99, 99]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, h FROM hv_ord ORDER BY h ASC, id"
+   },
+   {
+    "sql": "SELECT DISTINCT h FROM hv_ord ORDER BY h ASC"
+   },
+   {
+    "sql": "SELECT h, COUNT(*) AS cnt FROM hv_ord GROUP BY h ORDER BY h DESC"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_ordering_implicit_zeros",
+  "service": "pgvector",
+  "expect": "Sparsevec ordering compares full dense positions, so negative entries at later indices sort before implicit zeros ({1:1,3:-5}/5 < {1:1}/5 < {1:1,3:5}/5).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_ord (id int PRIMARY KEY, s sparsevec(5))"
+   },
+   {
+    "sql": "INSERT INTO sp_ord VALUES (1, '{1:1, 3:-5}/5'), (2, '{1:1}/5'), (3, '{1:1, 3:5}/5'), (4, '{1:1, 2:-0.1, 3:100}/5'), (5, '{1:1, 2:0.1, 3:-100}/5'), (6, '{}/5'), (7, '{5:-1}/5'), (8, '{5:1}/5')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, s FROM sp_ord ORDER BY s ASC, id"
+   },
+   {
+    "sql": "SELECT id, s FROM sp_ord ORDER BY s DESC, id"
+   },
+   {
+    "sql": "SELECT '{1:1, 3:-5}/5'::sparsevec < '{1:1}/5'::sparsevec AS neg_lt_zero, '{1:1}/5'::sparsevec < '{1:1, 3:5}/5'::sparsevec AS zero_lt_pos, '{5:-1}/5'::sparsevec < '{}/5'::sparsevec AS tail_neg_lt_empty"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_distinct_group_by_and_set_ops",
+  "service": "pgvector",
+  "expect": "Unsorted sparsevec literals and entries with explicit 0 or -0 canonicalize to equal values across DISTINCT, GROUP BY, UNION, INTERSECT, and EXCEPT.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_set1 (id int PRIMARY KEY, s sparsevec(10))"
+   },
+   {
+    "sql": "CREATE TABLE sp_set2 (id int PRIMARY KEY, s sparsevec(10))"
+   },
+   {
+    "sql": "INSERT INTO sp_set1 VALUES (1, '{5:2, 1:1}/10'), (2, '{1:1, 3:0, 5:2}/10'), (3, '{1:1, 2:-0, 5:2}/10'), (4, '{1:1, 5:-2}/10'), (5, '{2:0, 4:-0}/10')"
+   },
+   {
+    "sql": "INSERT INTO sp_set2 VALUES (1, '{1:1, 5:2}/10'), (2, '{}/10'), (3, '{9:3}/10')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT DISTINCT s FROM sp_set1 ORDER BY s"
+   },
+   {
+    "sql": "SELECT s, COUNT(*) AS cnt FROM sp_set1 GROUP BY s ORDER BY s"
+   },
+   {
+    "sql": "SELECT s FROM sp_set1 UNION SELECT s FROM sp_set2 ORDER BY s"
+   },
+   {
+    "sql": "SELECT s FROM sp_set1 INTERSECT SELECT s FROM sp_set2 ORDER BY s"
+   },
+   {
+    "sql": "SELECT s FROM sp_set1 EXCEPT SELECT s FROM sp_set2 ORDER BY s"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "vector_halfvec_diff_length_comparisons",
+  "service": "pgvector",
+  "expect": "Vector and halfvec comparisons check element values before dimensions (like PG arrays), while distance and arithmetic on mismatched lengths fail with 22000.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE diff_len (id int PRIMARY KEY, v vector, h halfvec)"
+   },
+   {
+    "sql": "INSERT INTO diff_len VALUES (1, '[1, 2]', '[1, 2]'), (2, '[1, 2, 0]', '[1, 2, 0]'), (3, '[1, 2, -999]', '[1, 2, -999]'), (4, '[1, 3]', '[1, 3]'), (5, '[1, 2, 9, 9]', '[1, 2, 9, 9]'), (6, '[1, 2]', '[1, 2]')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, v FROM diff_len ORDER BY v ASC, id"
+   },
+   {
+    "sql": "SELECT id, h FROM diff_len ORDER BY h ASC, id"
+   },
+   {
+    "sql": "SELECT '[1, 2]'::vector < '[1, 2, -999]'::vector AS shorter_lt, '[1, 3]'::vector > '[1, 2, 9]'::vector AS val_before_dim, '[1, 2]'::vector = '[1, 2, 0]'::vector AS neq_zero_pad"
+   },
+   {
+    "sql": "SELECT '[1, 2]'::halfvec < '[1, 2, -999]'::halfvec AS hv_shorter_lt, '[1, 3]'::halfvec > '[1, 2, 9]'::halfvec AS hv_val_before_dim"
+   },
+   {
+    "sql": "SELECT COUNT(DISTINCT v) AS dv, COUNT(DISTINCT h) AS dh FROM diff_len"
+   },
+   {
+    "sql": "SELECT '[1, 2]'::vector <-> '[1, 2, 0]'::vector"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '[1, 2]'::halfvec + '[1, 2, 0]'::halfvec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_diff_length_comparisons",
+  "service": "pgvector",
+  "expect": "Sparsevec comparisons compare shared positions first (including implicit zeros) and then dimension, while distance operators on mismatched dims fail with 22000.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE sp_difflen (id int PRIMARY KEY, s sparsevec)"
+   },
+   {
+    "sql": "INSERT INTO sp_difflen VALUES (1, '{1:1}/3'), (2, '{1:1}/5'), (3, '{1:2}/3'), (4, '{1:1, 4:9}/5'), (5, '{1:1, 3:-1}/3'), (6, '{}/3'), (7, '{}/5'), (8, '{4:-1}/5')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, s FROM sp_difflen ORDER BY s ASC, id"
+   },
+   {
+    "sql": "SELECT '{1:1}/3'::sparsevec < '{1:1}/5'::sparsevec AS shorter_lt, '{1:2}/3'::sparsevec > '{1:1, 4:9}/5'::sparsevec AS val_before_dim, '{1:1, 3:-1}/3'::sparsevec < '{1:1}/5'::sparsevec AS neg_before_dim, '{}/3'::sparsevec = '{}/5'::sparsevec AS empty_neq"
+   },
+   {
+    "sql": "SELECT '{1:1}/3'::sparsevec <-> '{1:1}/5'::sparsevec"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '{1:1}/3'::sparsevec <=> '{1:1}/5'::sparsevec"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "distance_casts_to_numeric_scale_and_text",
+  "service": "pgvector",
+  "expect": "Casting float8 distance results to numeric(p, s) applies PostgreSQL round-half-away-from-zero on top of float32 distances, and NaN casts cleanly to numeric(p, s) and text.",
+  "steps": [
+   {
+    "sql": "WITH v AS (SELECT ARRAY(SELECT (x::real / 7::real) FROM generate_series(1, 100) AS x)::vector AS a, ARRAY(SELECT ((101 - x)::real / 11::real) FROM generate_series(1, 100) AS x)::vector AS b) SELECT (a <-> b)::numeric(12, 6) AS l2_n6, (a <=> b)::numeric(10, 4) AS cos_n4, (a <#> b)::numeric(18, 2) AS ip_n2, (a <+> b)::numeric(12, 3) AS l1_n3, l2_norm(a)::numeric(10, 0) AS norm_n0 FROM v"
+   },
+   {
+    "sql": "WITH v AS (SELECT ARRAY(SELECT (x::real / 7::real) FROM generate_series(1, 100) AS x)::vector AS a, ARRAY(SELECT ((101 - x)::real / 11::real) FROM generate_series(1, 100) AS x)::vector AS b) SELECT (a <-> b)::text AS l2_t, (a <=> b)::text AS cos_t, (a <#> b)::text AS ip_t, (a <+> b)::text AS l1_t FROM v"
+   },
+   {
+    "sql": "SELECT ('[0.1, 0.2, 0.3]'::halfvec <-> '[0.4, 0.5, 0.6]'::halfvec)::numeric(10, 6) AS hv_n6, ('{1:0.1, 5:0.3}/10'::sparsevec <=> '{1:0.4, 5:0.6}/10'::sparsevec)::numeric(10, 6) AS sp_n6"
+   },
+   {
+    "sql": "SELECT ('{}/5'::sparsevec <=> '{1:1}/5'::sparsevec)::numeric(10, 4) AS nan_num, ('{}/5'::sparsevec <=> '{1:1}/5'::sparsevec)::text AS nan_txt"
+   },
+   {
+    "sql": "SELECT ('[1, 2]'::vector <-> '[1, 2]'::vector)::numeric(8, 4) AS zero_n4, ('[1, 2]'::vector <-> '[1, 2]'::vector)::text AS zero_txt"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

@@ -13,7 +13,8 @@ FLOORS = {"base.json": 0.92, "gemini_r1.json": 0.9, "features_0_2.json": 0.9, "j
           # its misses are listed in docs/limits.md, not fixed
           "holdout_a.json": 0.85, "holdout_b.json": 1.0,
           # pgvector (0.4.0): the base file and Gemini round 1, recorded with pgvector 0.8.7
-          "pgvector_base.json": 1.0, "pgvector_gemini_r1a.json": 1.0, "pgvector_gemini_r1b.json": 1.0}
+          "pgvector_base.json": 1.0, "pgvector_gemini_r1a.json": 1.0, "pgvector_gemini_r1b.json": 1.0,
+          "pgvector_gemini_r2a.json": 1.0}
 # the file of what differs between the versions (0.3.0): the plan text of EXPLAIN and two system catalog queries are
 # not simulated (docs/limits.md)
 VERSION_FLOORS = {("15", "versions_0_3.json"): 0.95, ("16", "versions_0_3.json"): 0.9, ("17", "versions_0_3.json"): 0.9,

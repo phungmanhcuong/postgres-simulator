@@ -1,0 +1,3350 @@
+[
+ {
+  "name": "halfvec_round_to_nearest_even",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "near_one"
+    ],
+    "rows": [
+     [
+      "[1,1.0019531,-1,-1.0019531]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "near_2048"
+    ],
+    "rows": [
+     [
+      "[2048,2052,2052,-2048,-2052,-2052]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "near_4096"
+    ],
+    "rows": [
+     [
+      "[4096,4104,4104,-4096,-4104,-4104]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "d_ties"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "eq_even"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_subnormals_and_underflow",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "subnormals"
+    ],
+    "rows": [
+     [
+      "[6.1035156e-05,6.097555e-05,5.9604645e-08,-5.9604645e-08]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "subnormal_rounding"
+    ],
+    "rows": [
+     [
+      "[5.9604645e-08,-5.9604645e-08,1.1920929e-07,1.1920929e-07]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "rounded_up_eq"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "subnormal_dist"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 5.96046447754e-08
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "underflow_in"
+    ],
+    "rows": [
+     [
+      "[0,0]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "underflow_cast"
+    ],
+    "rows": [
+     [
+      "[0,0]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_max_65504_and_above",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "rounded_to_max"
+    ],
+    "rows": [
+     [
+      "[65504,-65504,65504,-65504,65504,-65504,65504]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "eq_max"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "vec_cast_ok"
+    ],
+    "rows": [
+     [
+      "[65504]"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"65520\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"-65520\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"65536\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"70000\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_negative_zero",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "v",
+     "txt"
+    ],
+    "rows": [
+     [
+      1,
+      "[-0,0,1]",
+      "[-0,0,1]"
+     ],
+     [
+      2,
+      "[0,-0,1]",
+      "[0,-0,1]"
+     ],
+     [
+      3,
+      "[-0,-0,1]",
+      "[-0,-0,1]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "eq",
+     "lt",
+     "gt"
+    ],
+    "rows": [
+     [
+      true,
+      false,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "distinct_cnt"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "l2",
+     "l1"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sp",
+     "bq"
+    ],
+    "rows": [
+     [
+      "{3:1}/3",
+      "0010"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_casts_from_arrays_and_double_rounding",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "from_f8"
+    ],
+    "rows": [
+     [
+      "[1,1.0009766,65504]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "from_num"
+    ],
+    "rows": [
+     [
+      "[1,1.0009766,65504]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "from_f4"
+    ],
+    "rows": [
+     [
+      "[1,1.0019531,65504]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "from_int"
+    ],
+    "rows": [
+     [
+      "[2048,2052,65504,-65504]"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"65520\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_vector_implicit_cast_distances",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hv_l2_vec",
+     "vec_l2_hv"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "explicit_vec_l2"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.000200033187866
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hv_ip_vec",
+     "hv_cos_vec",
+     "hv_l1_vec"
+    ],
+    "rows": [
+     [
+      {
+       "$float": -14.005859375
+      },
+      {
+       "$float": 4.86161464419e-08
+      },
+      {
+       "$float": 0.001953125
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "explicit_70k_ok"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 69998.9997643
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"70000\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"70000\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_vector_implicit_cast_arithmetic",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "add_hv_vec"
+    ],
+    "rows": [
+     [
+      "[1,2,2048]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sub_vec_hv"
+    ],
+    "rows": [
+     [
+      "[1,2,2047]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "mul_hv_vec"
+    ],
+    "rows": [
+     [
+      "[2,1,2048]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "concat_hv_vec"
+    ],
+    "rows": [
+     [
+      "[1,2,1,2048]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "eq_hv_vec"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "\"70000\" is out of range for type halfvec"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_arithmetic_rounding_and_overflow",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value out of range: overflow"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value out of range: overflow"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value out of range: underflow"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_table_vs_vector_param_ranking",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "d_implicit",
+     "d_explicit"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 0.0001220703125
+      },
+      {
+       "$float": 0.000468982799126
+      }
+     ],
+     [
+      4,
+      {
+       "$float": 0.00050330879219
+      },
+      {
+       "$float": 0.000512910072637
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 0.00098416232279
+      },
+      {
+       "$float": 0.000626476132348
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 0.00098416232279
+      },
+      {
+       "$float": 0.00139812948205
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "c_implicit",
+     "c_explicit"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 9.69467706113e-08
+      },
+      {
+       "$float": 3.50206347255e-08
+      }
+     ],
+     [
+      4,
+      {
+       "$float": 7.48807834627e-08
+      },
+      {
+       "$float": 6.5356327239e-08
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 8.03122994775e-08
+      },
+      {
+       "$float": 6.846521583e-08
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_many_nnz_distances_and_norm",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "norm"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 8.91456046514
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 6.64320944314
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 9.79252224435
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "aid",
+     "bid",
+     "l2",
+     "neg_ip",
+     "cos",
+     "l1"
+    ],
+    "rows": [
+     [
+      1,
+      2,
+      {
+       "$float": 12.272514362
+      },
+      {
+       "$float": 13.5064935684
+      },
+      {
+       "$float": 1.22806820544
+      },
+      {
+       "$float": 81.8960952759
+      }
+     ],
+     [
+      1,
+      3,
+      {
+       "$float": 9.09173163074
+      },
+      {
+       "$float": -46.3516464233
+      },
+      {
+       "$float": 0.469029157509
+      },
+      {
+       "$float": 48.6593475342
+      }
+     ],
+     [
+      2,
+      3,
+      {
+       "$float": 12.5635949412
+      },
+      {
+       "$float": 8.90909099579
+      },
+      {
+       "$float": 1.13694963355
+      },
+      {
+       "$float": 83.2447509766
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_no_common_indices",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "aid",
+     "bid",
+     "ip",
+     "neg_ip",
+     "cos",
+     "l2",
+     "l1"
+    ],
+    "rows": [
+     [
+      1,
+      2,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": -0.0
+      },
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 37.7988821682
+      },
+      {
+       "$float": 248.0
+      }
+     ],
+     [
+      3,
+      4,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": -0.0
+      },
+      {
+       "$float": 1.0
+      },
+      {
+       "$float": 5.50567888639
+      },
+      {
+       "$float": 7.75
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_l2_normalize_many_nnz",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "raw_norm",
+     "unit_norm"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 15.8289467612
+      },
+      {
+       "$float": 0.999999992533
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 7.5
+      },
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "normed"
+    ],
+    "rows": [
+     [
+      2,
+      "{50:-1}/200"
+     ],
+     [
+      3,
+      "{}/200"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "raw_cos",
+     "norm_cos",
+     "norm_l2"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.894707668364
+      },
+      {
+       "$float": 0.894707672298
+      },
+      {
+       "$float": 1.33769021865
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_canonical_unsorted_and_zero_drop",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "canon"
+    ],
+    "rows": [
+     [
+      "{5:-3.75,10:1.25,50:2.5}/100"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "from_arr"
+    ],
+    "rows": [
+     [
+      "{2:1.5,5:-2.25}/6"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "from_hv"
+    ],
+    "rows": [
+     [
+      "{2:1.5,5:-2.25}/6"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "l2_diff",
+     "cos_diff",
+     "l1_diff",
+     "ip_diff"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_cosine_zero_norm_basic",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "left_zero",
+     "right_zero",
+     "both_zero"
+    ],
+    "rows": [
+     [
+      {
+       "$float": "nan"
+      },
+      {
+       "$float": "nan"
+      },
+      {
+       "$float": "nan"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "fn_cos",
+     "z_norm"
+    ],
+    "rows": [
+     [
+      {
+       "$float": "nan"
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "l2_z",
+     "l1_z",
+     "ip_z"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 5.0
+      },
+      {
+       "$float": 7.0
+      },
+      {
+       "$float": -0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "zz_l2",
+     "zz_l1",
+     "zz_ip"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_cosine_zero_norm_nan_ordering",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      2,
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      5,
+      {
+       "$float": 0.0100505063388
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      4,
+      {
+       "$float": 2.0
+      }
+     ],
+     [
+      1,
+      {
+       "$float": "nan"
+      }
+     ],
+     [
+      6,
+      {
+       "$float": "nan"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "d"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": "nan"
+      }
+     ],
+     [
+      6,
+      {
+       "$float": "nan"
+      }
+     ],
+     [
+      4,
+      {
+       "$float": 2.0
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 1.0
+      }
+     ],
+     [
+      5,
+      {
+       "$float": 0.0100505063388
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      6
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ],
+     [
+      3
+     ],
+     [
+      5
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_cosine_clamp_and_tiny_values",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "self_cos",
+     "opp_cos"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 2.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "tiny_cos",
+     "tiny_norm",
+     "tiny_l2"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.00464039626839
+      },
+      {
+       "$float": 2.23606804766e-22
+      },
+      {
+       "$float": 4.47644591611e-22
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "highdim_120_generate_series_vector",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42725",
+    "kind": "AmbiguousFunction",
+    "message": "function l2_norm(vector) is not unique"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "highdim_250_array_fill_precision",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42725",
+    "kind": "AmbiguousFunction",
+    "message": "function l2_norm(vector) is not unique"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "highdim_300_vector_halfvec_sparsevec",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42725",
+    "kind": "AmbiguousFunction",
+    "message": "function l2_norm(vector) is not unique"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "highdim_80_subvector_concat_arithmetic",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "v_roundtrip",
+     "h_roundtrip"
+    ],
+    "rows": [
+     [
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42725",
+    "kind": "AmbiguousFunction",
+    "message": "function l2_norm(vector) is not unique"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "vector_avg_and_sum_30_rows_tenth",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 30
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "v_avg",
+     "v_sum"
+    ],
+    "rows": [
+     [
+      "[0.1,0.2,0.3,0.7,0.33333334,0.14285715,0.15,0.05]",
+      "[2.9999993,5.9999986,9.000003,21.000002,9.999999,4.2857137,4.5000014,1.4999996]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "avg_err",
+     "sum_err"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 4.20624703512e-06
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sum_div_eq_avg",
+     "diff_l2"
+    ],
+    "rows": [
+     [
+      false,
+      {
+       "$float": 1.67140620009e-07
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "vector_sum_overflow_vs_avg_succeeds",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 35
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "avg_ok"
+    ],
+    "rows": [
+     [
+      "[1e+37,0.1,-1e+37]"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value out of range: overflow"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_avg_and_sum_30_rows",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 30
+   },
+   {
+    "ok": true,
+    "rowcount": 10
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "g1_avg",
+     "g1_sum"
+    ],
+    "rows": [
+     [
+      "[0.099975586,0.19995117,0.30004883,0.010002136,0.0010004044,1000]",
+      "[2.9921875,5.984375,9,0.30004883,0.03010559,29888]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "g2_avg"
+    ],
+    "rows": [
+     [
+      "[3000,0.099975586,-3000,0.19995117,0.30004883,1]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "g2_sum_ok"
+    ],
+    "rows": [
+     [
+      "[30016,1,-30016,2,3.0019531,10]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 15
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "g2_avg_25"
+    ],
+    "rows": [
+     [
+      "[3000,0.099975586,-3000,0.19995117,0.30004883,1]"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "value out of range: overflow"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "vector_halfvec_agg_empty_nulls_and_groups",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ev_avg",
+     "ev_sum",
+     "eh_avg",
+     "eh_sum"
+    ],
+    "rows": [
+     [
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "grp",
+     "v_avg",
+     "v_sum",
+     "h_avg",
+     "h_sum"
+    ],
+    "rows": [
+     [
+      1,
+      "[0.2,0.3,0.4]",
+      "[0.4,0.6,0.8]",
+      "[0.19995117,0.2998047,0.39990234]",
+      "[0.39990234,0.5996094,0.7998047]"
+     ],
+     [
+      2,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "expected 3 dimensions, not 2"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "different halfvec dimensions 3 and 2"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "vector_l2_normalize_then_distance",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42725",
+    "kind": "AmbiguousFunction",
+    "message": "function l2_norm(vector) is not unique"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_l2_normalize_then_distance",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "normed",
+     "unit_n"
+    ],
+    "rows": [
+     [
+      1,
+      "[0.70703125,0.70703125,0,0,0,0]",
+      {
+       "$float": 0.999893182772
+      }
+     ],
+     [
+      2,
+      "[0.1048584,0.2097168,0.31445312,0.4194336,0.5239258,0.62890625]",
+      {
+       "$float": 0.999901505925
+      }
+     ],
+     [
+      3,
+      "[0,0,0,0,0,0]",
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "norm_l2",
+     "norm_cos",
+     "raw_cos",
+     "norm_ip",
+     "norm_l1"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 1.24690033928
+      },
+      {
+       "$float": 0.777539833535
+      },
+      {
+       "$float": 0.777625205002
+      },
+      {
+       "$float": -0.222414493561
+      },
+      {
+       "$float": 2.98620605469
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_l2_normalize_then_distance",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "raw_n",
+     "unit_n"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$float": 5.0000001002e+20
+      },
+      {
+       "$float": 1.00000002384
+      }
+     ],
+     [
+      2,
+      {
+       "$float": 2.44948979187e+20
+      },
+      {
+       "$float": 1.00000003639
+      }
+     ],
+     [
+      3,
+      {
+       "$float": 10.6186205454
+      },
+      {
+       "$float": 1.00000000372
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "normed"
+    ],
+    "rows": [
+     [
+      1,
+      "{10:0.6,250:0.8}/500"
+     ],
+     [
+      2,
+      "{10:0.4082483,250:-0.4082483,400:0.8164966}/500"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "norm_l2",
+     "norm_cos",
+     "raw_cos",
+     "norm_ip",
+     "norm_l1"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 1.4708159506
+      },
+      {
+       "$float": 1.08164965361
+      },
+      {
+       "$float": "nan"
+      },
+      {
+       "$float": 0.0816496536136
+      },
+      {
+       "$float": 2.21649670601
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "vector_inner_product_large_magnitudes",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "absorb_front",
+     "keep_front"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 16777216.0
+      },
+      {
+       "$float": 16777218.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "neg_absorb",
+     "neg_keep"
+    ],
+    "rows": [
+     [
+      {
+       "$float": -16777216.0
+      },
+      {
+       "$float": -16777218.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "cancel_f32"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 272564224.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "mag_1e30"
+    ],
+    "rows": [
+     [
+      {
+       "$float": -1.00000001505e+30
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ip_inf",
+     "neg_ip_inf"
+    ],
+    "rows": [
+     [
+      {
+       "$float": "inf"
+      },
+      {
+       "$float": "-inf"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_inner_product_large_magnitudes",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "cancel_max"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ip_4",
+     "neg_ip_4"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 17163096064.0
+      },
+      {
+       "$float": -17163096064.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "ip_100",
+     "neg_ip_100"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 429077331968.0
+      },
+      {
+       "$float": 429077331968.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hv_absorb",
+     "hv_keep"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 16777216.0
+      },
+      {
+       "$float": 16777218.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_inner_product_large_magnitudes",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sp_front",
+     "sp_back"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 16777216.0
+      },
+      {
+       "$float": 16777218.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sp_cancel"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 272564224.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sp_1e30",
+     "sp_neg_1e30"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 9.9999993949e+29
+      },
+      {
+       "$float": -9.9999993949e+29
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sp_1e40",
+     "sp_neg_1e40"
+    ],
+    "rows": [
+     [
+      {
+       "$float": "inf"
+      },
+      {
+       "$float": "-inf"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "vector_l1_distance_highdim_and_scale",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "op_l1",
+     "fn_l1",
+     "self_l1"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 717.582397461
+      },
+      {
+       "$float": 717.582397461
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "front_large",
+     "back_large"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 100000000.0
+      },
+      {
+       "$float": 100000000.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "l1_absorb",
+     "l1_keep"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 16777216.0
+      },
+      {
+       "$float": 16777218.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_l1_distance_extremes_and_vector_mix",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "extreme_l1",
+     "fn_l1"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 262016.0
+      },
+      {
+       "$float": 262016.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hv80_l1"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 32.001953125
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "implicit_mix_l1",
+     "explicit_vec_l1"
+    ],
+    "rows": [
+     [
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.00110006332397
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_l1_distance_overlap_disjoint_cancel",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 10,
+    "columns": [
+     "aid",
+     "bid",
+     "op_l1",
+     "fn_l1"
+    ],
+    "rows": [
+     [
+      1,
+      1,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      1,
+      2,
+      {
+       "$float": 17.75
+      },
+      {
+       "$float": 17.75
+      }
+     ],
+     [
+      1,
+      3,
+      {
+       "$float": 19.625
+      },
+      {
+       "$float": 19.625
+      }
+     ],
+     [
+      1,
+      4,
+      {
+       "$float": 12.125
+      },
+      {
+       "$float": 12.125
+      }
+     ],
+     [
+      2,
+      2,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      2,
+      3,
+      {
+       "$float": 21.125
+      },
+      {
+       "$float": 21.125
+      }
+     ],
+     [
+      2,
+      4,
+      {
+       "$float": 13.625
+      },
+      {
+       "$float": 13.625
+      }
+     ],
+     [
+      3,
+      3,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ],
+     [
+      3,
+      4,
+      {
+       "$float": 7.5
+      },
+      {
+       "$float": 7.5
+      }
+     ],
+     [
+      4,
+      4,
+      {
+       "$float": 0.0
+      },
+      {
+       "$float": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "halfvec_ordering_and_distinct",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 8
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 8,
+    "columns": [
+     "id",
+     "h"
+    ],
+    "rows": [
+     [
+      8,
+      "[-1,99,99]"
+     ],
+     [
+      5,
+      "[-5.9604645e-08,0,0]"
+     ],
+     [
+      7,
+      "[0,0,0]"
+     ],
+     [
+      6,
+      "[5.9604645e-08,0,0]"
+     ],
+     [
+      1,
+      "[1,2,3]"
+     ],
+     [
+      2,
+      "[1,2,3]"
+     ],
+     [
+      3,
+      "[2048,0,0]"
+     ],
+     [
+      4,
+      "[2048,0,0]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "h"
+    ],
+    "rows": [
+     [
+      "[-1,99,99]"
+     ],
+     [
+      "[-5.9604645e-08,0,0]"
+     ],
+     [
+      "[0,0,0]"
+     ],
+     [
+      "[5.9604645e-08,0,0]"
+     ],
+     [
+      "[1,2,3]"
+     ],
+     [
+      "[2048,0,0]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "h",
+     "cnt"
+    ],
+    "rows": [
+     [
+      "[2048,0,0]",
+      2
+     ],
+     [
+      "[1,2,3]",
+      2
+     ],
+     [
+      "[5.9604645e-08,0,0]",
+      1
+     ],
+     [
+      "[0,0,0]",
+      1
+     ],
+     [
+      "[-5.9604645e-08,0,0]",
+      1
+     ],
+     [
+      "[-1,99,99]",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_ordering_implicit_zeros",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 8
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 8,
+    "columns": [
+     "id",
+     "s"
+    ],
+    "rows": [
+     [
+      7,
+      "{5:-1}/5"
+     ],
+     [
+      6,
+      "{}/5"
+     ],
+     [
+      8,
+      "{5:1}/5"
+     ],
+     [
+      4,
+      "{1:1,2:-0.1,3:100}/5"
+     ],
+     [
+      1,
+      "{1:1,3:-5}/5"
+     ],
+     [
+      2,
+      "{1:1}/5"
+     ],
+     [
+      3,
+      "{1:1,3:5}/5"
+     ],
+     [
+      5,
+      "{1:1,2:0.1,3:-100}/5"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 8,
+    "columns": [
+     "id",
+     "s"
+    ],
+    "rows": [
+     [
+      5,
+      "{1:1,2:0.1,3:-100}/5"
+     ],
+     [
+      3,
+      "{1:1,3:5}/5"
+     ],
+     [
+      2,
+      "{1:1}/5"
+     ],
+     [
+      1,
+      "{1:1,3:-5}/5"
+     ],
+     [
+      4,
+      "{1:1,2:-0.1,3:100}/5"
+     ],
+     [
+      8,
+      "{5:1}/5"
+     ],
+     [
+      6,
+      "{}/5"
+     ],
+     [
+      7,
+      "{5:-1}/5"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "neg_lt_zero",
+     "zero_lt_pos",
+     "tail_neg_lt_empty"
+    ],
+    "rows": [
+     [
+      true,
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_distinct_group_by_and_set_ops",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "s"
+    ],
+    "rows": [
+     [
+      "{}/10"
+     ],
+     [
+      "{1:1,5:-2}/10"
+     ],
+     [
+      "{1:1,5:2}/10"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "s",
+     "cnt"
+    ],
+    "rows": [
+     [
+      "{}/10",
+      1
+     ],
+     [
+      "{1:1,5:-2}/10",
+      1
+     ],
+     [
+      "{1:1,5:2}/10",
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "s"
+    ],
+    "rows": [
+     [
+      "{}/10"
+     ],
+     [
+      "{9:3}/10"
+     ],
+     [
+      "{1:1,5:-2}/10"
+     ],
+     [
+      "{1:1,5:2}/10"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "s"
+    ],
+    "rows": [
+     [
+      "{}/10"
+     ],
+     [
+      "{1:1,5:2}/10"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "s"
+    ],
+    "rows": [
+     [
+      "{1:1,5:-2}/10"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "vector_halfvec_diff_length_comparisons",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 6
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "v"
+    ],
+    "rows": [
+     [
+      1,
+      "[1,2]"
+     ],
+     [
+      6,
+      "[1,2]"
+     ],
+     [
+      3,
+      "[1,2,-999]"
+     ],
+     [
+      2,
+      "[1,2,0]"
+     ],
+     [
+      5,
+      "[1,2,9,9]"
+     ],
+     [
+      4,
+      "[1,3]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "h"
+    ],
+    "rows": [
+     [
+      1,
+      "[1,2]"
+     ],
+     [
+      6,
+      "[1,2]"
+     ],
+     [
+      3,
+      "[1,2,-999]"
+     ],
+     [
+      2,
+      "[1,2,0]"
+     ],
+     [
+      5,
+      "[1,2,9,9]"
+     ],
+     [
+      4,
+      "[1,3]"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "shorter_lt",
+     "val_before_dim",
+     "neq_zero_pad"
+    ],
+    "rows": [
+     [
+      true,
+      true,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "hv_shorter_lt",
+     "hv_val_before_dim"
+    ],
+    "rows": [
+     [
+      true,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "dv",
+     "dh"
+    ],
+    "rows": [
+     [
+      5,
+      5
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "different vector dimensions 2 and 3"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "different halfvec dimensions 2 and 3"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "sparsevec_diff_length_comparisons",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 8
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 8,
+    "columns": [
+     "id",
+     "s"
+    ],
+    "rows": [
+     [
+      6,
+      "{}/3"
+     ],
+     [
+      8,
+      "{4:-1}/5"
+     ],
+     [
+      7,
+      "{}/5"
+     ],
+     [
+      5,
+      "{1:1,3:-1}/3"
+     ],
+     [
+      1,
+      "{1:1}/3"
+     ],
+     [
+      2,
+      "{1:1}/5"
+     ],
+     [
+      4,
+      "{1:1,4:9}/5"
+     ],
+     [
+      3,
+      "{1:2}/3"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "shorter_lt",
+     "val_before_dim",
+     "neg_before_dim",
+     "empty_neq"
+    ],
+    "rows": [
+     [
+      true,
+      true,
+      true,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "different sparsevec dimensions 3 and 5"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22000",
+    "kind": "DataException",
+    "message": "different sparsevec dimensions 3 and 5"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "distance_casts_to_numeric_scale_and_text",
+  "service": "pgvector",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42725",
+    "kind": "AmbiguousFunction",
+    "message": "function l2_norm(vector) is not unique"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]
