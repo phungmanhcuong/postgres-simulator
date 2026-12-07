@@ -799,6 +799,73 @@ def install(db, fail, version=17):
     db.create_function("pg_array", -1, lambda *items: json.dumps(list(items)), deterministic=True)
     fn("pg_array_length", 1, lambda a: None if a is None else (len(json.loads(a)) or None))
 
+    # arrays (kept as JSON lists): subscripts, operators and functions, as recorded on 15/16/17 (features_0_5.json)
+    def items(a):
+        return None if a is None else json.loads(a)
+
+    def get(a, i):
+        a = items(a)
+        if a is None or i is None or not 1 <= int(i) <= len(a):
+            return None
+        x = a[int(i) - 1]
+        return json.dumps(x) if isinstance(x, (list, dict)) else x
+
+    def contains(a, b):
+        a, b = items(a), items(b)
+        if a is None or b is None:
+            return None
+        return int(all(x is not None and x in a for x in b))
+
+    def overlaps(a, b):
+        a, b = items(a), items(b)
+        if a is None or b is None:
+            return None
+        return int(any(x is not None and x in a for x in b))
+
+    def any_equal(x, a):
+        a = items(a)
+        if a is None:
+            return None
+        if x is not None and any(y == x or str(y) == str(x) for y in a if y is not None):
+            return 1
+        return None if x is None or None in a else 0
+
+    def append(a, x):
+        return json.dumps((items(a) or []) + [x])
+
+    def remove(a, x):
+        a = items(a)
+        return None if a is None else json.dumps([y for y in a if not (y == x or (x is None and y is None))])
+
+    def position(a, x):
+        a = items(a)
+        if a is None:
+            return None
+        return next((i for i, y in enumerate(a, 1) if y == x or (y is not None and x is not None and str(y) == str(x))), None)
+
+    def to_string(a, sep, null=None):
+        a = items(a)
+        if a is None or sep is None:
+            return None
+        return sep.join(str(y) if y is not None else null for y in a if y is not None or null is not None)
+
+    def concat(a, b):
+        if a is None or b is None:
+            return b if a is None else a
+        return json.dumps(items(a) + items(b))
+
+    fn("pg_array_get", 2, get)
+    fn("pg_array_contains", 2, contains)
+    fn("pg_array_overlaps", 2, overlaps)
+    fn("pg_array_any", 2, any_equal)
+    fn("pg_array_append", 2, append)
+    fn("pg_array_remove", 2, remove)
+    fn("pg_array_position", 2, position)
+    fn("pg_array_to_string", 2, to_string)
+    fn("pg_array_to_string", 3, to_string)
+    fn("pg_array_concat", 2, concat)
+    fn("pg_cardinality", 1, lambda a: None if a is None else len(json.loads(a)))
+
     class BoolAgg:
         def __init__(self):
             self.seen, self.all, self.any = False, True, False

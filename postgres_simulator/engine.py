@@ -213,8 +213,18 @@ class Typer:
             return JSONB, None
         if isinstance(e, exp.JSONArrayAgg):
             return JSON, None
-        if isinstance(e, (exp.ArrayContainsAll, exp.JSONBContainsTopKey)):
+        if isinstance(e, (exp.ArrayContainsAll, exp.JSONBContainsTopKey, exp.ArrayContainedBy, exp.ArrayOverlaps)):
             return BOOL, None
+        if isinstance(e, exp.Bracket):
+            k, s = self.of(e.this)
+            if isinstance(k, str) and k.startswith("array:") and not isinstance((e.expressions or [None])[0], exp.Slice):
+                return (None if k[6:] == "None" else k[6:]), s
+        if isinstance(e, (exp.ArrayAppend, exp.ArrayRemove, exp.ArrayConcat)):
+            return self.of(e.this)
+        if isinstance(e, exp.ArrayPosition):
+            return INT, None
+        if isinstance(e, exp.ArrayToString):
+            return TEXT, None
         if isinstance(e, exp.DPipe) and JSONB in (self.of(e.this)[0], self.of(e.expression)[0]):
             return JSONB, None
         if isinstance(e, exp.Sub) and self.of(e.this)[0] == JSONB:
@@ -381,6 +391,10 @@ def colname(e) -> str:
         return e.alias
     if "pgname" in e.meta:
         return e.meta["pgname"]
+    if isinstance(e, exp.Bracket):                 # tags[1] is named after the array
+        return colname(e.this)
+    if isinstance(e, exp.ArraySize) and e.args.get("expression") is None:
+        return "cardinality"
     if isinstance(e, exp.Column):
         return e.name
     if isinstance(e, (exp.Cast, exp.TryCast)):
@@ -415,7 +429,9 @@ def colname(e) -> str:
         return e.args["default"].name
     if isinstance(e, exp.Subquery) and isinstance(e.this, exp.Select) and len(e.this.selects) == 1:
         return colname(e.this.selects[0])
-    names = {exp.Uuid: "gen_random_uuid", exp.ArrayAgg: "array_agg", exp.Array: "array", exp.ArraySize: "array_length",
+    names = {exp.Uuid: "gen_random_uuid", exp.ArrayAgg: "array_agg", exp.Array: "array", exp.ArraySize: "array_length", exp.ArrayAppend: "array_append",
+             exp.ArrayRemove: "array_remove", exp.ArrayPosition: "array_position", exp.ArrayToString: "array_to_string",
+             exp.ArrayConcat: "array_cat",
              exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.JSONArrayAgg: "json_agg", exp.CurrentSchema: "current_schema", exp.CurrentVersion: "version",
              exp.JSONBObjectAgg: "jsonb_object_agg", exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
              exp.Upper: "upper", exp.Lower: "lower", exp.Length: "length", exp.Round: "round", exp.Abs: "abs",
@@ -2182,7 +2198,41 @@ class Database:
                     return call("pg_json_build_object", *parts)
             return None
 
+        def is_array(x):
+            k = typer.of(x)[0]
+            return isinstance(k, str) and k.startswith("array:")
+
+        def rewrite_array(node):
+            """Subscripts, @> <@ &&, = ANY(array) and the array functions over arrays kept as JSON lists."""
+            if isinstance(node, exp.Bracket) and is_array(node.this) and len(node.expressions) == 1 \
+                    and not isinstance(node.expressions[0], exp.Slice):
+                index = node.expressions[0]
+                if isinstance(index, exp.Literal) and not index.is_string:    # sqlglot made a literal 0-based
+                    index = exp.Literal.number(int(index.name) + 1)
+                return call("pg_array_get", node.this, index)
+            pairs = {exp.ArrayContainsAll: ("pg_array_contains", False), exp.ArrayContainedBy: ("pg_array_contains", True),
+                     exp.ArrayOverlaps: ("pg_array_overlaps", False)}
+            if type(node) in pairs and (is_array(node.this) or is_array(node.expression)):
+                name, flip = pairs[type(node)]
+                return call(name, *((node.expression, node.this) if flip else (node.this, node.expression)))
+            if isinstance(node, exp.EQ) and isinstance(node.expression, exp.Any) and is_array(node.expression.this):
+                return call("pg_array_any", node.this, node.expression.this)
+            simple = {exp.ArrayAppend: "pg_array_append", exp.ArrayRemove: "pg_array_remove",
+                      exp.ArrayPosition: "pg_array_position", exp.ArrayConcat: "pg_array_concat"}
+            if type(node) in simple:
+                rest = node.expressions if isinstance(node, exp.ArrayConcat) else [node.expression]
+                return call(simple[type(node)], node.this, *rest)
+            if isinstance(node, exp.ArrayToString):
+                return call("pg_array_to_string", node.this, node.expression,
+                            *([node.args["null"]] if node.args.get("null") is not None else []))
+            if isinstance(node, exp.ArraySize) and node.args.get("expression") is None:    # cardinality(a)
+                return call("pg_cardinality", node.this)
+            return None
+
         def rewrite(node):
+            done = rewrite_array(node)
+            if done is not None:
+                return done
             done = self._vector_rewrite(node, typer, call)
             if done is not None:
                 return done
