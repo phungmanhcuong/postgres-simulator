@@ -28,6 +28,11 @@ All notable changes to this project are documented here. The format is based on
   (recorded).
 - Errors of codes 22023, 42704, 55P02, 55000, 42830 raised the base `Error`; they are psycopg's classes now
   (`InvalidParameterValue`, `UndefinedObject`, `CantChangeRuntimeParam`, ...).
+- From the Gemini review of the diff, recorded on 15/16/17 first (r4_checks: first run 6 of 7 scenarios): a
+  session SET after SET LOCAL wins at commit; `SHOW` sees names set with `set_config`; memory settings of 0 print
+  `0`; one-letter booleans (`t`, `f`); `SHOW TIME ZONE`; `x = ANY('{}')` is false even for NULL; boolean arrays
+  print `t,f`; a self-reference finds a named `CONSTRAINT ... PRIMARY KEY`. The planted claim (SET LOCAL outside a
+  transaction is an error; PostgreSQL only warns) was rejected.
 - `version()` returned SQLite's version (`3.43.2`); it is PostgreSQL's string of each version now.
 - `tags[1]` returned the whole array; `cardinality()` of an empty array is 0 (was NULL).
 - docs/limits.md listed ENUM, generated columns, arrays, SET/SHOW and more as not simulated; README said

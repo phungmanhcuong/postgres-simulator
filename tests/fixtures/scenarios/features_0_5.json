@@ -373,5 +373,80 @@
     "sql": "SELECT count(*) FROM emp"
    }
   ]
+ },
+ {
+  "name": "r4_checks",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SET LOCAL work_mem = '8MB'"
+   },
+   {
+    "sql": "SET work_mem = '16MB'"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW work_mem"
+   },
+   {
+    "sql": "SET LOCAL work_mem = '8MB'"
+   },
+   {
+    "sql": "RESET work_mem"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW work_mem"
+   },
+   {
+    "sql": "SELECT set_config('my.flag', 'on', false)"
+   },
+   {
+    "sql": "SHOW my.flag"
+   },
+   {
+    "sql": "SELECT current_setting('my.flag')"
+   },
+   {
+    "sql": "SET temp_file_limit = 0"
+   },
+   {
+    "sql": "SHOW temp_file_limit"
+   },
+   {
+    "sql": "SET enable_seqscan = 't'"
+   },
+   {
+    "sql": "SHOW enable_seqscan"
+   },
+   {
+    "sql": "SET enable_seqscan = 'of'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW TIME ZONE"
+   },
+   {
+    "sql": "SELECT NULL::int = ANY('{}'::int[]), 1 = ANY('{}'::int[]), NULL::int = ANY('{1}'::int[])"
+   },
+   {
+    "sql": "SELECT array_to_string(ARRAY[true, false], ',')"
+   },
+   {
+    "sql": "CREATE TABLE node (id INT, parent INT REFERENCES node, CONSTRAINT node_pk PRIMARY KEY (id))"
+   },
+   {
+    "sql": "INSERT INTO node VALUES (1, NULL), (2, 1)"
+   },
+   {
+    "sql": "SELECT count(*) FROM node"
+   }
+  ]
  }
 ]

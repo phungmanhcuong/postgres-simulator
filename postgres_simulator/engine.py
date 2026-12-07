@@ -534,6 +534,7 @@ class Database:
         self._raw = None
         self.state = "idle"             # idle | open | failed
         self.settings = settings.Settings(self.version)
+        self.settings.in_transaction = lambda: self.state == "open"
         self.autocommit = False
         self._session_functions()
 
@@ -853,6 +854,8 @@ class Database:
             if isinstance(item, exp.ColumnDef) and any(isinstance(c.kind, exp.PrimaryKeyColumnConstraint)
                                                        for c in item.args.get("constraints") or []):
                 return [item.name]
+            if isinstance(item, exp.Constraint) and item.expressions and isinstance(item.expressions[0], exp.PrimaryKey):
+                return [c.name for c in item.expressions[0].expressions]      # CONSTRAINT name PRIMARY KEY (...)
             if isinstance(item, exp.PrimaryKey):
                 return [c.name for c in item.expressions]
         raise errors.Error(f'there is no primary key for referenced table "{tree.this.this.name}"', "42830")
@@ -862,7 +865,7 @@ class Database:
         m_zone = re.fullmatch(r"(?is)SET\s+(?:(LOCAL|SESSION)\s+)?TIME\s+ZONE\s+(.+?)", head)
         m_set = re.fullmatch(r"(?is)SET\s+(?:(LOCAL|SESSION)\s+)?(\w+)\s*(?:=|\s+TO\s+|\s+TO)\s*(.+?)", head)
         m_reset = re.fullmatch(r"(?is)RESET\s+(\w+)", head)
-        m_show = re.fullmatch(r"(?is)SHOW\s+(\w+)", head)
+        m_show = re.fullmatch(r"(?is)SHOW\s+(\w+)", re.sub(r"(?is)^SHOW\s+TIME\s+ZONE$", "SHOW TimeZone", head))
         if m_set and m_set.group(2).upper() in ("TRANSACTION", "SESSION", "CONSTRAINTS", "ROLE"):
             m_set = None
         if m_show and (m_show.group(1).lower() in ("server_version", "server_version_num", "all")
@@ -940,6 +943,8 @@ class Database:
                 return [name], [(self.pgv["gucs"][name],)], 1
             if name in pgvector.GUCS and self.pgv_loaded:
                 return [name], [(pgvector.GUCS[name][3],)], 1
+            if name in self.settings.custom:          # set with set_config()
+                return [name], [(self.settings.custom[name],)], 1
             if name in self.placeholders:
                 return [name], [("",)], 1
             raise errors.Error(f'unrecognized configuration parameter "{name}"', "42704")
@@ -2239,7 +2244,8 @@ class Database:
                 rest = node.expressions if isinstance(node, exp.ArrayConcat) else [node.expression]
                 return call(simple[type(node)], node.this, *rest)
             if isinstance(node, exp.ArrayToString):
-                return call("pg_array_to_string", node.this, node.expression,
+                boolean = typer.of(node.this)[0] == f"array:{BOOL}"      # SQLite keeps booleans as 1 and 0
+                return call("pg_array_to_string_bool" if boolean else "pg_array_to_string", node.this, node.expression,
                             *([node.args["null"]] if node.args.get("null") is not None else []))
             if isinstance(node, exp.ArraySize) and node.args.get("expression") is None:    # cardinality(a)
                 return call("pg_cardinality", node.this)

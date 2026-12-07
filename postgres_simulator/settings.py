@@ -35,11 +35,12 @@ class Settings:
         self.values = {k: row[0] for k, row in self.catalog.items()}
         self.custom: dict = {}             # dotted names (my.flag) set by the session
         self.saved = None                  # values when the transaction began, for ROLLBACK
+        self.in_transaction = lambda: True # the engine tells whether a transaction is open
         self.local = None                  # values before the first SET LOCAL, for the end of the transaction
 
     # ------------------------------------------------------------------------------------------- transactions
     def _remember(self):
-        if self.saved is None:
+        if self.saved is None and self.in_transaction():
             self.saved = (dict(self.values), dict(self.custom))
 
     def end(self, committed: bool):
@@ -117,6 +118,8 @@ class Settings:
             if self.local is None:
                 self.local = ({}, {})
             self.local[0].setdefault(real, self.values[real])
+        elif self.local is not None:                  # a session SET after SET LOCAL wins at commit (recorded)
+            self.local[0].pop(real, None)
         self.values[real] = value
         return value
 
@@ -157,9 +160,9 @@ class Settings:
         text = items[0][1]
         if kind == "bool":
             word = text.strip().lower()
-            if word in TRUE or (len(word) > 1 and any(w.startswith(word) for w in ("true", "yes")) or word == "on"):
-                return "on"
-            if word in FALSE or (len(word) > 1 and any(w.startswith(word) for w in ("false",)) or word in ("of", "off")):
+            if word and (any(w.startswith(word) for w in ("true", "yes")) or word in ("on", "1")):
+                return "on"                           # PostgreSQL takes any prefix of true/yes/false/no (recorded)
+            if word and (any(w.startswith(word) for w in ("false", "no")) or word in ("of", "off", "0")):
                 return "off"
             raise bad(f'parameter "{real}" requires a Boolean value')
         if kind == "enum":
@@ -205,7 +208,7 @@ class Settings:
     @staticmethod
     def _units(value: int, unit) -> str:
         """An integer setting as SHOW prints it: in the largest unit that divides it exactly."""
-        if not unit or value in (0, -1) and unit in ("ms", "s", "min"):
+        if not unit or value in (0, -1):
             return str(value)
         family, scale = BASE.get(unit, (None, 1))
         if family is None:

@@ -826,6 +826,8 @@ def install(db, fail, version=17):
         a = items(a)
         if a is None:
             return None
+        if not a:                                     # nothing equals anything in an empty array, NULL neither
+            return 0
         if x is not None and any(y == x or str(y) == str(x) for y in a if y is not None):
             return 1
         return None if x is None or None in a else 0
@@ -847,7 +849,9 @@ def install(db, fail, version=17):
         a = items(a)
         if a is None or sep is None:
             return None
-        return sep.join(str(y) if y is not None else null for y in a if y is not None or null is not None)
+        def shown(y):
+            return ("t" if y else "f") if isinstance(y, bool) else str(y)
+        return sep.join(shown(y) if y is not None else null for y in a if y is not None or null is not None)
 
     def concat(a, b):
         if a is None or b is None:
@@ -863,6 +867,12 @@ def install(db, fail, version=17):
     fn("pg_array_position", 2, position)
     fn("pg_array_to_string", 2, to_string)
     fn("pg_array_to_string", 3, to_string)
+
+    def to_string_bool(a, sep, null=None):
+        a = items(a)
+        return None if a is None else to_string(json.dumps([None if y is None else bool(y) for y in a]), sep, null)
+    fn("pg_array_to_string_bool", 2, to_string_bool)
+    fn("pg_array_to_string_bool", 3, to_string_bool)
     fn("pg_array_concat", 2, concat)
     from . import srf
     fn("pg_srf_arg", 2, srf.arg)
