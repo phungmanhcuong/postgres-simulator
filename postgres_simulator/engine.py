@@ -20,7 +20,7 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions, modern, pgvector, settings, settings_data, sqljson, versions
+from . import errors, functions, modern, pgvector, settings, settings_data, sqljson, srf, versions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
@@ -784,6 +784,7 @@ class Database:
                 text = re.sub(r"(?i)\bOVERRIDING\s+(SYSTEM|USER)\s+VALUE\b", "", text)
             try:
                 trees = [t for t in sqlglot.parse(text, read="postgres") if t is not None]
+                trees = [srf.rewrite(t) for t in trees]         # JSON set-returning functions as json_each
             except sqlglot.errors.SqlglotError as e:
                 if "number of provided arguments" in str(e):
                     raise errors.UndefinedFunction("function with these argument types does not exist") from None

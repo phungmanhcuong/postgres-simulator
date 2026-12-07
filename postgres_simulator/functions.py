@@ -864,6 +864,10 @@ def install(db, fail, version=17):
     fn("pg_array_to_string", 2, to_string)
     fn("pg_array_to_string", 3, to_string)
     fn("pg_array_concat", 2, concat)
+    from . import srf
+    fn("pg_srf_arg", 2, srf.arg)
+    fn("pg_srf_value", 2, srf.value)
+    fn("pg_srf_text", 2, srf.text)
     fn("pg_cardinality", 1, lambda a: None if a is None else len(json.loads(a)))
 
     class BoolAgg:
