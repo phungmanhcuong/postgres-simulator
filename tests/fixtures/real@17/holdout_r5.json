@@ -1,0 +1,2793 @@
+[
+ {
+  "name": "guc_three_way_presence_matrix",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "has_lc",
+     "fpm",
+     "dpq",
+     "ost",
+     "tt"
+    ],
+    "rows": [
+     [
+      false,
+      null,
+      "off",
+      null,
+      "0"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"old_snapshot_threshold\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "debug_parallel_query"
+    ],
+    "rows": [
+     [
+      "off"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "0"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"force_parallel_mode\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "0"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_debug_parallel_query_enum_savepoint",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "debug_parallel_query"
+    ],
+    "rows": [
+     [
+      "regress"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "debug_parallel_query"
+    ],
+    "rows": [
+     [
+      "on"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "debug_parallel_query"
+    ],
+    "rows": [
+     [
+      "on"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"debug_parallel_query\": \"always\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "debug_parallel_query"
+    ],
+    "rows": [
+     [
+      "on"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_force_parallel_mode_legacy_savepoint",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"force_parallel_mode\""
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting",
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "off",
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"force_parallel_mode\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"force_parallel_mode\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"force_parallel_mode\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "on"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_transaction_timeout_units_and_bounds",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "15s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "12500ms"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "2min"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "-5000 ms is outside the valid range for parameter \"transaction_timeout\" (0 ms .. 2147483647 ms)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"transaction_timeout\": \"2147483648ms\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"transaction_timeout\": \"16MB\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"transaction_timeout\": \"true\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_transaction_timeout_local_session_precedence",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "45s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "30s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config"
+    ],
+    "rows": [
+     [
+      "90s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config"
+    ],
+    "rows": [
+     [
+      "2min"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "2min"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "90s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "30s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "0"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "guc_old_snapshot_threshold_cant_change_vs_removed",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"old_snapshot_threshold\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"old_snapshot_threshold\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"old_snapshot_threshold\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"old_snapshot_threshold\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"old_snapshot_threshold\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"old_snapshot_threshold\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_lc_collate_readonly_vs_removed",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      false
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"lc_collate\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"lc_collate\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"lc_collate\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"lc_collate\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"lc_collate\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_custom_dotted_commit_empty_and_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting"
+    ],
+    "rows": [
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting",
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "acme",
+      "16MB"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "is_empty",
+     "is_null",
+     "current_setting"
+    ],
+    "rows": [
+     [
+      true,
+      false,
+      "16MB"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"work_mem\": \"10ms\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting",
+     "has_lc",
+     "ost",
+     "tt"
+    ],
+    "rows": [
+     [
+      "1GB",
+      false,
+      null,
+      "0"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "still_empty",
+     "current_setting"
+    ],
+    "rows": [
+     [
+      true,
+      "4MB"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_set_config_null_savepoint_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config",
+     "set_config"
+    ],
+    "rows": [
+     [
+      "30s",
+      "t1"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"force_parallel_mode\""
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config"
+    ],
+    "rows": [
+     [
+      "regress"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config"
+    ],
+    "rows": [
+     [
+      "1min"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config",
+     "set_config"
+    ],
+    "rows": [
+     [
+      "0",
+      ""
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting",
+     "trace_empty"
+    ],
+    "rows": [
+     [
+      "0",
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "guc_local_then_session_override_and_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "45s"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "parameter \"enable_seqscan\" requires a Boolean value"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"statement_timeout\": \"4MB\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"no_such_plain_guc\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "90s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_nondecimal_literals_null_any_all",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "vals",
+     "vals",
+     "vals",
+     "array_position",
+     "array_positions"
+    ],
+    "rows": [
+     [
+      1,
+      16,
+      null,
+      null,
+      5,
+      [
+       5
+      ]
+     ],
+     [
+      2,
+      16,
+      null,
+      null,
+      null,
+      []
+     ],
+     [
+      3,
+      null,
+      null,
+      null,
+      null,
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "eq_any",
+     "neq_all",
+     "contains_15",
+     "overlaps_1k"
+    ],
+    "rows": [
+     [
+      1,
+      true,
+      null,
+      true,
+      true
+     ],
+     [
+      2,
+      true,
+      true,
+      true,
+      false
+     ],
+     [
+      3,
+      false,
+      true,
+      false,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "cardinality",
+     "array_length"
+    ],
+    "rows": [
+     [
+      2,
+      3,
+      3
+     ],
+     [
+      3,
+      0,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_pg_input_is_valid_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "with_null",
+     "skip_null",
+     "cardinality",
+     "array_length"
+    ],
+    "rows": [
+     [
+      1,
+      "a,<nil>,c",
+      "a,c",
+      3,
+      3
+     ],
+     [
+      2,
+      "",
+      "",
+      0,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "v_int_arr",
+     "v_bad_arr",
+     "arr_err"
+    ],
+    "rows": [
+     [
+      true,
+      false,
+      "22P02"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "v_inf",
+     "inf_err",
+     "v_ago",
+     "ago_err"
+    ],
+    "rows": [
+     [
+      true,
+      null,
+      false,
+      "22007"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_generated_column_set_expression",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "tags",
+     "metric"
+    ],
+    "rows": [
+     [
+      1,
+      [
+       5,
+       10,
+       20,
+       30
+      ],
+      4
+     ],
+     [
+      2,
+      [],
+      -1
+     ],
+     [
+      3,
+      [
+       1
+      ],
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "tags",
+     "metric"
+    ],
+    "rows": [
+     [
+      1,
+      [
+       5,
+       10,
+       20,
+       30
+      ],
+      4
+     ],
+     [
+      2,
+      [],
+      0
+     ],
+     [
+      3,
+      [
+       1
+      ],
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_update_and_merge_returning_actions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "nums",
+     "array_to_string"
+    ],
+    "rows": [
+     [
+      2,
+      [],
+      "a"
+     ],
+     [
+      3,
+      [
+       1,
+       2
+      ],
+      "z"
+     ],
+     [
+      1,
+      [
+       2,
+       1
+      ],
+      "head|b|NIL|tail"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "merge_action",
+     "id",
+     "nums"
+    ],
+    "rows": [
+     [
+      "UPDATE",
+      2,
+      [
+       9
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "merge_action",
+     "id",
+     "nums"
+    ],
+    "rows": [
+     [
+      "INSERT",
+      4,
+      [
+       7,
+       8
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "merge_action",
+     "id"
+    ],
+    "rows": [
+     [
+      "DELETE",
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "nums"
+    ],
+    "rows": [
+     [
+      1,
+      [
+       2,
+       1
+      ]
+     ],
+     [
+      4,
+      [
+       7,
+       8
+      ]
+     ],
+     [
+      2,
+      [
+       9
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_any_value_and_subquery_no_alias",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "grp",
+     "first_score",
+     "cnt"
+    ],
+    "rows": [
+     [
+      "g1",
+      10,
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "oob"
+    ],
+    "rows": [
+     [
+      1,
+      null
+     ],
+     [
+      2,
+      null
+     ],
+     [
+      3,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_to_bin_to_oct_and_positions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "b1",
+     "o1",
+     "b2",
+     "o_null",
+     "b_oob",
+     "pos15"
+    ],
+    "rows": [
+     [
+      1,
+      "1111",
+      "17",
+      "11111111111111111111111111111011",
+      null,
+      null,
+      [
+       1,
+       3
+      ]
+     ],
+     [
+      2,
+      "0",
+      "0",
+      "1000",
+      null,
+      null,
+      []
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "vals",
+     "neg_pos"
+    ],
+    "rows": [
+     [
+      1,
+      [
+       -5,
+       null
+      ],
+      1
+     ],
+     [
+      2,
+      [
+       0,
+       8
+      ],
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "array_enum_add_value_same_txn",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "mid",
+     "crit_pos",
+     "has_med"
+    ],
+    "rows": [
+     [
+      1,
+      "med",
+      3,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_srf_lateral_subquery_no_alias",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "non_null_cnt",
+     "total_rows"
+    ],
+    "rows": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      2,
+      0,
+      1
+     ],
+     [
+      3,
+      0,
+      1
+     ],
+     [
+      4,
+      2,
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "elem",
+     "hits"
+    ],
+    "rows": [
+     [
+      "a",
+      1
+     ],
+     [
+      "b",
+      2
+     ],
+     [
+      "c",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "json_null_counted"
+    ],
+    "rows": [
+     [
+      1,
+      3
+     ],
+     [
+      2,
+      0
+     ],
+     [
+      3,
+      0
+     ],
+     [
+      4,
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_srf_constructors_and_unique_keys",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_uniq",
+     "jsonb_uniq"
+    ],
+    "rows": [
+     [
+      false,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "k",
+     "cnt"
+    ],
+    "rows": [
+     [
+      "a",
+      2
+     ],
+     [
+      "b",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "key",
+     "value",
+     "is_sql_null"
+    ],
+    "rows": [
+     [
+      "a",
+      "1",
+      false
+     ],
+     [
+      "b",
+      null,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "key",
+     "value"
+    ],
+    "rows": [
+     [
+      "a",
+      "10"
+     ],
+     [
+      "c",
+      "30"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "val"
+    ],
+    "rows": [
+     [
+      "10"
+     ],
+     [
+      "30"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_srf_json_value_query_exists_and_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "cannot extract elements from a scalar"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "cannot call jsonb_each on a non-object"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "sku",
+     "qty",
+     "is_vip",
+     "tags"
+    ],
+    "rows": [
+     [
+      1,
+      "x",
+      2,
+      true,
+      [
+       "vip",
+       "fast"
+      ]
+     ],
+     [
+      1,
+      "y",
+      0,
+      false,
+      []
+     ],
+     [
+      2,
+      null,
+      null,
+      null,
+      null
+     ],
+     [
+      3,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_srf_json_table_constant_and_each_join",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "cannot call json_array_elements on a non-array"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "cannot call json_object_keys on a scalar"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "ord",
+     "item",
+     "qty",
+     "has_vip",
+     "price"
+    ],
+    "rows": [
+     [
+      1,
+      "pen",
+      3,
+      true,
+      5
+     ],
+     [
+      2,
+      "pad",
+      0,
+      false,
+      12
+     ],
+     [
+      3,
+      "clip",
+      1,
+      false,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_srf_tz_date_add_and_to_timestamp_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "val",
+     "plus_1d",
+     "minus_1d"
+    ],
+    "rows": [
+     [
+      "2024-03-09 12:00:00+00",
+      {
+       "$ts": "2024-03-10T11:00:00+00:00"
+      },
+      {
+       "$ts": "2024-03-08T12:00:00+00:00"
+      }
+     ],
+     [
+      "2024-11-02 12:00:00+00",
+      {
+       "$ts": "2024-11-03T13:00:00+00:00"
+      },
+      {
+       "$ts": "2024-11-01T12:00:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "gs"
+    ],
+    "rows": [
+     [
+      {
+       "$ts": "2024-03-09T12:00:00+00:00"
+      }
+     ],
+     [
+      {
+       "$ts": "2024-03-10T11:00:00+00:00"
+      }
+     ],
+     [
+      {
+       "$ts": "2024-03-11T11:00:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "key",
+     "parsed"
+    ],
+    "rows": [
+     [
+      "s1",
+      {
+       "$ts": "2025-06-15T02:30:00+00:00"
+      }
+     ],
+     [
+      "s2",
+      {
+       "$ts": "2025-06-15T10:30:00+00:00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_srf_erf_any_value_and_uuid_ver_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "tag",
+     "score_cnt",
+     "erf_sum",
+     "erfc_sum"
+    ],
+    "rows": [
+     [
+      1,
+      "alpha",
+      2,
+      {
+       "$dec": "0.842701"
+      },
+      {
+       "$dec": "1.157299"
+      }
+     ],
+     [
+      2,
+      "beta",
+      0,
+      {
+       "$dec": "0"
+      },
+      {
+       "$dec": "0"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "ver",
+     "cnt"
+    ],
+    "rows": [
+     [
+      4,
+      1
+     ],
+     [
+      7,
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "json_srf_null_scalar_and_interval_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "cannot extract elements from a scalar"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      0
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"1 day ago 2 hours\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "key",
+     "value"
+    ],
+    "rows": [
+     [
+      "d",
+      {
+       "$interval": 0.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "val"
+    ],
+    "rows": [
+     [
+      "x"
+     ],
+     [
+      "y"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "self_fk_pk_using_nulls_not_distinct_index",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "42P16",
+    "kind": "InvalidTableDefinition",
+    "message": "primary keys cannot use NULLS NOT DISTINCT indexes"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "parent_id",
+     "name"
+    ],
+    "rows": [
+     [
+      2,
+      null,
+      "child"
+     ],
+     [
+      3,
+      2,
+      "grandchild"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "self_fk_cascade_merge_not_matched_by_source",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 5
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "merge_action",
+     "id",
+     "name",
+     "tags"
+    ],
+    "rows": [
+     [
+      "UPDATE",
+      5,
+      "root2_v2",
+      [
+       "r2",
+       "upd"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "merge_action",
+     "id"
+    ],
+    "rows": [
+     [
+      "DELETE",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "parent_id",
+     "name",
+     "tags"
+    ],
+    "rows": [
+     [
+      5,
+      null,
+      "root2_v2",
+      [
+       "r2",
+       "upd"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "self_fk_set_null_generated_set_expression",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "parent_id",
+     "is_root"
+    ],
+    "rows": [
+     [
+      2,
+      null,
+      true
+     ],
+     [
+      3,
+      2,
+      false
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "parent_id",
+     "is_root"
+    ],
+    "rows": [
+     [
+      2,
+      null,
+      false
+     ],
+     [
+      3,
+      2,
+      true
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "self_fk_deferred_savepoint_and_tx_timeout",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": false,
+    "code": "23503",
+    "kind": "ForeignKeyViolation",
+    "message": "insert or update on table \"def_tree\" violates foreign key constraint \"fk_def_parent\""
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "transaction_timeout"
+    ],
+    "rows": [
+     [
+      "1min"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "parent_id"
+    ],
+    "rows": [
+     [
+      1,
+      null
+     ],
+     [
+      2,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      4,
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "self_fk_nulls_not_distinct_chain_and_json_agg",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"uq_chain_parent\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "key",
+     "value"
+    ],
+    "rows": [
+     [
+      1,
+      "role",
+      "root"
+     ],
+     [
+      2,
+      "role",
+      "mid"
+     ],
+     [
+      3,
+      "role",
+      "leaf"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "json_objectagg"
+    ],
+    "rows": [
+     [
+      {
+       "1": "root",
+       "2": "mid",
+       "3": "leaf"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "parent_id",
+     "role"
+    ],
+    "rows": [
+     [
+      1,
+      null,
+      "root"
+     ],
+     [
+      5,
+      1,
+      "new_mid"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "self_fk_deferred_arrays_json_srf_three_way",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "tag_str",
+     "key",
+     "parsed"
+    ],
+    "rows": [
+     [
+      1,
+      "a",
+      "num",
+      1000
+     ],
+     [
+      2,
+      "b,NONE",
+      "hex",
+      16
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config",
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "30s",
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id",
+     "parent_id",
+     "tags"
+    ],
+    "rows": [
+     [
+      2,
+      null,
+      [
+       "b",
+       "c"
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ }
+]

@@ -219,8 +219,10 @@ class Typer:
             k, s = self.of(e.this)
             if isinstance(k, str) and k.startswith("array:") and not isinstance((e.expressions or [None])[0], exp.Slice):
                 return (None if k[6:] == "None" else k[6:]), s
-        if isinstance(e, (exp.ArrayAppend, exp.ArrayRemove, exp.ArrayConcat)):
+        if isinstance(e, (exp.ArrayAppend, exp.ArrayRemove, exp.ArrayConcat, exp.ArrayPrepend)):
             return self.of(e.this)
+        if isinstance(e, exp.Anonymous) and e.name.lower() == "array_positions":
+            return f"array:{INT}", None
         if isinstance(e, exp.ArrayPosition):
             return INT, None
         if isinstance(e, exp.ArrayToString):
@@ -431,7 +433,7 @@ def colname(e) -> str:
         return colname(e.this.selects[0])
     names = {exp.Uuid: "gen_random_uuid", exp.ArrayAgg: "array_agg", exp.Array: "array", exp.ArraySize: "array_length", exp.ArrayAppend: "array_append",
              exp.ArrayRemove: "array_remove", exp.ArrayPosition: "array_position", exp.ArrayToString: "array_to_string",
-             exp.ArrayConcat: "array_cat",
+             exp.ArrayConcat: "array_cat", exp.ArrayPrepend: "array_prepend",
              exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.JSONArrayAgg: "json_agg", exp.CurrentSchema: "current_schema", exp.CurrentVersion: "version",
              exp.JSONBObjectAgg: "jsonb_object_agg", exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
              exp.Upper: "upper", exp.Lower: "lower", exp.Length: "length", exp.Round: "round", exp.Abs: "abs",
@@ -576,6 +578,8 @@ class Database:
                 for store in (self.pgv["local"], self.pgv["gucs"]):
                     if key in store:
                         return str(store[key])
+                if key in self.placeholders:              # set once, then ended with its transaction: empty
+                    return ""
             return self.settings.current(name, bool(missing_ok))
 
         def set_config(name, value, is_local):
@@ -616,11 +620,15 @@ class Database:
         return self.sequences[key]
 
     def _snapshot(self):
-        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums, self.pgv))
+        held = (dict(self.settings.values), dict(self.settings.custom),
+                None if self.settings.local is None else (dict(self.settings.local[0]), dict(self.settings.local[1])))
+        return copy.deepcopy((self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums, self.pgv,
+                              held))
 
     def _restore(self, snapshot):
-        self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums, self.pgv = \
+        (self.schema, self.meta, self.views, self.seqdefs, self.view_columns, self.enums, self.pgv, held) = \
             copy.deepcopy(snapshot)
+        self.settings.values, self.settings.custom, self.settings.local = held   # ROLLBACK TO SAVEPOINT undoes SET
 
     def _fail(self, exc: errors.Error):
         self.pending = exc
@@ -868,8 +876,7 @@ class Database:
         m_show = re.fullmatch(r"(?is)SHOW\s+(\w+)", re.sub(r"(?is)^SHOW\s+TIME\s+ZONE$", "SHOW TimeZone", head))
         if m_set and m_set.group(2).upper() in ("TRANSACTION", "SESSION", "CONSTRAINTS", "ROLE"):
             m_set = None
-        if m_show and (m_show.group(1).lower() in ("server_version", "server_version_num", "all")
-                       or m_show.group(1).lower() in versions.SETTINGS):
+        if m_show and m_show.group(1).lower() in ("server_version", "server_version_num", "all"):
             m_show = None                       # versions.show answers these
         if not (m_zone or m_set or m_reset or m_show):
             return None
@@ -1545,6 +1552,7 @@ class Database:
         if kind != "TABLE" or not isinstance(tree.this, exp.Schema):
             raise errors.NotSimulated(f"CREATE {kind or 'statement'} of this form is not simulated")
         name = tree.this.this.name
+        self._creating = (name, tree)            # for a foreign key to the table itself
         if name in self.views or name in self.seqdefs:
             raise errors.DuplicateTable(f'relation "{name}" already exists')
         if name in self.schema:
@@ -1736,10 +1744,14 @@ class Database:
     def _foreign_key(self, item: exp.ForeignKey, meta: dict) -> str:
         ref = item.args["reference"]
         target = ref.find(exp.Table).name
-        self._need(target)
+        creating = getattr(self, "_creating", None)        # (name, tree) of the CREATE TABLE being run
+        own = creating is not None and target == creating[0]
+        if not own:                                        # a table may reference itself (recorded)
+            self._need(target)
         meta["fks"].append(target)
         cols = ", ".join(f'"{c.name}"' for c in item.expressions)
-        ref_cols = [i.name for i in ref.this.expressions] if isinstance(ref.this, exp.Schema) else self.meta[target]["pk"]
+        ref_cols = [i.name for i in ref.this.expressions] if isinstance(ref.this, exp.Schema) else \
+            self._self_pk(creating[1], meta) if own else self.meta[target]["pk"]
         return f'FOREIGN KEY ({cols}) REFERENCES "{target}" (' + ", ".join(f'"{c}"' for c in ref_cols) + ")" + \
             self._fk_actions(ref) + "".join(" " + str(o) for o in item.args.get("options") or [])
 
@@ -2238,6 +2250,18 @@ class Database:
                 return call(name, *((node.expression, node.this) if flip else (node.this, node.expression)))
             if isinstance(node, exp.EQ) and isinstance(node.expression, exp.Any) and is_array(node.expression.this):
                 return call("pg_array_any", node.this, node.expression.this)
+            right = node.expression if isinstance(node, exp.NEQ) else None
+            if isinstance(right, exp.Anonymous) and right.name.upper() == "ALL" and len(right.expressions) == 1 \
+                    and is_array(right.expressions[0]):                   # x <> ALL(array column)
+                return call("pg_array_all_ne", node.this, right.expressions[0])
+            if isinstance(right, exp.All) and is_array(right.this):
+                return call("pg_array_all_ne", node.this, right.this)
+            if isinstance(node, exp.Ordered) and is_array(node.this):       # arrays sort element by element
+                node.set("this", call("pg_array_sortkey", node.this))   # (then NULLS ordering below, as for any key)
+            if isinstance(node, exp.ArrayPrepend):
+                return call("pg_array_prepend", node.this, node.expression)
+            if isinstance(node, exp.Anonymous) and node.name.lower() == "array_positions" and len(node.expressions) == 2:
+                return call("pg_array_positions", *node.expressions)
             simple = {exp.ArrayAppend: "pg_array_append", exp.ArrayRemove: "pg_array_remove",
                       exp.ArrayPosition: "pg_array_position", exp.ArrayConcat: "pg_array_concat"}
             if type(node) in simple:

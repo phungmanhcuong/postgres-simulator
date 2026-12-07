@@ -48,6 +48,14 @@ def _source(fname: str, args: list, alias: str):
     return exp.Table(this=_call("json_each", checked), alias=exp.TableAlias(this=exp.to_identifier(alias)))
 
 
+def _put(column, new):
+    """Replace a column; a bare column in a select list keeps its name as the alias (a subquery reads it by name)."""
+    name = new.meta.get("pgname")
+    if isinstance(column.parent, exp.Select) and column.arg_key == "expressions" and name:
+        new = exp.alias_(new, name)
+    column.replace(new)
+
+
 def rewrite(tree):
     """The statement with its JSON set-returning functions as json_each; unchanged when it has none."""
     count = 0
@@ -63,10 +71,12 @@ def rewrite(tree):
             if not isinstance(call, exp.Anonymous) or call.name.lower() not in SRF:
                 continue
             given = node.alias or None
+            alias = node.args.get("alias")
+            named = [c.name for c in (alias.columns if alias is not None else [])]   # AS e(val), AS kv(k, v)
             count += 1
             internal = given or f"_srf{count}"
             holder.set("this", _source(call.name.lower(), list(call.expressions), internal))
-            found[internal] = (call.name.lower(), given)
+            found[internal] = (call.name.lower(), given, named)
         if not found and not select.args.get("from_") and len(select.expressions) == 1:
             only = select.expressions[0]
             inner = only.this if isinstance(only, exp.Alias) else only
@@ -79,31 +89,41 @@ def rewrite(tree):
                 continue
         if not found:
             continue
-        if len(select.expressions) == 1 and isinstance(select.expressions[0], exp.Star) and len(holders) == 1:
-            internal, (fname, given) = next(iter(found.items()))
-            shape, kind = SRF[fname][1], SRF[fname][2]
+        def columns(fname, given, named):
+            """The names of the function's result columns in this query."""
+            shape = SRF[fname][1]
             if shape == "each":
-                select.set("expressions", [_key(internal, "key"), _value(internal, kind, "value")])
+                return (named + ["key", "value"][len(named):])[:2]
+            default = given or (fname if shape == "keys" else "value")
+            return [named[0] if named else default]
+
+        if len(select.expressions) == 1 and isinstance(select.expressions[0], exp.Star) and len(holders) == 1:
+            internal, (fname, given, named) = next(iter(found.items()))
+            shape, kind = SRF[fname][1], SRF[fname][2]
+            cols = columns(fname, given, named)
+            if shape == "each":
+                select.set("expressions", [_key(internal, cols[0]), _value(internal, kind, cols[1])])
             elif shape == "keys":
-                select.set("expressions", [_key(internal, given or fname)])
+                select.set("expressions", [_key(internal, cols[0])])
             else:
-                select.set("expressions", [_value(internal, kind, given or "value")])
+                select.set("expressions", [_value(internal, kind, cols[0])])
         for column in list(select.find_all(exp.Column)):
             if column.find_ancestor(exp.Select) is not select:
                 continue
-            for internal, (fname, given) in found.items():
+            for internal, (fname, given, named) in found.items():
                 shape, kind = SRF[fname][1], SRF[fname][2]
                 table, name = column.table, column.name
                 if table not in ("", internal):
                     continue
-                if shape == "value" and name == (given or "value"):
-                    column.replace(_value(internal, kind, name))
+                cols = columns(fname, given, named)
+                if shape == "value" and name == cols[0]:
+                    _put(column, _value(internal, kind, name))
                     break
-                if shape == "each" and name in ("key", "value"):
-                    column.replace(_key(internal, "key") if name == "key" else _value(internal, kind, "value"))
+                if shape == "each" and name in cols:
+                    _put(column, _key(internal, name) if name == cols[0] else _value(internal, kind, name))
                     break
-                if shape == "keys" and name == (given or fname):
-                    column.replace(_key(internal, name))
+                if shape == "keys" and name == cols[0]:
+                    _put(column, _key(internal, name))
                     break
     return tree
 
@@ -122,7 +142,8 @@ def arg(doc, fname):
     if doc is None:
         return None
     want, shape, _, ordered = SRF[fname]
-    value = json.loads(doc)
+    pairs = []
+    value = json.loads(doc, object_pairs_hook=lambda kv: pairs.append(kv) or dict(kv))
     if want == "array" and not isinstance(value, list):
         raise errors.Error("cannot extract elements from " + ("an object" if isinstance(value, dict) else "a scalar"),
                            "22023")
@@ -130,7 +151,7 @@ def arg(doc, fname):
         what = "an array" if isinstance(value, list) else "a scalar"
         raise errors.Error(f"cannot call {fname} on {what}" if shape == "keys" else
                            f"cannot call {fname} on a non-object", "22023")
-    return json.dumps(_jsonb_order(value) if ordered else value)
+    return json.dumps(_jsonb_order(value)) if ordered else doc     # json keeps its text: duplicate keys stay
 
 
 def value(kind, v):

@@ -1,0 +1,1208 @@
+[
+ {
+  "name": "guc_three_way_presence_matrix",
+  "service": "postgres",
+  "expect": "15 has lc_collate/force_parallel_mode/old_snapshot_threshold, 16 swaps to debug_parallel_query and drops lc_collate, 17 drops old_snapshot_threshold and adds transaction_timeout; probes current_setting missing_ok and SHOW 42704 edges.",
+  "steps": [
+   {
+    "sql": "SELECT current_setting('lc_collate', true) IS NOT NULL AS has_lc, current_setting('force_parallel_mode', true) AS fpm, current_setting('debug_parallel_query', true) AS dpq, current_setting('old_snapshot_threshold', true) AS ost, current_setting('transaction_timeout', true) AS tt"
+   },
+   {
+    "sql": "SHOW old_snapshot_threshold"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW debug_parallel_query"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW force_parallel_mode"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT current_setting('transaction_timeout')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_debug_parallel_query_enum_savepoint",
+  "service": "postgres",
+  "expect": "15 fails with 42704 on debug_parallel_query while 16 and 17 support enum values on/regress/off, SET SESSION vs SET LOCAL across SAVEPOINT and COMMIT, and reject invalid enum with 22023.",
+  "steps": [
+   {
+    "sql": "SET SESSION debug_parallel_query = 'on'"
+   },
+   {
+    "sql": "SAVEPOINT sp_dpq"
+   },
+   {
+    "sql": "SET LOCAL debug_parallel_query = 'regress'"
+   },
+   {
+    "sql": "SHOW debug_parallel_query"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_dpq"
+   },
+   {
+    "sql": "SHOW debug_parallel_query"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW debug_parallel_query"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET debug_parallel_query = 'always'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET debug_parallel_query TO DEFAULT"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW debug_parallel_query"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_force_parallel_mode_legacy_savepoint",
+  "service": "postgres",
+  "expect": "15 allows SET/set_config/RESET on force_parallel_mode and raises 22023 on invalid enum, while 16 and 17 raise 42704 everywhere after its rename to debug_parallel_query.",
+  "steps": [
+   {
+    "sql": "SET SESSION enable_seqscan = false"
+   },
+   {
+    "sql": "SAVEPOINT sp_fpm"
+   },
+   {
+    "sql": "SELECT set_config('force_parallel_mode', 'regress', true)"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_fpm"
+   },
+   {
+    "sql": "SELECT current_setting('enable_seqscan'), current_setting('force_parallel_mode', true)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SET force_parallel_mode = 'bogus'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET force_parallel_mode = 'on'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "RESET force_parallel_mode"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "RESET ALL"
+   },
+   {
+    "sql": "SELECT current_setting('enable_seqscan')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_transaction_timeout_units_and_bounds",
+  "service": "postgres",
+  "expect": "15 and 16 raise 42704 on every transaction_timeout SET, while 17 normalizes ms/s/min units and raises 22023 on negative values, INT_MAX+1 overflow, memory units, and booleans.",
+  "steps": [
+   {
+    "sql": "SET LOCAL transaction_timeout = '15000ms'"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "sql": "SET LOCAL transaction_timeout = '12500ms'"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "sql": "SET LOCAL transaction_timeout = '120s'"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET transaction_timeout = '-5s'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET transaction_timeout = '2147483648ms'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET transaction_timeout = '16MB'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET transaction_timeout = 'true'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_transaction_timeout_local_session_precedence",
+  "service": "postgres",
+  "expect": "15 and 16 fail with 42704 on transaction_timeout, while 17 tests SET SESSION surviving COMMIT, SET LOCAL reverting to session value on COMMIT, set_config local/session inside SAVEPOINT, and RESET ALL.",
+  "steps": [
+   {
+    "sql": "SET SESSION transaction_timeout = '30s'"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SET LOCAL transaction_timeout = '45s'"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "sql": "SELECT set_config('transaction_timeout', '90s', true)"
+   },
+   {
+    "sql": "SAVEPOINT sp_tt"
+   },
+   {
+    "sql": "SELECT set_config('transaction_timeout', '120s', false)"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_tt"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "sql": "RESET ALL"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   }
+  ]
+ },
+ {
+  "name": "guc_old_snapshot_threshold_cant_change_vs_removed",
+  "service": "postgres",
+  "expect": "15 and 16 expose old_snapshot_threshold as -1 and reject SET/SET LOCAL/RESET/SET TO DEFAULT/set_config with 55P02, while 17 returns NULL for missing_ok and raises 42704 on all operations.",
+  "steps": [
+   {
+    "sql": "SELECT current_setting('old_snapshot_threshold', true)"
+   },
+   {
+    "sql": "SHOW old_snapshot_threshold"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET old_snapshot_threshold = '5min'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET LOCAL old_snapshot_threshold = '0'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "RESET old_snapshot_threshold"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT set_config('old_snapshot_threshold', '10min', false)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET old_snapshot_threshold TO DEFAULT"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_lc_collate_readonly_vs_removed",
+  "service": "postgres",
+  "expect": "15 exposes read-only lc_collate and rejects SET/RESET/set_config/SET TO DEFAULT with 55P02, while 16 and 17 return false for missing_ok IS NOT NULL and raise 42704 on every statement.",
+  "steps": [
+   {
+    "sql": "SELECT current_setting('lc_collate', true) IS NOT NULL"
+   },
+   {
+    "sql": "SHOW lc_collate"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET lc_collate = 'C'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "RESET lc_collate"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT set_config('lc_collate', 'C', true)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET lc_collate TO DEFAULT"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_custom_dotted_commit_empty_and_three_way",
+  "service": "postgres",
+  "expect": "Probes custom dotted GUC persistence as empty string after SET LOCAL + COMMIT alongside work_mem unit normalization and a 3-way version snapshot (15 vs 16 vs 17).",
+  "steps": [
+   {
+    "sql": "SELECT current_setting('app.tenant', true)"
+   },
+   {
+    "sql": "SET LOCAL app.tenant = 'acme'"
+   },
+   {
+    "sql": "SET SESSION work_mem = '16384kB'"
+   },
+   {
+    "sql": "SELECT current_setting('app.tenant'), current_setting('work_mem')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT current_setting('app.tenant') = '' AS is_empty, current_setting('app.tenant', true) IS NULL AS is_null, current_setting('work_mem')"
+   },
+   {
+    "sql": "SET work_mem = '10ms'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET work_mem = '1024MB'"
+   },
+   {
+    "sql": "SELECT current_setting('work_mem'), current_setting('lc_collate', true) IS NOT NULL AS has_lc, current_setting('old_snapshot_threshold', true) AS ost, current_setting('transaction_timeout', true) AS tt"
+   },
+   {
+    "sql": "RESET ALL"
+   },
+   {
+    "sql": "SELECT current_setting('app.tenant') = '' AS still_empty, current_setting('work_mem')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_set_config_null_savepoint_three_way",
+  "service": "postgres",
+  "expect": "Three-way split via SAVEPOINT-guarded set_config: 15 succeeds only on force_parallel_mode, 16 only on debug_parallel_query, 17 on both debug_parallel_query and transaction_timeout, while preserving outer session settings.",
+  "steps": [
+   {
+    "sql": "SELECT set_config('statement_timeout', '30s', false), set_config('app.trace', 't1', false)"
+   },
+   {
+    "sql": "SAVEPOINT sp_15"
+   },
+   {
+    "sql": "SELECT set_config('force_parallel_mode', 'on', false)"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_15"
+   },
+   {
+    "sql": "SAVEPOINT sp_16"
+   },
+   {
+    "sql": "SELECT set_config('debug_parallel_query', 'regress', false)"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_16"
+   },
+   {
+    "sql": "SAVEPOINT sp_17"
+   },
+   {
+    "sql": "SELECT set_config('transaction_timeout', '1min', false)"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_17"
+   },
+   {
+    "sql": "SELECT set_config('statement_timeout', NULL, false), set_config('app.trace', NULL, false)"
+   },
+   {
+    "sql": "SELECT current_setting('statement_timeout'), current_setting('app.trace') = '' AS trace_empty"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "guc_local_then_session_override_and_errors",
+  "service": "postgres",
+  "expect": "Probes SET LOCAL overridden by later SET SESSION surviving COMMIT, boolean and memory/time unit errors (22023), and unknown plain setting (42704), diverging on transaction_timeout in 17 vs 15/16.",
+  "steps": [
+   {
+    "sql": "SET LOCAL statement_timeout = '15s'"
+   },
+   {
+    "sql": "SET SESSION statement_timeout = '45s'"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT current_setting('statement_timeout')"
+   },
+   {
+    "sql": "SET enable_seqscan = 'maybe'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET statement_timeout = '4MB'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET no_such_plain_guc = '1'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET LOCAL transaction_timeout = '45s'"
+   },
+   {
+    "sql": "SET SESSION transaction_timeout = '90s'"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "sql": "RESET ALL"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_nondecimal_literals_null_any_all",
+  "service": "postgres",
+  "expect": "15 rejects 0x10/0o17/0b101/1_000 array literals (42601) and '0x10'::int casts (22P02), while 16 and 17 accept them and evaluate NULL-element traps with <> ALL, = ANY, @>, &&, subscripts, and array_positions.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE arr_nums (id INT PRIMARY KEY, vals INT[])"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO arr_nums VALUES (1, ARRAY[0x10, 0o17, 0b101, 1_000, NULL]), (2, ARRAY[16, 15, 5]), (3, '{}')"
+   },
+   {
+    "sql": "SELECT id, vals[1], vals[0], vals[99], array_position(vals, NULL), array_positions(vals, NULL) FROM arr_nums ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, ('0x10'::int = ANY(vals)) AS eq_any, (99 <> ALL(vals)) AS neq_all, (vals @> ARRAY['0o17'::int]) AS contains_15, (vals && ARRAY['1_000'::int]) AS overlaps_1k FROM arr_nums ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, cardinality(vals), array_length(vals, 1) FROM arr_nums WHERE vals <@ ARRAY[16, 15, 5, 1000] ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_pg_input_is_valid_three_way",
+  "service": "postgres",
+  "expect": "Three-way split: 15 lacks pg_input_is_valid/pg_input_error_info (42883), 16 accepts '{0x10,1_000,NULL}'::int[] and '1 day ago 2 hours' interval but rejects 'infinity' (22007), while 17 accepts 'infinity' and rejects mid-string 'ago' (22007).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE arr_txt (id INT PRIMARY KEY, tags TEXT[])"
+   },
+   {
+    "sql": "INSERT INTO arr_txt VALUES (1, ARRAY['a', NULL, 'c']), (2, '{}')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, array_to_string(tags, ',', '<nil>') AS with_null, array_to_string(tags, ',') AS skip_null, cardinality(tags), array_length(tags, 1) FROM arr_txt ORDER BY id"
+   },
+   {
+    "sql": "SELECT pg_input_is_valid('{0x10,1_000,NULL}', 'int[]') AS v_int_arr, pg_input_is_valid('{1,bad}', 'int[]') AS v_bad_arr, (pg_input_error_info('{1,bad}', 'int[]')).sql_error_code AS arr_err"
+   },
+   {
+    "sql": "SELECT pg_input_is_valid('infinity', 'interval') AS v_inf, (pg_input_error_info('infinity', 'interval')).sql_error_code AS inf_err, pg_input_is_valid('1 day ago 2 hours', 'interval') AS v_ago, (pg_input_error_info('1 day ago 2 hours', 'interval')).sql_error_code AS ago_err"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_generated_column_set_expression",
+  "service": "postgres",
+  "expect": "15 and 16 reject ALTER COLUMN ... SET EXPRESSION (42601), while 17 rewrites the stored column from COALESCE(array_length(tags,1),-1) to cardinality(tags), changing empty '{}' from -1 to 0 and NULL from -1 to NULL.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE arr_gen (id INT PRIMARY KEY, tags INT[], metric INT GENERATED ALWAYS AS (COALESCE(array_length(tags, 1), -1)) STORED)"
+   },
+   {
+    "sql": "INSERT INTO arr_gen (id, tags) VALUES (1, ARRAY[10, NULL, 20]), (2, '{}'), (3, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE arr_gen SET tags = array_cat(array_prepend(5, array_remove(tags, NULL)), ARRAY[30]) WHERE id = 1"
+   },
+   {
+    "sql": "UPDATE arr_gen SET tags = array_append(tags, 1) WHERE id = 3"
+   },
+   {
+    "sql": "SELECT id, tags, metric FROM arr_gen ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE arr_gen ALTER COLUMN metric SET EXPRESSION AS (cardinality(tags))"
+   },
+   {
+    "sql": "SELECT id, tags, metric FROM arr_gen ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_update_and_merge_returning_actions",
+  "service": "postgres",
+  "expect": "15 and 16 fail on MERGE ... RETURNING merge_action() and WHEN NOT MATCHED BY SOURCE (42601), while 17 executes single-row MERGE updates/inserts/deletes alongside array_remove(NULL), array_cat, and array ORDER BY.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE arr_m (id INT PRIMARY KEY, nums INT[], labels TEXT[])"
+   },
+   {
+    "sql": "INSERT INTO arr_m VALUES (1, ARRAY[2, NULL, 1, NULL], ARRAY['b', NULL]), (2, '{}', ARRAY['a']), (3, ARRAY[1, 2], ARRAY['z'])"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE arr_m SET nums = array_remove(nums, NULL), labels = array_append(array_prepend('head', labels), 'tail') WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, nums, array_to_string(labels, '|', 'NIL') FROM arr_m ORDER BY nums, id"
+   },
+   {
+    "sql": "MERGE INTO arr_m t USING (VALUES (2, ARRAY[9])) AS s(id, extra) ON t.id = s.id WHEN MATCHED THEN UPDATE SET nums = array_cat(t.nums, s.extra) RETURNING merge_action(), t.id, t.nums"
+   },
+   {
+    "sql": "MERGE INTO arr_m t USING (VALUES (4, ARRAY[7, 8], ARRAY['new'])) AS s(id, nums, labels) ON t.id = s.id WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.nums, s.labels) RETURNING merge_action(), t.id, t.nums"
+   },
+   {
+    "sql": "MERGE INTO arr_m t USING (VALUES (1), (2), (4)) AS s(id) ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE RETURNING merge_action(), t.id"
+   },
+   {
+    "sql": "SELECT id, nums FROM arr_m ORDER BY nums, id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_any_value_and_subquery_no_alias",
+  "service": "postgres",
+  "expect": "15 rejects any_value() (42883) and alias-less subqueries in FROM (42601), while 16 and 17 combine them with array overlap &&, containment @>, = ANY, <> ALL, and out-of-range subscripting.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE arr_grp (id INT PRIMARY KEY, grp TEXT NOT NULL, scores INT[], tags TEXT[])"
+   },
+   {
+    "sql": "INSERT INTO arr_grp VALUES (1, 'g1', ARRAY[10, 20], ARRAY['ops', 'db']), (2, 'g1', ARRAY[10, 30], ARRAY['ops']), (3, 'g2', ARRAY[5, NULL], ARRAY['sec']), (4, 'g2', ARRAY[5, 15], ARRAY['web'])"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT grp, first_score, cnt FROM (SELECT grp, any_value(scores[1]) AS first_score, COUNT(*) AS cnt FROM arr_grp WHERE tags && ARRAY['ops', 'sec'] AND 99 <> ALL(scores) GROUP BY grp) ORDER BY grp"
+   },
+   {
+    "sql": "SELECT id, scores[5] AS oob FROM arr_grp WHERE scores @> ARRAY[10] OR 'sec' = ANY(tags) ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_to_bin_to_oct_and_positions",
+  "service": "postgres",
+  "expect": "15 and 16 lack to_bin/to_oct (42883), while 17 applies them to INT[] elements including negative values and out-of-range NULL subscripts alongside array_position, array_positions, and array_remove.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE arr_bits (id INT PRIMARY KEY, vals INT[])"
+   },
+   {
+    "sql": "INSERT INTO arr_bits VALUES (1, ARRAY[15, -5, 15, NULL]), (2, ARRAY[0, 8])"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, to_bin(vals[1]) AS b1, to_oct(vals[1]) AS o1, to_bin(vals[2]) AS b2, to_oct(vals[4]) AS o_null, to_bin(vals[9]) AS b_oob, array_positions(vals, 15) AS pos15 FROM arr_bits ORDER BY id"
+   },
+   {
+    "sql": "UPDATE arr_bits SET vals = array_remove(vals, 15) WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, vals, array_position(vals, -5) AS neg_pos FROM arr_bits ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "array_enum_add_value_same_txn",
+  "service": "postgres",
+  "expect": "15 and 16 raise 55P04 when using an enum value added via ALTER TYPE ... ADD VALUE BEFORE/AFTER in the same transaction as CREATE TYPE, while 17 allows inserting and querying it in an enum array.",
+  "steps": [
+   {
+    "sql": "CREATE TYPE prio_e AS ENUM ('low', 'high')"
+   },
+   {
+    "sql": "ALTER TYPE prio_e ADD VALUE 'med' BEFORE 'high'"
+   },
+   {
+    "sql": "ALTER TYPE prio_e ADD VALUE 'crit' AFTER 'high'"
+   },
+   {
+    "sql": "CREATE TABLE enum_arr_t (id INT PRIMARY KEY, levels prio_e[])"
+   },
+   {
+    "sql": "INSERT INTO enum_arr_t VALUES (1, ARRAY['low', 'med', 'crit']::prio_e[])"
+   },
+   {
+    "sql": "SELECT id, levels[2]::text AS mid, array_position(levels, 'crit'::prio_e) AS crit_pos, 'med'::prio_e = ANY(levels) AS has_med FROM enum_arr_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_srf_lateral_subquery_no_alias",
+  "service": "postgres",
+  "expect": "15 rejects alias-less subqueries in FROM (42601), while 16 and 17 run LEFT JOIN LATERAL jsonb_array_elements vs comma-join jsonb_array_elements_text across empty arrays, NULLs, WHERE on elements, and GROUP BY.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j_docs (id INT PRIMARY KEY, payload JSONB)"
+   },
+   {
+    "sql": "INSERT INTO j_docs VALUES (1, %s::jsonb), (2, %s::jsonb), (3, NULL), (4, %s::jsonb)",
+    "params": [
+     "[\"a\", null, \"b\"]",
+     "[]",
+     "[\"b\", \"c\"]"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, non_null_cnt, total_rows FROM (SELECT d.id, COUNT(e.val) AS non_null_cnt, COUNT(*) AS total_rows FROM j_docs d LEFT JOIN LATERAL jsonb_array_elements_text(d.payload) AS e(val) ON true GROUP BY d.id) ORDER BY id"
+   },
+   {
+    "sql": "SELECT elem, hits FROM (SELECT e.val AS elem, COUNT(*) AS hits FROM j_docs d, jsonb_array_elements_text(d.payload) AS e(val) WHERE e.val IS NOT NULL GROUP BY e.val) ORDER BY elem"
+   },
+   {
+    "sql": "SELECT d.id, COUNT(e.val) AS json_null_counted FROM j_docs d LEFT JOIN LATERAL jsonb_array_elements(d.payload) AS e(val) ON true GROUP BY d.id ORDER BY d.id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_srf_constructors_and_unique_keys",
+  "service": "postgres",
+  "expect": "15 rejects SQL/JSON constructors and IS JSON predicates (42601), while 16 and 17 pair JSON_OBJECT/JSON_OBJECTAGG/JSON_ARRAYAGG with json_each vs jsonb_each duplicate-key and NULL-handling differences.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j_kv (id INT PRIMARY KEY, k TEXT NOT NULL, v TEXT)"
+   },
+   {
+    "sql": "INSERT INTO j_kv VALUES (1, 'a', '10'), (2, 'b', NULL), (3, 'c', '30')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT ('{\"a\":1,\"a\":2}'::json IS JSON OBJECT WITH UNIQUE KEYS) AS json_uniq, ('{\"a\":1,\"a\":2}'::jsonb IS JSON OBJECT WITH UNIQUE KEYS) AS jsonb_uniq"
+   },
+   {
+    "sql": "SELECT k, COUNT(*) AS cnt FROM json_object_keys('{\"a\":1,\"b\":null,\"a\":2}'::json) AS k GROUP BY k ORDER BY k"
+   },
+   {
+    "sql": "SELECT e.key, e.value, e.value IS NULL AS is_sql_null FROM json_each_text(JSON_OBJECT('a' VALUE 1, 'b' VALUE NULL NULL ON NULL)) AS e ORDER BY e.key"
+   },
+   {
+    "sql": "SELECT e.key, e.value FROM jsonb_each_text((SELECT JSON_OBJECTAGG(k: v ABSENT ON NULL RETURNING jsonb) FROM j_kv)) AS e ORDER BY e.key"
+   },
+   {
+    "sql": "SELECT e.val FROM jsonb_array_elements_text((SELECT JSON_ARRAYAGG(v ORDER BY id ABSENT ON NULL RETURNING jsonb) FROM j_kv)) AS e(val) ORDER BY e.val"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_srf_json_value_query_exists_and_errors",
+  "service": "postgres",
+  "expect": "15 and 16 reject JSON_EXISTS/JSON_VALUE/JSON_QUERY (42601), while 17 combines them with LEFT JOIN LATERAL jsonb_array_elements over nested documents and verifies 22023 errors on scalar/array mismatches.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j_orders (id INT PRIMARY KEY, doc JSONB)"
+   },
+   {
+    "sql": "INSERT INTO j_orders VALUES (1, %s::jsonb), (2, %s::jsonb), (3, NULL)",
+    "params": [
+     "{\"items\":[{\"sku\":\"x\",\"qty\":2,\"tags\":[\"vip\",\"fast\"]},{\"sku\":\"y\"}]}",
+     "{\"items\":[]}"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT * FROM jsonb_array_elements('42'::jsonb)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT * FROM jsonb_each('[1,2]'::jsonb)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT o.id, JSON_VALUE(it.val, '$.sku' RETURNING TEXT DEFAULT 'none' ON EMPTY) AS sku, JSON_VALUE(it.val, '$.qty' RETURNING INT DEFAULT 0 ON EMPTY) AS qty, JSON_EXISTS(it.val, '$.tags[*] ? (@ == \"vip\")') AS is_vip, JSON_QUERY(it.val, '$.tags' RETURNING jsonb EMPTY ARRAY ON EMPTY) AS tags FROM j_orders o LEFT JOIN LATERAL jsonb_array_elements(o.doc -> 'items') AS it(val) ON true ORDER BY o.id, sku"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_srf_json_table_constant_and_each_join",
+  "service": "postgres",
+  "expect": "15 and 16 reject JSON_TABLE (42601), while 17 joins a constant-document JSON_TABLE against jsonb_each_text/jsonb_object_keys and verifies 22023 on json_array_elements(object) and json_object_keys(scalar).",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j_rates (id INT PRIMARY KEY, rates JSONB)"
+   },
+   {
+    "sql": "INSERT INTO j_rates VALUES (1, %s::jsonb)",
+    "params": [
+     "{\"pen\":5,\"pad\":12,\"clip\":null}"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT * FROM json_array_elements('{\"a\":1}'::json)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT * FROM json_object_keys('\"scalar\"'::json)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT jt.ord, jt.item, jt.qty, jt.has_vip, r.value::int AS price FROM JSON_TABLE('{\"lines\":[{\"item\":\"pen\",\"qty\":3,\"vip\":true},{\"item\":\"pad\"},{\"item\":\"clip\",\"qty\":1}]}'::jsonb, '$.lines[*]' COLUMNS (ord FOR ORDINALITY, item TEXT PATH '$.item', qty INT PATH '$.qty' DEFAULT 0 ON EMPTY, has_vip BOOLEAN EXISTS PATH '$.vip')) AS jt LEFT JOIN LATERAL (SELECT kv.key, kv.value FROM j_rates, jsonb_each_text(rates) AS kv) AS r ON r.key = jt.item ORDER BY jt.ord"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_srf_tz_date_add_and_to_timestamp_three_way",
+  "service": "postgres",
+  "expect": "Three-way split: 15 lacks 3-arg date_add/date_subtract and 4-arg generate_series (42883) plus to_timestamp OF/TZ (0A000), 16 passes date_add/generate_series over jsonb_array_elements_text but fails OF/TZ (0A000), 17 passes both.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j_sched (id INT PRIMARY KEY, cfg JSONB)"
+   },
+   {
+    "sql": "INSERT INTO j_sched VALUES (1, %s::jsonb)",
+    "params": [
+     "{\"tz\":\"America/New_York\",\"dates\":[\"2024-03-09 12:00:00+00\",\"2024-11-02 12:00:00+00\"],\"stamps\":{\"s1\":\"2025-06-15 10:30:00 +08:00\",\"s2\":\"2025-06-15 10:30:00 UTC\"}}"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT d.val, date_add(d.val::timestamptz, interval '1 day', s.cfg ->> 'tz') AS plus_1d, date_subtract(d.val::timestamptz, interval '1 day', s.cfg ->> 'tz') AS minus_1d FROM j_sched s, jsonb_array_elements_text(s.cfg -> 'dates') AS d(val) ORDER BY d.val"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT gs FROM generate_series('2024-03-09 12:00:00+00'::timestamptz, '2024-03-11 12:00:00+00'::timestamptz, interval '1 day', 'America/New_York') AS gs ORDER BY gs"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT kv.key, to_timestamp(kv.value, CASE WHEN kv.key = 's1' THEN 'YYYY-MM-DD HH24:MI:SS OF' ELSE 'YYYY-MM-DD HH24:MI:SS TZ' END) AS parsed FROM j_sched s LEFT JOIN LATERAL jsonb_each_text(s.cfg -> 'stamps') AS kv ON true ORDER BY kv.key"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_srf_erf_any_value_and_uuid_ver_three_way",
+  "service": "postgres",
+  "expect": "Three-way split: 15 lacks erf/erfc/any_value (42883) and uuid_extract_version (42883), 16 evaluates erf/erfc/any_value over jsonb_each_text but lacks uuid_extract_version (42883), 17 passes both.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE j_metrics (id INT PRIMARY KEY, body JSONB)"
+   },
+   {
+    "sql": "INSERT INTO j_metrics VALUES (1, %s::jsonb), (2, %s::jsonb)",
+    "params": [
+     "{\"tag\":\"alpha\",\"scores\":{\"a\":0,\"b\":1},\"uuids\":[\"550e8400-e29b-41d4-a716-446655440000\",\"019535d9-3df7-79fb-b466-fa907fa17f9e\"]}",
+     "{\"tag\":\"beta\",\"scores\":{},\"uuids\":[]}"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT m.id, any_value(m.body ->> 'tag') AS tag, COUNT(s.key) AS score_cnt, COALESCE(SUM(ROUND(erf(s.value::double precision)::numeric, 6)), 0) AS erf_sum, COALESCE(SUM(ROUND(erfc(s.value::double precision)::numeric, 6)), 0) AS erfc_sum FROM j_metrics m LEFT JOIN LATERAL jsonb_each_text(m.body -> 'scores') AS s ON true GROUP BY m.id ORDER BY m.id"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT uuid_extract_version(u.val::uuid) AS ver, COUNT(*) AS cnt FROM j_metrics m, jsonb_array_elements_text(m.body -> 'uuids') AS u(val) GROUP BY uuid_extract_version(u.val::uuid) ORDER BY ver"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "json_srf_null_scalar_and_interval_three_way",
+  "service": "postgres",
+  "expect": "Three-way split: 15 accepts mid-string 'ago' in json_each_text cast but rejects 'infinity' (22007) and JSON_ARRAY (42601), 16 accepts mid-'ago' and JSON_ARRAY but rejects 'infinity', 17 rejects mid-'ago' (22007) and accepts 'infinity' and JSON_ARRAY.",
+  "steps": [
+   {
+    "sql": "SELECT * FROM jsonb_array_elements('null'::jsonb)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT COUNT(*) FROM jsonb_array_elements(NULL::jsonb)"
+   },
+   {
+    "sql": "SELECT kv.key, kv.value::interval FROM json_each_text('{\"d\":\"1 day ago 2 hours\"}'::json) AS kv ORDER BY kv.key"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT kv.key, kv.value::interval FROM jsonb_each_text('{\"d\":\"infinity\"}'::jsonb) AS kv ORDER BY kv.key"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT e.val FROM jsonb_array_elements_text(JSON_ARRAY('x', NULL, 'y' ABSENT ON NULL RETURNING jsonb)) AS e(val) ORDER BY e.val"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "self_fk_pk_using_nulls_not_distinct_index",
+  "service": "postgres",
+  "expect": "15 allows ALTER TABLE ... ADD PRIMARY KEY USING INDEX on a NULLS NOT DISTINCT unique index, while 16 and 17 reject it with 0A000; then verifies self-referencing FK ON DELETE SET NULL and self-loop deletion.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE org_nodes (id INT, parent_id INT, name TEXT NOT NULL)"
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_org_nnd ON org_nodes (id) NULLS NOT DISTINCT"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE org_nodes ADD PRIMARY KEY USING INDEX idx_org_nnd"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE UNIQUE INDEX idx_org_std ON org_nodes (id)"
+   },
+   {
+    "sql": "ALTER TABLE org_nodes ADD PRIMARY KEY USING INDEX idx_org_std"
+   },
+   {
+    "sql": "ALTER TABLE org_nodes ADD CONSTRAINT fk_org_parent FOREIGN KEY (parent_id) REFERENCES org_nodes (id) ON DELETE SET NULL"
+   },
+   {
+    "sql": "INSERT INTO org_nodes VALUES (1, NULL, 'root'), (2, 1, 'child'), (3, 2, 'grandchild'), (4, 4, 'loop')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DELETE FROM org_nodes WHERE id IN (1, 4)"
+   },
+   {
+    "sql": "SELECT id, parent_id, name FROM org_nodes ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "self_fk_cascade_merge_not_matched_by_source",
+  "service": "postgres",
+  "expect": "15 and 16 reject MERGE ... RETURNING merge_action() and WHEN NOT MATCHED BY SOURCE (42601), while 17 executes single-row MERGE updates and a root delete that cascades across a 3-level self-referencing tree.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE cat_tree (id INT PRIMARY KEY, parent_id INT, name TEXT NOT NULL, tags TEXT[], CONSTRAINT fk_cat_parent FOREIGN KEY (parent_id) REFERENCES cat_tree (id) ON DELETE CASCADE)"
+   },
+   {
+    "sql": "INSERT INTO cat_tree VALUES (1, NULL, 'root1', ARRAY['r']), (2, 1, 'mid', ARRAY['m']), (3, 2, 'leaf', ARRAY['l']), (4, 1, 'sib', ARRAY['s']), (5, NULL, 'root2', ARRAY['r2'])"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "MERGE INTO cat_tree c USING (VALUES (5, 'root2_v2')) AS s(id, name) ON c.id = s.id WHEN MATCHED THEN UPDATE SET name = s.name, tags = array_append(c.tags, 'upd') RETURNING merge_action(), c.id, c.name, c.tags"
+   },
+   {
+    "sql": "MERGE INTO cat_tree c USING (VALUES (5)) AS s(id) ON c.id = s.id WHEN NOT MATCHED BY SOURCE AND c.id = 1 THEN DELETE RETURNING merge_action(), c.id"
+   },
+   {
+    "sql": "SELECT id, parent_id, name, tags FROM cat_tree ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "self_fk_set_null_generated_set_expression",
+  "service": "postgres",
+  "expect": "Deleting a parent triggers ON DELETE SET NULL and recomputes the stored generated column on all versions, then 17 supports ALTER COLUMN ... SET EXPRESSION to invert it while 15 and 16 raise 42601.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE task_tree (id INT PRIMARY KEY, parent_id INT, title TEXT NOT NULL, is_root BOOLEAN GENERATED ALWAYS AS (parent_id IS NULL) STORED, CONSTRAINT fk_task_parent FOREIGN KEY (parent_id) REFERENCES task_tree (id) ON DELETE SET NULL)"
+   },
+   {
+    "sql": "INSERT INTO task_tree (id, parent_id, title) VALUES (1, NULL, 'epic'), (2, 1, 'story'), (3, 2, 'subtask')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "DELETE FROM task_tree WHERE id = 1"
+   },
+   {
+    "sql": "SELECT id, parent_id, is_root FROM task_tree ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE task_tree ALTER COLUMN is_root SET EXPRESSION AS (parent_id IS NOT NULL)"
+   },
+   {
+    "sql": "SELECT id, parent_id, is_root FROM task_tree ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "self_fk_deferred_savepoint_and_tx_timeout",
+  "service": "postgres",
+  "expect": "Deferred child-before-parent inserts and SET CONSTRAINTS IMMEDIATE 23503 savepoint recovery work on all versions, while the subsequent SET LOCAL transaction_timeout block succeeds only on 17 and fails with 42704 on 15 and 16.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE def_tree (id INT PRIMARY KEY, parent_id INT, CONSTRAINT fk_def_parent FOREIGN KEY (parent_id) REFERENCES def_tree (id) DEFERRABLE INITIALLY DEFERRED)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO def_tree VALUES (2, 1)"
+   },
+   {
+    "sql": "INSERT INTO def_tree VALUES (1, NULL)"
+   },
+   {
+    "sql": "SAVEPOINT sp_orphan"
+   },
+   {
+    "sql": "INSERT INTO def_tree VALUES (9, 999)"
+   },
+   {
+    "sql": "SET CONSTRAINTS fk_def_parent IMMEDIATE"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_orphan"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SET LOCAL transaction_timeout = '60s'"
+   },
+   {
+    "sql": "INSERT INTO def_tree VALUES (4, 3)"
+   },
+   {
+    "sql": "INSERT INTO def_tree VALUES (3, 2)"
+   },
+   {
+    "sql": "SHOW transaction_timeout"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT id, parent_id FROM def_tree ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "self_fk_nulls_not_distinct_chain_and_json_agg",
+  "service": "postgres",
+  "expect": "UNIQUE NULLS NOT DISTINCT enforces a single root (23505 on second NULL parent) across all versions, while alias-less FROM subquery over LEFT JOIN LATERAL jsonb_each_text and JSON_OBJECTAGG fail on 15 (42601) and succeed on 16 and 17.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE chain_t (id INT PRIMARY KEY, parent_id INT, meta JSONB, CONSTRAINT uq_chain_parent UNIQUE NULLS NOT DISTINCT (parent_id), CONSTRAINT fk_chain_parent FOREIGN KEY (parent_id) REFERENCES chain_t (id) ON DELETE CASCADE)"
+   },
+   {
+    "sql": "INSERT INTO chain_t VALUES (1, NULL, %s::jsonb), (2, 1, %s::jsonb), (3, 2, %s::jsonb)",
+    "params": [
+     "{\"role\":\"root\"}",
+     "{\"role\":\"mid\"}",
+     "{\"role\":\"leaf\"}"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO chain_t VALUES (4, NULL, '{}'::jsonb)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT id, key, value FROM (SELECT c.id, kv.key, kv.value FROM chain_t c LEFT JOIN LATERAL jsonb_each_text(c.meta) AS kv ON true) ORDER BY id, key"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT JSON_OBJECTAGG(id::text: (meta ->> 'role') RETURNING jsonb) FROM chain_t"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM chain_t WHERE id = 2"
+   },
+   {
+    "sql": "INSERT INTO chain_t VALUES (5, 1, %s::jsonb)",
+    "params": [
+     "{\"role\":\"new_mid\"}"
+    ]
+   },
+   {
+    "sql": "SELECT id, parent_id, meta ->> 'role' AS role FROM chain_t ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "self_fk_deferred_arrays_json_srf_three_way",
+  "service": "postgres",
+  "expect": "Three-way split combining all four areas: 15 fails '0x10'::int cast from jsonb_each_text (22P02) and transaction_timeout (42704), 16 passes the hex/underscore int casts but fails transaction_timeout (42704), 17 passes both before ON DELETE SET NULL and array_remove.",
+  "steps": [
+   {
+    "sql": "CREATE TABLE mix_nodes (id INT PRIMARY KEY, parent_id INT, tags TEXT[], attrs JSONB, CONSTRAINT fk_mix_parent FOREIGN KEY (parent_id) REFERENCES mix_nodes (id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO mix_nodes VALUES (2, 1, ARRAY['b', NULL], %s::jsonb)",
+    "params": [
+     "{\"hex\":\"0x10\"}"
+    ]
+   },
+   {
+    "sql": "INSERT INTO mix_nodes VALUES (1, NULL, ARRAY['a'], %s::jsonb)",
+    "params": [
+     "{\"num\":\"1_000\"}"
+    ]
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "SELECT n.id, array_to_string(n.tags, ',', 'NONE') AS tag_str, kv.key, kv.value::int AS parsed FROM mix_nodes n, jsonb_each_text(n.attrs) AS kv ORDER BY n.id, kv.key"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SAVEPOINT sp_mix_guc"
+   },
+   {
+    "sql": "SELECT set_config('transaction_timeout', '30s', true), current_setting('old_snapshot_threshold', true)"
+   },
+   {
+    "sql": "ROLLBACK TO SAVEPOINT sp_mix_guc"
+   },
+   {
+    "sql": "DELETE FROM mix_nodes WHERE id = 1"
+   },
+   {
+    "sql": "UPDATE mix_nodes SET tags = array_remove(array_append(tags, 'c'), NULL) WHERE id = 2"
+   },
+   {
+    "sql": "SELECT id, parent_id, tags FROM mix_nodes ORDER BY id"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

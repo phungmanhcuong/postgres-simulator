@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-07
+
+### Fixed
+- From the held-out file Gemini wrote for 0.5.0, recorded on 15, 16 and 17 and scored once on the frozen 0.5.0
+  (19, 12 and 6 of 30 scenarios agreed; now 27, 25 and 22): a table-level `CONSTRAINT ... FOREIGN KEY` to the table
+  itself; `SHOW` of `transaction_timeout` and the other version-specific settings after `SET`; `ROLLBACK TO
+  SAVEPOINT` undoes settings; a dotted name set by `SET LOCAL` reads as `''` after its transaction;
+  `array_prepend`, `array_positions`, `x <> ALL(array)`; ORDER BY an array column sorts element by element; column
+  alias lists on the JSON set-returning functions (`AS e(val)`, `AS kv(k, v)`), also read from a subquery; `json_`
+  functions keep duplicate keys. What is left is listed in [limits](docs/limits.md).
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
@@ -153,7 +164,8 @@ PostgreSQL matches them (on a case-sensitive file system `America/New_York` was 
   ([comparison](docs/comparison.md)).
 - [docs/real-findings.md](docs/real-findings.md) and [docs/limits.md](docs/limits.md).
 
-[Unreleased]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.2.1...v0.3.0

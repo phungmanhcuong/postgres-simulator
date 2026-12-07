@@ -11,6 +11,12 @@ and `information_schema` beyond `tables`, `columns` and `views`, `SHOW ALL`, ful
 and the other JSON path functions (the `@?` and `@@` operators work), numeric `Infinity`, composite foreign keys
 with `MATCH FULL` or `SET NULL (column)`, range types, `inet`, `CREATE DOMAIN`.
 
+Found by the 0.5.0 held-out file and left as they are: `JSON_TABLE` in a LATERAL join; `ALTER TABLE ... ADD
+CONSTRAINT ... FOREIGN KEY`; `SET CONSTRAINTS`; on 17, an interval text with `ago` before its end read from a column
+(a literal is refused as on 17); `pg_input_is_valid` of array texts with non-decimal numbers; `to_bin` / `to_oct` of
+a negative `int4` (printed with 64 bits); `date_add` with a time zone argument; a table rebuilt by `ALTER TABLE` (for
+example `SET EXPRESSION`) whose own foreign key has `ON DELETE SET NULL` loses its references to itself.
+
 Simulated although this page listed them until 0.5.0: `ENUM` types, `GENERATED ALWAYS AS (...) STORED` columns,
 `UNIQUE NULLS NOT DISTINCT`, row tests such as `(a, b) IS NULL`, `generate_series` over dates, `CHAR(n)`, the
 pgvector extension (0.4.0). New in 0.5.0: array columns with subscripts, `@>`, `<@`, `&&`, `= ANY(column)` and the

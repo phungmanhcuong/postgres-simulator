@@ -858,6 +858,47 @@ def install(db, fail, version=17):
             return b if a is None else a
         return json.dumps(items(a) + items(b))
 
+    def prepend(a, x):
+        return json.dumps([x] + (items(a) or []))
+
+    def positions(a, x):
+        a = items(a)
+        if a is None:
+            return None
+        return json.dumps([i for i, y in enumerate(a, 1) if (y is None and x is None) or
+                           (y is not None and x is not None and (y == x or str(y) == str(x)))])
+
+    def all_ne(x, a):
+        a = items(a)
+        if a is None:
+            return None
+        if not a:
+            return 1
+        if x is not None and any(y is not None and (y == x or str(y) == str(x)) for y in a):
+            return 0
+        return None if x is None or None in a else 1
+
+    def sortkey(a):
+        """A text that sorts as PostgreSQL sorts arrays: element by element, a shorter prefix first, NULL last."""
+        a = items(a)
+        if a is None:
+            return None
+        parts = []
+        for y in a:
+            if y is None:
+                parts.append("\x03")
+            elif isinstance(y, bool):
+                parts.append("\x01" + ("1" if y else "0"))
+            elif isinstance(y, (int, float)):
+                parts.append("\x01" + format(Decimal(str(y)) + Decimal(10) ** 18, "040.10f"))   # exact: no float
+            else:
+                parts.append("\x02" + str(y))
+        return "\x00".join(parts)
+
+    fn("pg_array_all_ne", 2, all_ne)
+    fn("pg_array_sortkey", 1, sortkey)
+    fn("pg_array_prepend", 2, prepend)
+    fn("pg_array_positions", 2, positions)
     fn("pg_array_get", 2, get)
     fn("pg_array_contains", 2, contains)
     fn("pg_array_overlaps", 2, overlaps)
