@@ -35,3 +35,10 @@ def replay(scenario: dict, version: str = "17") -> dict:
 
 def load(kind: str, name: str) -> list:
     return json.loads((FIX / kind / name).read_text())
+
+# the fixtures come from the pytest11 entry point once the package is installed; from a plain checkout, load them
+import importlib.metadata as _md  # noqa: E402
+
+PLUGIN_INSTALLED = any(ep.value == "postgres_simulator.pytest_plugin" for ep in _md.entry_points(group="pytest11"))
+if not PLUGIN_INSTALLED:
+    pytest_plugins = ["postgres_simulator.pytest_plugin"]

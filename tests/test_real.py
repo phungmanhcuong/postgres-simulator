@@ -21,7 +21,8 @@ FLOORS = {"base.json": 0.92, "gemini_r1.json": 0.9, "features_0_2.json": 0.9, "j
           "pgvector_holdout_h1.json": 1.0}
 # the file of what differs between the versions (0.3.0): the plan text of EXPLAIN and two system catalog queries are
 # not simulated (docs/limits.md)
-VERSION_FLOORS = {("15", "versions_0_3.json"): 0.95, ("16", "versions_0_3.json"): 0.9, ("17", "versions_0_3.json"): 0.9,
+VERSION_FLOORS = {("15", "features_0_5.json"): 1.0, ("16", "features_0_5.json"): 1.0, ("17", "features_0_5.json"): 1.0,
+                  ("15", "versions_0_3.json"): 0.95, ("16", "versions_0_3.json"): 0.9, ("17", "versions_0_3.json"): 0.9,
                   # Gemini round 1 of 0.3.0 (SQL/JSON and writes across versions): bytea and numerics beyond 2^63 are
                   # not simulated
                   ("15", "p4_pg_r1a.json"): 1.0, ("16", "p4_pg_r1a.json"): 0.95, ("17", "p4_pg_r1a.json"): 0.925,

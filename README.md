@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><em>A PostgreSQL-shaped DB-API connection without a server: SQL, types, transactions and SQLSTATE errors checked against recordings of real PostgreSQL 16.</em></p>
+<p align="center"><em>A PostgreSQL-shaped DB-API connection without a server: SQL, types, transactions and SQLSTATE errors checked against recordings of real PostgreSQL 15, 16 and 17.</em></p>
 
 <p align="center">
   <a href="https://github.com/phungmanhcuong/postgres-simulator/actions/workflows/tests.yml"><img src="https://github.com/phungmanhcuong/postgres-simulator/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
@@ -22,14 +22,14 @@ no server behind them. Each statement is parsed as PostgreSQL, rewritten where S
 to the Python types psycopg returns: `Decimal` with PostgreSQL's scale, `bool`, `date`, `datetime`, `UUID`, parsed
 JSON. Savepoints, views, sequences, identity columns, `JSONB`, writable CTEs and `ON CONFLICT` are covered. Errors are
 DB-API exceptions carrying PostgreSQL's SQLSTATE, and a failed statement aborts the transaction as PostgreSQL does.
-Every behaviour in the test suite was recorded from a real PostgreSQL 16 server.
+Every behaviour in the test suite was recorded from real PostgreSQL 15, 16 and 17 servers.
 
 ## Highlights
 
 | | |
 |---|---|
 | 🔌 **DB-API 2.0** | `connect()`, cursors, `%s` and `%(name)s` parameters, `rowcount`, `description`, `commit` / `rollback`, `autocommit` |
-| 🎯 **Recorded from real PostgreSQL** | Scenarios run on PostgreSQL 16 through psycopg, kept as fixtures; the tests replay every one |
+| 🎯 **Recorded from real PostgreSQL** | Scenarios run on PostgreSQL 15, 16 and 17 through psycopg, kept as fixtures; the tests replay every one |
 | 🔢 **PostgreSQL's types** | `NUMERIC` results as `Decimal` with the scale PostgreSQL gives them, integer division, booleans, dates, timestamps with time zone, `UUID`, `JSONB` |
 | 🧱 **PostgreSQL's SQL** | `RETURNING`, `ON CONFLICT`, writable CTEs, `DISTINCT ON`, `ROLLUP`, window functions, views, sequences, identity columns, `information_schema` |
 | 🧯 **Its errors and transactions** | SQLSTATE on every error (`23505`, `23503`, `22P02`, ...), transactional DDL, savepoints, "current transaction is aborted" after a failure |
@@ -38,10 +38,10 @@ Every behaviour in the test suite was recorded from a real PostgreSQL 16 server.
 ## Installation
 
 ```bash
-pip install "postgres-simulator @ git+https://github.com/phungmanhcuong/postgres-simulator"
+pip install "postgres-simulator @ git+https://github.com/phungmanhcuong/postgres-simulator@v0.5.0"
 ```
 
-Python 3.10+. One dependency: `sqlglot`.
+Python 3.10+. Dependencies: `sqlglot` and `tzdata` (time zones where the system has none).
 
 ## A 30-second example
 
@@ -179,3 +179,5 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Ch
 ## License
 
 [Apache-2.0](LICENSE). Not affiliated with the project or company behind PostgreSQL; see [NOTICE](NOTICE).
+
+More: [recipes](docs/recipes.md) (pytest fixtures, patching psycopg, settings, arrays, JSONB rows) · [migrating](docs/migrating.md) · [errors](docs/errors.md) · [FAQ](docs/faq.md)

@@ -1,5 +1,6 @@
 """The documentation is part of the product: the example in the README runs and prints what the README shows, the
 generated pages are up to date, and links between pages resolve."""
+import os
 import re
 import subprocess
 import sys
@@ -36,3 +37,33 @@ def test_relative_links_resolve(path):
         if "://" in target or target.startswith("mailto:"):
             continue
         assert (path.parent / target).exists(), f"{path.name}: broken link {target}"
+
+
+GUIDES = ["docs/recipes.md"]
+
+
+def python_blocks(page: str) -> list:
+    return re.findall(r"^```python\n(.*?)\n```", (ROOT / page).read_text(), re.S | re.M)
+
+
+@pytest.mark.parametrize("page", GUIDES)
+def test_every_python_block_runs(page, tmp_path):
+    """Blocks of one page share a namespace, in order (recipes start with a helper). A block that defines test_
+    functions is run by pytest with the package's fixtures; the README example is checked above."""
+    shared: dict = {}
+    import importlib.util
+    for i, code in enumerate(python_blocks(page)):
+        if "<!-- file:" in code:
+            continue
+        if "from moto import" in code and importlib.util.find_spec("moto") is None:
+            continue                     # the moto examples run where moto is installed (pip install .[compare])
+        if re.search(r"^def test_", code, re.M):
+            path = tmp_path / f"test_block_{i}.py"
+            path.write_text(code + "\n")
+            from conftest import PLUGIN_INSTALLED
+            plugin = [] if PLUGIN_INSTALLED else ["-p", "postgres_simulator.pytest_plugin"]
+            run = subprocess.run([sys.executable, "-m", "pytest", "-q", *plugin, str(path)],
+                                 capture_output=True, text=True, cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT)})
+            assert run.returncode == 0, f"{page} block {i}:\n{run.stdout[-1500:]}"
+            continue
+        exec(compile(code, f"{page}#block{i}", "exec"), shared)

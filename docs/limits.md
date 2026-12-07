@@ -4,12 +4,18 @@ This is PostgreSQL's behaviour reproduced on SQLite for the SQL that application
 
 ## Not simulated
 
-Raises `NotSimulated` or a syntax error: `LATERAL` (except the top-n per row form: one equality with the outer row, ORDER BY, LIMIT), array columns (`INT[]`; `array_agg` and `ARRAY[...]` values work),
-`ENUM` and other user-defined types, computed columns (`GENERATED ALWAYS AS (expr)`), writing through a view,
-`generate_series` over dates, triggers, functions and procedures, extensions, `COPY`, schemas other than the default,
-system catalogs (`pg_catalog`) and `information_schema` beyond `tables`, `columns` and `views`, `SET` / `SHOW`,
-`EXPLAIN`, full-text search, `CHAR(n)`, `NaN` / `Infinity`, composite foreign keys with `MATCH FULL` or
-`SET NULL (column)`, `UNIQUE NULLS NOT DISTINCT`, row tests such as `(a, b) IS NULL`.
+Raises `NotSimulated` or a syntax error: `LATERAL` other than the top-n per row form (one equality with the outer
+row, ORDER BY, LIMIT) and the JSON set-returning functions, writing through a view, triggers, functions and
+procedures, extensions other than pgvector, `COPY`, schemas other than the default, system catalogs (`pg_catalog`)
+and `information_schema` beyond `tables`, `columns` and `views`, `SHOW ALL`, full-text search, `jsonb_path_query`
+and the other JSON path functions (the `@?` and `@@` operators work), numeric `Infinity`, composite foreign keys
+with `MATCH FULL` or `SET NULL (column)`, range types, `inet`, `CREATE DOMAIN`.
+
+Simulated although this page listed them until 0.5.0: `ENUM` types, `GENERATED ALWAYS AS (...) STORED` columns,
+`UNIQUE NULLS NOT DISTINCT`, row tests such as `(a, b) IS NULL`, `generate_series` over dates, `CHAR(n)`, the
+pgvector extension (0.4.0). New in 0.5.0: array columns with subscripts, `@>`, `<@`, `&&`, `= ANY(column)` and the
+array functions; `SET`, `SET LOCAL`, `RESET`, `SHOW`, `current_setting`, `set_config`; the JSON set-returning
+functions.
 
 - The plan text of `EXPLAIN` (its option checks are simulated per version); `pg_attribute` and the
   `information_schema` views that describe `information_schema` itself.

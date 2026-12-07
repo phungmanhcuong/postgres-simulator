@@ -4,6 +4,11 @@
 class Error(Exception):
     sqlstate = None
 
+    def __new__(cls, message: str = "", sqlstate: str = None, *args, **kwargs):
+        if cls is Error and sqlstate in BY_CODE:        # Error(msg, "23505") is a UniqueViolation, as in psycopg
+            cls = BY_CODE[sqlstate]
+        return super().__new__(cls, message)
+
     def __init__(self, message: str = "", sqlstate: str = None):
         super().__init__(message)
         if sqlstate:
@@ -76,3 +81,12 @@ GroupingError = _make("GroupingError", ProgrammingError, "42803")
 DatatypeMismatch = _make("DatatypeMismatch", ProgrammingError, "42804")
 InFailedSqlTransaction = _make("InFailedSqlTransaction", InternalError, "25P02")
 FeatureNotSupported = _make("FeatureNotSupported", NotSupportedError, "0A000")
+InvalidParameterValue = _make("InvalidParameterValue", DataError, "22023")
+UndefinedObject = _make("UndefinedObject", ProgrammingError, "42704")
+CantChangeRuntimeParam = _make("CantChangeRuntimeParam", OperationalError, "55P02")
+ObjectNotInPrerequisiteState = _make("ObjectNotInPrerequisiteState", OperationalError, "55000")
+InvalidForeignKey = _make("InvalidForeignKey", ProgrammingError, "42830")
+
+# the class psycopg raises for each SQLSTATE these classes cover
+BY_CODE = {c.sqlstate: c for c in list(globals().values())
+           if isinstance(c, type) and issubclass(c, Error) and c.__dict__.get("sqlstate") and c is not NotSimulated}

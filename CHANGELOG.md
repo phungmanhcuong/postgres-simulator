@@ -6,7 +6,32 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
+### Added
+- Session settings from pg_settings of 15, 16 and 17: `SET`, `SET LOCAL`, `SET TIME ZONE`, `RESET [ALL]`, `SHOW`,
+  `current_setting(name [, missing_ok])`, `set_config`. Values are checked by type, unit, range and context with the
+  server's messages (22023, 55P02, 42704); SHOW prints them as the server does (`5000` ms is `5s`); SET LOCAL ends
+  with the transaction and a rolled-back SET is undone.
+- Arrays: subscripts, `@>`, `<@`, `&&`, `= ANY(column)`, `array_append`, `array_remove`, `array_position`,
+  `array_to_string`, `array_cat`.
+- JSON set-returning functions: `jsonb_array_elements[_text]`, `jsonb_each[_text]`, `jsonb_object_keys` and the
+  `json_` forms, in FROM, after a comma and in `LEFT JOIN LATERAL`.
+- All recorded on 15, 16 and 17 first (`features_0_5.json`: first run 0 of 4 scenarios, outcome 13.6%; now 5 of 5,
+  100%, on each version).
+- pytest fixtures `postgres` (with `@pytest.mark.postgres_version`) and `postgres_connect` (`pytest11` entry point).
+- Docs: [recipes](docs/recipes.md), [migrating](docs/migrating.md), [errors](docs/errors.md), [FAQ](docs/faq.md);
+  every recipe runs in the tests.
+
 ### Fixed
+- A table may reference itself in CREATE TABLE (`boss INT REFERENCES emp(id)`): it was "relation does not exist"
+  (recorded).
+- Errors of codes 22023, 42704, 55P02, 55000, 42830 raised the base `Error`; they are psycopg's classes now
+  (`InvalidParameterValue`, `UndefinedObject`, `CantChangeRuntimeParam`, ...).
+- `version()` returned SQLite's version (`3.43.2`); it is PostgreSQL's string of each version now.
+- `tags[1]` returned the whole array; `cardinality()` of an empty array is 0 (was NULL).
+- docs/limits.md listed ENUM, generated columns, arrays, SET/SHOW and more as not simulated; README said
+  PostgreSQL 16 and one dependency; CHANGELOG had two "Fixed" sections in 0.3.0 and no compare links after 0.2.0.
 - A sum or difference with a numeric quotient in it is computed in exact decimals, each quotient rounded to its own
   scale first, as PostgreSQL adds them (the last of 20 digits was off by one); `unnest(...) [WITH ORDINALITY]` in FROM
   and in LATERAL joins. The pgvector held-out file now agrees 39 of 39 on 15, 16 and 17.
@@ -69,7 +94,6 @@ PostgreSQL matches them (on a case-sensitive file system `America/New_York` was 
 ### Fixed
 - An interval written as text and shown as it is (`SELECT '1 day 2 hours'::interval`) was one second.
 
-### Fixed
 - `ALTER TABLE .. ADD COLUMN .. NOT NULL DEFAULT ..` on a table with rows (SQLite refuses NOT NULL with a CHECK there:
   the not-null rule is kept as a CHECK, and its failure is reported as PostgreSQL's not-null error); a row `IS NULL`
   when every field is null and `IS NOT NULL` when none is. Negation and `abs` of a smallint or integer value that does not fit its type are out of range. `JOIN LATERAL` (left, cross or inner) over a subquery that matches the outer row by one equality and keeps the top rows (ORDER BY .. LIMIT n); other LATERAL forms stay not simulated. `UNIQUE NULLS NOT DISTINCT`, on a column or a set of columns: two NULLs count as equal. A GROUP BY name means the input column before an output alias of the same name. In ROLLUP, CUBE and GROUPING SETS subtotals, an aggregate's FILTER still sees the rolled-up columns. TIME minus TIME is an interval; TIME plus or minus an interval wraps around midnight. `RETURNING` of `UPDATE` and `DELETE` with the table's alias (`RETURNING i.sku`), also with `USING`. `x op ANY(ARRAY[..])` and `x op ALL(ARRAY[..])` over literal arrays, empty ones included, with PostgreSQL's NULL rules.
@@ -124,5 +148,10 @@ PostgreSQL matches them (on a case-sensitive file system `America/New_York` was 
   ([comparison](docs/comparison.md)).
 - [docs/real-findings.md](docs/real-findings.md) and [docs/limits.md](docs/limits.md).
 
+[Unreleased]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/phungmanhcuong/postgres-simulator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/phungmanhcuong/postgres-simulator/releases/tag/v0.1.0

@@ -1,0 +1,1013 @@
+[
+ {
+  "name": "session_settings",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "split_part"
+    ],
+    "rows": [
+     [
+      "PostgreSQL"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "statement_timeout"
+    ],
+    "rows": [
+     [
+      "5s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "5s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "statement_timeout"
+    ],
+    "rows": [
+     [
+      "0"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "TimeZone"
+    ],
+    "rows": [
+     [
+      "UTC"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "set_config"
+    ],
+    "rows": [
+     [
+      "tests"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "application_name"
+    ],
+    "rows": [
+     [
+      "tests"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"no_such_setting\""
+   }
+  ]
+ },
+ {
+  "name": "set_local",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "statement_timeout"
+    ],
+    "rows": [
+     [
+      "7s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "statement_timeout"
+    ],
+    "rows": [
+     [
+      "0"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"work_mem\": \"lots\""
+   }
+  ]
+ },
+ {
+  "name": "arrays",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "tags",
+     "tags",
+     "tags",
+     "scores"
+    ],
+    "rows": [
+     [
+      1,
+      "db",
+      "sql",
+      null,
+      3
+     ],
+     [
+      2,
+      "web",
+      null,
+      null,
+      5
+     ],
+     [
+      3,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "cardinality",
+     "array_length"
+    ],
+    "rows": [
+     [
+      1,
+      2,
+      2
+     ],
+     [
+      2,
+      1,
+      1
+     ],
+     [
+      3,
+      0,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "array_append",
+     "array_remove",
+     "array_position"
+    ],
+    "rows": [
+     [
+      [
+       "db",
+       "sql",
+       "new"
+      ],
+      [
+       3,
+       2
+      ],
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "array_to_string",
+     "array_cat"
+    ],
+    "rows": [
+     [
+      "db,sql",
+      [
+       3,
+       1,
+       2,
+       9
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "tags"
+    ],
+    "rows": [
+     [
+      [
+       "web",
+       "x"
+      ]
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "jsonb_set_returning",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "value"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      "a"
+     ],
+     [
+      {
+       "b": 2
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "value"
+    ],
+    "rows": [
+     [
+      "1"
+     ],
+     [
+      "a"
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "key",
+     "value"
+    ],
+    "rows": [
+     [
+      "a",
+      1
+     ],
+     [
+      "b",
+      [
+       2
+      ]
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "key",
+     "value"
+    ],
+    "rows": [
+     [
+      "a",
+      "1"
+     ],
+     [
+      "b",
+      "x"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "jsonb_object_keys"
+    ],
+    "rows": [
+     [
+      "a"
+     ],
+     [
+      "b"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "?column?",
+     "int4"
+    ],
+    "rows": [
+     [
+      1,
+      "a",
+      2
+     ],
+     [
+      1,
+      "b",
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "count"
+    ],
+    "rows": [
+     [
+      1,
+      2
+     ],
+     [
+      2,
+      0
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "cannot extract elements from an object"
+   }
+  ]
+ },
+ {
+  "name": "setting_rules",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "statement_timeout"
+    ],
+    "rows": [
+     [
+      "5s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "statement_timeout"
+    ],
+    "rows": [
+     [
+      "90s"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "statement_timeout"
+    ],
+    "rows": [
+     [
+      "1500ms"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "work_mem"
+    ],
+    "rows": [
+     [
+      "64MB"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "work_mem"
+    ],
+    "rows": [
+     [
+      "2MB"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "work_mem"
+    ],
+    "rows": [
+     [
+      "1GB"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "enable_seqscan"
+    ],
+    "rows": [
+     [
+      "off"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "enable_seqscan"
+    ],
+    "rows": [
+     [
+      "on"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "client_min_messages"
+    ],
+    "rows": [
+     [
+      "notice"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "DateStyle"
+    ],
+    "rows": [
+     [
+      "ISO, DMY"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "application_name"
+    ],
+    "rows": [
+     [
+      ""
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "search_path"
+    ],
+    "rows": [
+     [
+      "a, \"B\", public"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "search_path"
+    ],
+    "rows": [
+     [
+      "\"$user\", public"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "TimeZone"
+    ],
+    "rows": [
+     [
+      "Etc/UTC"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "work_mem"
+    ],
+    "rows": [
+     [
+      "4MB"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "current_setting",
+     "current_setting"
+    ],
+    "rows": [
+     [
+      "4MB",
+      "100"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "max_connections"
+    ],
+    "rows": [
+     [
+      "100"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "server_encoding"
+    ],
+    "rows": [
+     [
+      "UTF8"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "integer_datetimes"
+    ],
+    "rows": [
+     [
+      "on"
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "parameter \"enable_seqscan\" requires a Boolean value"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"client_min_messages\": \"loud\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "10 kB is outside the valid range for parameter \"work_mem\" (64 .. 2147483647)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"work_mem\": \"5 parsecs\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "55P02",
+    "kind": "CantChangeRuntimeParam",
+    "message": "parameter \"max_connections\" cannot be changed without restarting the server"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "55P02",
+    "kind": "CantChangeRuntimeParam",
+    "message": "parameter \"shared_buffers\" cannot be changed without restarting the server"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "55P02",
+    "kind": "CantChangeRuntimeParam",
+    "message": "parameter \"server_version\" cannot be changed"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "55P02",
+    "kind": "CantChangeRuntimeParam",
+    "message": "parameter \"wal_level\" cannot be changed without restarting the server"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"no_such_thing\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"no_such_thing\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42704",
+    "kind": "UndefinedObject",
+    "message": "unrecognized configuration parameter \"no_such_thing\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "-5 ms is outside the valid range for parameter \"statement_timeout\" (0 .. 2147483647)"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "22023",
+    "kind": "InvalidParameterValue",
+    "message": "invalid value for parameter \"TimeZone\": \"Mars/Base\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "self_reference",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23503",
+    "kind": "ForeignKeyViolation",
+    "message": "insert or update on table \"emp\" violates foreign key constraint \"emp_boss_fkey\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "23503",
+    "kind": "ForeignKeyViolation",
+    "message": "update or delete on table \"emp\" violates foreign key constraint \"emp_boss_fkey\" on table \"emp\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      0
+     ]
+    ]
+   }
+  ]
+ }
+]

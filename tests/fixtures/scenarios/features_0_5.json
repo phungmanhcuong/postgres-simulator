@@ -1,0 +1,377 @@
+[
+ {
+  "name": "session_settings",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT split_part(version(), ' ', 1)"
+   },
+   {
+    "sql": "SET search_path TO public"
+   },
+   {
+    "sql": "SET statement_timeout = '5s'"
+   },
+   {
+    "sql": "SHOW statement_timeout"
+   },
+   {
+    "sql": "SELECT current_setting('statement_timeout')"
+   },
+   {
+    "sql": "RESET statement_timeout"
+   },
+   {
+    "sql": "SHOW statement_timeout"
+   },
+   {
+    "sql": "SET TIME ZONE 'UTC'"
+   },
+   {
+    "sql": "SHOW TimeZone"
+   },
+   {
+    "sql": "SELECT set_config('application_name', 'tests', false)"
+   },
+   {
+    "sql": "SHOW application_name"
+   },
+   {
+    "sql": "SELECT current_setting('no.such_setting', true) IS NULL"
+   },
+   {
+    "sql": "SELECT current_setting('no_such_setting')"
+   }
+  ]
+ },
+ {
+  "name": "set_local",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "BEGIN"
+   },
+   {
+    "sql": "SET LOCAL statement_timeout = '7s'"
+   },
+   {
+    "sql": "SHOW statement_timeout"
+   },
+   {
+    "sql": "COMMIT"
+   },
+   {
+    "sql": "SHOW statement_timeout"
+   },
+   {
+    "sql": "SET work_mem = 'lots'"
+   }
+  ]
+ },
+ {
+  "name": "arrays",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE posts (id INT PRIMARY KEY, tags TEXT[] NOT NULL, scores INT[])"
+   },
+   {
+    "sql": "INSERT INTO posts VALUES (1, ARRAY['db','sql'], ARRAY[3,1,2]), (2, '{web}', '{5}'), (3, ARRAY[]::text[], NULL)"
+   },
+   {
+    "sql": "SELECT id, tags[1], tags[2], tags[9], scores[1] FROM posts ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM posts WHERE tags @> ARRAY['sql'] ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM posts WHERE ARRAY['web','x'] && tags ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM posts WHERE tags <@ ARRAY['db','sql','web'] ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM posts WHERE 'db' = ANY(tags) ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, cardinality(tags), array_length(tags, 1) FROM posts ORDER BY id"
+   },
+   {
+    "sql": "SELECT array_append(tags, 'new'), array_remove(scores, 1), array_position(tags, 'sql') FROM posts WHERE id = 1"
+   },
+   {
+    "sql": "SELECT array_to_string(tags, ','), array_cat(scores, ARRAY[9]) FROM posts WHERE id = 1"
+   },
+   {
+    "sql": "UPDATE posts SET tags = array_append(tags, 'x') WHERE id = 2"
+   },
+   {
+    "sql": "SELECT tags FROM posts WHERE id = 2"
+   }
+  ]
+ },
+ {
+  "name": "jsonb_set_returning",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT value FROM jsonb_array_elements('[1, \"a\", {\"b\": 2}]'::jsonb)"
+   },
+   {
+    "sql": "SELECT value FROM jsonb_array_elements_text('[1, \"a\", null]'::jsonb)"
+   },
+   {
+    "sql": "SELECT key, value FROM jsonb_each('{\"a\": 1, \"b\": [2]}'::jsonb) ORDER BY key"
+   },
+   {
+    "sql": "SELECT key, value FROM jsonb_each_text('{\"a\": 1, \"b\": \"x\"}'::jsonb) ORDER BY key"
+   },
+   {
+    "sql": "SELECT jsonb_object_keys('{\"b\": 1, \"a\": 2}'::jsonb)"
+   },
+   {
+    "sql": "CREATE TABLE orders (id INT PRIMARY KEY, doc JSONB)"
+   },
+   {
+    "sql": "INSERT INTO orders VALUES (1, '{\"items\": [{\"sku\": \"a\", \"n\": 2}, {\"sku\": \"b\", \"n\": 1}]}'), (2, '{\"items\": []}')"
+   },
+   {
+    "sql": "SELECT o.id, e->>'sku', (e->>'n')::int FROM orders o, jsonb_array_elements(o.doc->'items') AS e ORDER BY 1, 2"
+   },
+   {
+    "sql": "SELECT o.id, count(e) FROM orders o LEFT JOIN LATERAL jsonb_array_elements(o.doc->'items') e ON true GROUP BY o.id ORDER BY o.id"
+   },
+   {
+    "sql": "SELECT * FROM jsonb_array_elements('{\"a\": 1}'::jsonb)"
+   }
+  ]
+ },
+ {
+  "name": "setting_rules",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SET statement_timeout = 5000"
+   },
+   {
+    "sql": "SHOW statement_timeout"
+   },
+   {
+    "sql": "SET statement_timeout = '90s'"
+   },
+   {
+    "sql": "SHOW statement_timeout"
+   },
+   {
+    "sql": "SET statement_timeout = '1500ms'"
+   },
+   {
+    "sql": "SHOW statement_timeout"
+   },
+   {
+    "sql": "SET work_mem = '64MB'"
+   },
+   {
+    "sql": "SHOW work_mem"
+   },
+   {
+    "sql": "SET work_mem = 2048"
+   },
+   {
+    "sql": "SHOW work_mem"
+   },
+   {
+    "sql": "SET work_mem = '1GB'"
+   },
+   {
+    "sql": "SHOW work_mem"
+   },
+   {
+    "sql": "SET enable_seqscan = false"
+   },
+   {
+    "sql": "SHOW enable_seqscan"
+   },
+   {
+    "sql": "SET enable_seqscan TO 'on'"
+   },
+   {
+    "sql": "SHOW enable_seqscan"
+   },
+   {
+    "sql": "SET client_min_messages = WARNING"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW client_min_messages"
+   },
+   {
+    "sql": "SET datestyle = 'ISO, DMY'"
+   },
+   {
+    "sql": "SHOW DateStyle"
+   },
+   {
+    "sql": "SET application_name = DEFAULT"
+   },
+   {
+    "sql": "SHOW application_name"
+   },
+   {
+    "sql": "SET search_path = a, \"B\", public"
+   },
+   {
+    "sql": "SHOW search_path"
+   },
+   {
+    "sql": "RESET search_path"
+   },
+   {
+    "sql": "SHOW search_path"
+   },
+   {
+    "sql": "SET TIME ZONE LOCAL"
+   },
+   {
+    "sql": "SHOW timezone"
+   },
+   {
+    "sql": "RESET ALL"
+   },
+   {
+    "sql": "SHOW work_mem"
+   },
+   {
+    "sql": "SELECT current_setting('work_mem'), current_setting('max_connections')"
+   },
+   {
+    "sql": "SHOW max_connections"
+   },
+   {
+    "sql": "SHOW server_encoding"
+   },
+   {
+    "sql": "SHOW integer_datetimes"
+   },
+   {
+    "sql": "SET enable_seqscan = 'maybe'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET client_min_messages = 'loud'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET work_mem = 10"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET work_mem = '5 parsecs'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET max_connections = 5"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET shared_buffers = '1GB'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET server_version = '1'"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET wal_level = minimal"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET no_such_thing = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "RESET no_such_thing"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SHOW no_such_thing"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET statement_timeout = -5"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SET TIME ZONE 'Mars/Base'"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "self_reference",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE emp (id INT PRIMARY KEY, boss INT REFERENCES emp(id), mentor INT REFERENCES emp)"
+   },
+   {
+    "sql": "INSERT INTO emp VALUES (1, NULL, NULL), (2, 1, 1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO emp VALUES (3, 9, NULL)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "DELETE FROM emp WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM emp"
+   },
+   {
+    "sql": "DELETE FROM emp WHERE id = 2"
+   },
+   {
+    "sql": "DELETE FROM emp WHERE id = 1"
+   },
+   {
+    "sql": "SELECT count(*) FROM emp"
+   }
+  ]
+ }
+]

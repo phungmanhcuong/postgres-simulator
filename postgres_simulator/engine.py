@@ -844,6 +844,19 @@ class Database:
                 except errors.Error:
                     del store[name]
 
+    @staticmethod
+    def _self_pk(tree, meta) -> list:
+        """The primary key of the table being created, for REFERENCES to itself without columns."""
+        if meta.get("pk"):
+            return list(meta["pk"])
+        for item in tree.this.expressions:
+            if isinstance(item, exp.ColumnDef) and any(isinstance(c.kind, exp.PrimaryKeyColumnConstraint)
+                                                       for c in item.args.get("constraints") or []):
+                return [item.name]
+            if isinstance(item, exp.PrimaryKey):
+                return [c.name for c in item.expressions]
+        raise errors.Error(f'there is no primary key for referenced table "{tree.this.this.name}"', "42830")
+
     def _setting_statement(self, head: str):
         """SET / SET LOCAL / SET TIME ZONE / RESET / SHOW of PostgreSQL's own settings (settings.py); None otherwise."""
         m_zone = re.fullmatch(r"(?is)SET\s+(?:(LOCAL|SESSION)\s+)?TIME\s+ZONE\s+(.+?)", head)
@@ -1585,9 +1598,11 @@ class Database:
                         text += " GENERATED ALWAYS AS (" + self._expr(k.this, {name: cols}) + ") STORED"
                     elif isinstance(k, exp.Reference):
                         target = k.find(exp.Table).name
-                        self._need(target)
+                        if target != name:                     # a table may reference itself (recorded)
+                            self._need(target)
                         meta["fks"].append(target)
-                        ref_cols = [i.name for i in k.this.expressions] if isinstance(k.this, exp.Schema) else self.meta[target]["pk"]
+                        ref_cols = [i.name for i in k.this.expressions] if isinstance(k.this, exp.Schema) else \
+                            self._self_pk(tree, meta) if target == name else self.meta[target]["pk"]
                         text += f' REFERENCES "{target}" ("{ref_cols[0]}")' + self._fk_actions(k)
                     else:
                         raise errors.NotSimulated(f"column constraint {c.sql(dialect='postgres')} is not simulated")
