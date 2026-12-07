@@ -20,7 +20,7 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions, modern, pgvector, sqljson, versions
+from . import errors, functions, modern, pgvector, settings, settings_data, sqljson, versions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
@@ -416,7 +416,7 @@ def colname(e) -> str:
     if isinstance(e, exp.Subquery) and isinstance(e.this, exp.Select) and len(e.this.selects) == 1:
         return colname(e.this.selects[0])
     names = {exp.Uuid: "gen_random_uuid", exp.ArrayAgg: "array_agg", exp.Array: "array", exp.ArraySize: "array_length",
-             exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.JSONArrayAgg: "json_agg", exp.CurrentSchema: "current_schema",
+             exp.Trunc: "trunc", exp.AtTimeZone: "timezone", exp.Grouping: "grouping", exp.JSONArrayAgg: "json_agg", exp.CurrentSchema: "current_schema", exp.CurrentVersion: "version",
              exp.JSONBObjectAgg: "jsonb_object_agg", exp.Count: "count", exp.Sum: "sum", exp.Avg: "avg", exp.Min: "min", exp.Max: "max", exp.Coalesce: "coalesce",
              exp.Upper: "upper", exp.Lower: "lower", exp.Length: "length", exp.Round: "round", exp.Abs: "abs",
              exp.Greatest: "greatest", exp.Least: "least", exp.GroupConcat: "string_agg", exp.TimeToStr: "to_char",
@@ -517,6 +517,7 @@ class Database:
         self._overriding = False
         self._raw = None
         self.state = "idle"             # idle | open | failed
+        self.settings = settings.Settings(self.version)
         self.autocommit = False
         self._session_functions()
 
@@ -552,7 +553,23 @@ class Database:
                 raise errors.UndefinedTable(f'relation "{table}" does not exist')
             return f"public.{table}_{column}_seq" if self.meta[table].get("serial") == column else None
 
+        def current_setting(name, missing_ok=False):
+            if name is not None and "." in name:
+                key = name.lower()
+                for store in (self.pgv["local"], self.pgv["gucs"]):
+                    if key in store:
+                        return str(store[key])
+            return self.settings.current(name, bool(missing_ok))
+
+        def set_config(name, value, is_local):
+            return self.settings.set(name, None if value is None else "'" + str(value).replace("'", "''") + "'",
+                                     bool(is_local), self.state == "open")
+
         f = self.db.create_function
+        f("current_setting", 1, guard(current_setting))
+        f("current_setting", 2, guard(current_setting))
+        f("set_config", 3, guard(set_config))
+        f("sqlite_version", 0, lambda: settings_data.VERSION_STRINGS[self.version])   # sqlglot writes version() so
         f("nextval", 1, guard(lambda name: self._nextval(self._seq(name))))
         f("currval", 1, guard(currval))
         f("setval", 2, guard(setval))
@@ -607,6 +624,7 @@ class Database:
             self.db.execute("COMMIT")
         self.state, self.savepoints, self.restarted = "idle", [], {}
         self.pgv["local"] = {}
+        self.settings.end(committed=True)
 
     def rollback(self):
         if self.state in ("open", "failed"):
@@ -615,6 +633,7 @@ class Database:
             self.sequences.update(self.restarted)
         self.state, self.savepoints, self.restarted = "idle", [], {}
         self.pgv["local"] = {}
+        self.settings.end(committed=False)
 
     def _savepoint(self, verb: str, name: str) -> tuple:
         aborted = errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
@@ -691,6 +710,9 @@ class Database:
                 self.begin()
                 name = re.search(r"(?i)\b(vector|halfvec|sparsevec)\b", text).group(1).lower()
                 raise errors.Error(f'type "{name}" does not exist', "42704")
+            handled = self._setting_statement(head)
+            if handled is not None:
+                return handled
             shown = re.fullmatch(r"(?is)SHOW\s+(\w+)", head)
             if shown:
                 if self.state == "failed":
@@ -804,6 +826,43 @@ class Database:
                     store[name] = pgvector.setting_value(name, store[name], True)
                 except errors.Error:
                     del store[name]
+
+    def _setting_statement(self, head: str):
+        """SET / SET LOCAL / SET TIME ZONE / RESET / SHOW of PostgreSQL's own settings (settings.py); None otherwise."""
+        m_zone = re.fullmatch(r"(?is)SET\s+(?:(LOCAL|SESSION)\s+)?TIME\s+ZONE\s+(.+?)", head)
+        m_set = re.fullmatch(r"(?is)SET\s+(?:(LOCAL|SESSION)\s+)?(\w+)\s*(?:=|\s+TO\s+|\s+TO)\s*(.+?)", head)
+        m_reset = re.fullmatch(r"(?is)RESET\s+(\w+)", head)
+        m_show = re.fullmatch(r"(?is)SHOW\s+(\w+)", head)
+        if m_set and m_set.group(2).upper() in ("TRANSACTION", "SESSION", "CONSTRAINTS", "ROLE"):
+            m_set = None
+        if m_show and (m_show.group(1).lower() in ("server_version", "server_version_num", "all")
+                       or m_show.group(1).lower() in versions.SETTINGS):
+            m_show = None                       # versions.show answers these
+        if not (m_zone or m_set or m_reset or m_show):
+            return None
+        if self.state == "failed":
+            raise errors.InFailedSqlTransaction("current transaction is aborted, commands ignored until end of "
+                                                "transaction block")
+        self.begin()
+        inside = self.state == "open"
+        if m_show:
+            column, value = self.settings.show(m_show.group(1))
+            return [column], [(value,)], 1
+        if m_reset:
+            if m_reset.group(1).upper() == "ALL":
+                self.settings.reset_all()
+            else:
+                self.settings.set(m_reset.group(1), None, False, inside)
+            return None, [], -1
+        if m_zone:
+            value = m_zone.group(2).strip()
+            raw = None if value.upper() in ("LOCAL", "DEFAULT") else value
+            self.settings.set("TimeZone", raw, bool(m_zone.group(1) and m_zone.group(1).upper() == "LOCAL"), inside)
+            return None, [], -1
+        value = m_set.group(3).strip()
+        self.settings.set(m_set.group(2), None if value.upper() == "DEFAULT" else value,
+                          bool(m_set.group(1) and m_set.group(1).upper() == "LOCAL"), inside)
+        return None, [], -1
 
     def _vector_statement(self, head: str):
         """CREATE/DROP EXTENSION vector, and SET/SHOW/RESET of custom (dotted) settings such as hnsw.ef_search.
