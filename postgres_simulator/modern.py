@@ -396,7 +396,7 @@ def install(fn, version=17):
         if a is None or b is None:
             return None
         out = float(a) + sign * float(b)
-        if out != out:                                  # infinity minus infinity
+        if math.isnan(out):                             # infinity minus infinity
             raise errors.Error("interval out of range", "22008")
         return out
     fn("pg_interval_arith", 3, interval_arith)
