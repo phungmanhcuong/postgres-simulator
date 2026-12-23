@@ -20,11 +20,12 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions, lateral, modern, pgvector, settings, settings_data, sqljson, srf, versions
+from . import binary, errors, functions, lateral, modern, pgvector, settings, settings_data, sqljson, srf, versions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
 UUID, TIME, JSON, JSONB = "uuid", "time", "json", "jsonb"
+BYTES = binary.BYTES
 VECTOR, HALFVEC, SPARSEVEC, BIT = pgvector.VECTOR, pgvector.HALFVEC, pgvector.SPARSEVEC, pgvector.BIT
 VECTOR_KINDS = (VECTOR, HALFVEC, SPARSEVEC)
 JSON_FUNCTIONS = {"jsonb_set": JSONB, "jsonb_build_object": JSONB, "jsonb_build_array": JSONB, "jsonb_agg": JSONB,
@@ -33,18 +34,19 @@ JSON_FUNCTIONS = {"jsonb_set": JSONB, "jsonb_build_object": JSONB, "jsonb_build_
                   "json_array_length": "int", "pg_typeof": "text"}
 CATEGORY = {INT: "number", NUM: "number", FLOAT: "number", TEXT: "string", BOOL: "boolean", DATE: "datetime", TS: "datetime",
             TSTZ: "datetime", INTERVAL: "interval", UUID: "uuid", TIME: "time", JSON: "json", JSONB: "json",
-            VECTOR: "user", HALFVEC: "user", SPARSEVEC: "user", BIT: "bitstring"}
+            VECTOR: "user", HALFVEC: "user", SPARSEVEC: "user", BIT: "bitstring", BYTES: "bytea"}
 TYPENAME = {INT: "integer", NUM: "numeric", FLOAT: "double precision", TEXT: "text", BOOL: "boolean", DATE: "date",
             TS: "timestamp without time zone", TSTZ: "timestamp with time zone", INTERVAL: "interval", UUID: "uuid",
             TIME: "time without time zone", JSON: "json", JSONB: "jsonb", VECTOR: "vector", HALFVEC: "halfvec",
-            SPARSEVEC: "sparsevec", BIT: "bit"}
+            SPARSEVEC: "sparsevec", BIT: "bit", BYTES: "bytea"}
 KINDS = {"INT": INT, "INTEGER": INT, "BIGINT": INT, "SMALLINT": INT, "SERIAL": INT, "BIGSERIAL": INT, "SMALLSERIAL": INT,
          "TINYINT": INT, "DECIMAL": NUM, "NUMERIC": NUM, "FLOAT": FLOAT, "DOUBLE": FLOAT, "REAL": FLOAT, "BOOLEAN": BOOL,
          "TEXT": TEXT, "VARCHAR": TEXT, "CHAR": TEXT, "NCHAR": TEXT, "NVARCHAR": TEXT, "BPCHAR": TEXT, "DATE": DATE,
-         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME, "JSON": JSON, "JSONB": JSONB}
+         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME, "JSON": JSON, "JSONB": JSONB,
+         "VARBINARY": BYTES}
 AFFINITY = {INT: "INTEGER", NUM: "NUMERIC", FLOAT: "REAL", BOOL: "INTEGER", TEXT: "TEXT", DATE: "TEXT", TS: "TEXT",
             TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT", JSON: "TEXT", JSONB: "TEXT", INTERVAL: "REAL", VECTOR: "TEXT",
-            HALFVEC: "TEXT", SPARSEVEC: "TEXT", BIT: "TEXT"}
+            HALFVEC: "TEXT", SPARSEVEC: "TEXT", BIT: "TEXT", BYTES: "BLOB"}
 
 
 class Column:
@@ -201,7 +203,7 @@ class Typer:
             return e.meta["pgtype"]
         if "pgarray" in e.meta:
             return self.of(e.meta["pgarray"])
-        found = self.vector_kind(e)
+        found = self.vector_kind(e) or binary.kind_of(e, self.of)
         if found is not None:
             return found
         if isinstance(e, exp.JSONExtract):
@@ -420,7 +422,7 @@ def colname(e) -> str:
                 "FLOAT": "float4", "BOOLEAN": "bool", "VARCHAR": "varchar", "TEXT": "text", "DATE": "date",
                 "TIMESTAMP": "timestamp", "TIMESTAMPTZ": "timestamptz", "JSON": "json", "JSONB": "jsonb", "UUID": "uuid",
                 "TIME": "time", "SMALLINT": "int2", "INTERVAL": "interval", "VECTOR": "vector",
-                "BIT": "bit"}.get(str(e.to.this.name).upper(), "?column?")
+                "BIT": "bit", "VARBINARY": "bytea"}.get(str(e.to.this.name).upper(), "?column?")
     if isinstance(e, exp.Paren):
         return colname(e.this)
     if isinstance(e, (exp.Filter, exp.Window)):
@@ -443,7 +445,11 @@ def colname(e) -> str:
              exp.RowNumber: "row_number", exp.Trim: "btrim", exp.Ceil: "ceil", exp.Floor: "floor", exp.Replace: "replace",
              exp.StrPosition: "position", exp.Left: "left", exp.Right: "right", exp.Initcap: "initcap", exp.Pow: "?column?",
              exp.LogicalAnd: "bool_and", exp.LogicalOr: "bool_or", exp.CurrentDate: "current_date", exp.Boolean: "bool",
-             exp.SplitPart: "split_part", exp.Repeat: "repeat", exp.Pad: "lpad", exp.AnyValue: "any_value"}
+             exp.SplitPart: "split_part", exp.Repeat: "repeat", exp.Pad: "lpad", exp.AnyValue: "any_value",
+             exp.Encode: "encode", exp.Decode: "decode", exp.MD5: "md5",
+             exp.BitLength: "bit_length"}
+    if isinstance(e, exp.SHA2Digest):
+        return "sha" + e.args["length"].name
     for cls, name in names.items():
         if isinstance(e, cls):
             if cls is exp.Pad:
@@ -473,8 +479,8 @@ def literal(value) -> str:
         return "'" + json.dumps(inner).replace("'", "''") + "'"
     if isinstance(value, uuid.UUID):
         return "'" + str(value) + "'"
-    if isinstance(value, (bytes, bytearray)):
-        raise errors.NotSimulated("binary parameters are not simulated")
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return "'\\x" + bytes(value).hex() + "'::bytea"
     return "'" + str(value).replace("'", "''") + "'"
 
 
@@ -1599,7 +1605,7 @@ class Database:
                         else:
                             text += " UNIQUE"
                     elif isinstance(k, exp.DefaultColumnConstraint):
-                        text += " DEFAULT (" + self._expr(k.this, {}) + ")"
+                        text += " DEFAULT (" + self._default_expr(k.this, col) + ")"
                     elif isinstance(k, exp.GeneratedAsIdentityColumnConstraint):
                         serial = True
                         meta["serial"] = item.name
@@ -1662,6 +1668,12 @@ class Database:
         self.schema[name], self.meta[name] = cols, meta
         self._round_triggers(name)
         return None, [], -1
+
+    def _default_expr(self, value, col: Column) -> str:
+        """A DEFAULT as SQLite SQL; an untyped string for a bytea column is its bytes."""
+        if col.kind == BYTES and isinstance(value, exp.Literal) and value.is_string:
+            return f"X'{binary.parse(value.name).hex()}'"
+        return self._expr(value, {})
 
     @staticmethod
     def _column_checks(name: str, col: Column, kind) -> str:
@@ -1859,7 +1871,7 @@ class Database:
                         text += " DEFAULT " + ("NULL" if value is None else "'" + str(value).replace("'", "''") + "'")
                         col.default = c.kind.this.sql(dialect="postgres")
                     elif isinstance(c.kind, exp.DefaultColumnConstraint):
-                        text += " DEFAULT (" + self._expr(c.kind.this, {}) + ")"
+                        text += " DEFAULT (" + self._default_expr(c.kind.this, col) + ")"
                         col.default = str(c.kind.this).lower() if isinstance(c.kind.this, exp.Boolean) else c.kind.this.sql(dialect="postgres")
                     elif isinstance(c.kind, exp.NotNullColumnConstraint):
                         text += " NOT NULL"
@@ -2081,7 +2093,7 @@ class Database:
         if col.notnull:
             text += " NOT NULL"
         if col.default:
-            text += " DEFAULT (" + self._expr(sqlglot.parse_one(col.default, read="postgres"), {}) + ")"
+            text += " DEFAULT (" + self._default_expr(sqlglot.parse_one(col.default, read="postgres"), col) + ")"
         text += self._column_checks(name, col, action.args.get("dtype") or exp.DataType.build("text"))
         keep = list(ddl)
         keep[at] = ([name], text)
@@ -2387,6 +2399,9 @@ class Database:
             return None
 
         def rewrite(node):
+            done = binary.rewrite(node, typer.of, call, TYPENAME)
+            if done is not None:
+                return done
             done = rewrite_array(node)
             if done is not None:
                 return done
@@ -3954,7 +3969,7 @@ class Database:
                     cell.name.strip().startswith("{"):
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
                 continue
-            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME, JSON, JSONB) and col.sqltype:
+            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME, JSON, JSONB, BYTES) and col.sqltype:
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
             elif (col.kind in VECTOR_KINDS or col.kind == BIT) and col.typenode is not None and \
                     isinstance(cell, exp.Literal) and cell.is_string:
@@ -4212,6 +4227,8 @@ def convert(v, kind, scale):
         return d.quantize(Decimal(1)) if d == d.to_integral_value() and isinstance(v, int) else d
     if kind == FLOAT:
         return float(v)
+    if kind == BYTES:                  # an untyped string in a UNION or COALESCE is still its text
+        return binary.parse(v)
     if kind in (DATE, TS, TSTZ) and str(v) in ("infinity", "-infinity"):   # psycopg has no infinite dates
         name = "date" if kind == DATE else "timestamp"
         e = errors.DataError(f"{name} too large (after year 10K): '{v}'" if v == "infinity" else

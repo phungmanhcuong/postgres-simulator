@@ -7,7 +7,7 @@ import json
 import re
 from decimal import Decimal
 
-from . import errors, jsonb, modern, versions
+from . import binary, errors, jsonb, modern, versions
 
 HALF_UP = decimal.ROUND_HALF_UP
 
@@ -201,6 +201,8 @@ def install(db, fail, version=17):
             except (ValueError, TypeError, ArithmeticError) as e:
                 fail(errors.DataError(str(e), "22000"))
         db.create_function(name, n, wrapped, deterministic=deterministic)
+
+    binary.install(fn)
 
     def div(a, b, kind):
         if a is None or b is None:
