@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "postgres-simulator"
-version = "0.5.1"
+version = "0.5.2"
 description = "A PostgreSQL-shaped DB-API connection without a server: SQL, types and SQLSTATE errors checked against recordings of real PostgreSQL 16"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
-dependencies = ["sqlglot>=26", "tzdata"]   # tzdata: time zones where the system has none
+dependencies = ["sqlglot>=30.38", "tzdata"]   # tzdata: time zones where the system has none
 keywords = ["postgres", "postgresql", "sql", "dbapi", "simulator", "emulator", "testing", "mock"]
 
 [project.optional-dependencies]
@@ -27,6 +27,9 @@ include = ["postgres_simulator*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The pytest11 entry point would import the package before pytest-cov starts, so every module-level line
+# would count as uncovered. Here tests/conftest.py loads the fixtures; test_docs still uses the entry point.
+addopts = ["-p", "no:postgres_simulator"]
 
 [tool.ruff]
 line-length = 120

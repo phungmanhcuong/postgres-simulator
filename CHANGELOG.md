@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-23
+
+### Fixed
+- With sqlglot 30.41.0 (released 2026-12-17) an array subscript read the next element: `tags[1]` gave the second one.
+  sqlglot no longer turns the number into a 0-based one; both forms are read now.
+- The declared minimum of sqlglot was wrong: `sqlglot>=26` could install versions with which most recorded scenarios
+  fail (26, 28, 30.0, 30.6 and 30.12 were run). It is `sqlglot>=30.38` now, the oldest version all of them pass with.
+
 ## [0.5.1] - 2026-12-07
 
 ### Fixed
