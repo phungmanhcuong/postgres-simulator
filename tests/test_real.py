@@ -1,11 +1,17 @@
 """Every scenario is replayed on the simulator of each version and compared with what a real PostgreSQL 15, 16 and 17
-server answered."""
+server answered.
+
+Written as stories (mockkit): Given / When / Then."""
 import copy
+import re
 import sys
 
 import pytest
 import sqllab
 from conftest import load, replay, scenario_files
+from mockkit.story import feature
+
+pytestmark = feature("Agreement with real PostgreSQL")
 
 # share of scenarios that must agree, per recording file (measured; raise when a fix raises it)
 FLOORS = {"base.json": 1.0, "gemini_r1.json": 0.97, "features_0_2.json": 1.0, "jsonb_0_2.json": 0.66, "catalog_0_2.json": 1.0,
@@ -44,37 +50,49 @@ VERSION_FLOORS = {("15", "holdout_r5.json"): 0.93, ("16", "holdout_r5.json"): 0.
 
 
 @pytest.mark.parametrize("version,name", scenario_files())
-def test_scenarios_agree_with_the_real_server(version, name):
+def test_scenarios_agree_with_the_real_server(story, version, name):
+    """The simulator answers the recorded statements as the real server did."""
+    story.given(f"the scenarios of {name}, as PostgreSQL {version} answered them")
     real = load(f"real@{version}", name)
     scenarios = {s["name"]: s for s in load("scenarios", name)}
-    rows = [sqllab.compare(scenarios[r["name"]], r, replay(scenarios[r["name"]], version)) for r in real]
-    failing = [r["name"] for r in rows if not r["agrees"]]
-    share = 1 - len(failing) / len(rows)
     floor = VERSION_FLOORS.get((version, name), FLOORS.get(name, 0.0))
     if name == "pgvector_holdout_h1.json" and sys.version_info < (3, 11):
         floor -= 1 / 39 + 0.001  # avg(vector) OVER (...) needs SQLite window functions from Python 3.11 (limits.md)
-    assert share >= floor, f"PostgreSQL {version}: {len(failing)} of {len(rows)} scenarios differ from the real server: {failing[:8]}"
-    steps = [s for r in rows for s in r["steps"]]
-    assert sum(s["outcome"] for s in steps) / len(steps) >= (0.78 if name.startswith("holdout") else 0.9)
+    with story.when("each scenario is replayed on a fresh simulator") as rows:
+        rows.value = [sqllab.compare(scenarios[r["name"]], r, replay(scenarios[r["name"]], version)) for r in real]
+    with story.then(f"at least {floor:.0%} of the scenarios agree, in every row, count and error code"):
+        failing = [r["name"] for r in rows.value if not r["agrees"]]
+        assert 1 - len(failing) / len(rows.value) >= floor, \
+            f"PostgreSQL {version}: {len(failing)} of {len(rows.value)} scenarios differ from the real server: {failing[:8]}"
+    share = 0.78 if name.startswith("holdout") else 0.9
+    with story.then(f"at least {share:.0%} of the statements succeed or fail as on the server"):
+        steps = [s for r in rows.value for s in r["steps"]]
+        assert sum(s["outcome"] for s in steps) / len(steps) >= share
 
 
-def test_the_comparison_can_fail():
-    """A recording with one changed value, row count or error code is reported as a difference."""
-    real = load("real@16", "base.json")
+def changed(scenario, recording):
+    """Copies of a recording, each with one value, row count or error code changed."""
+    for i, step in enumerate(recording["steps"]):
+        other = copy.deepcopy(recording)
+        target = other["steps"][i]
+        if not target["ok"]:
+            target["code"] = "00000"
+        elif target.get("rows"):
+            target["rows"][0][0] = "changed"
+        elif "tx" not in target and "rows" not in target and re.match(r"\s*(insert|update|delete)",
+                                                                      scenario["steps"][i].get("sql", ""), re.I):
+            target["rowcount"] = 999
+        else:
+            continue
+        yield other
+
+
+def test_the_comparison_can_fail(story):
+    """The comparison is no rubber stamp: one changed value, row count or error code is reported."""
+    story.given("the base recordings of PostgreSQL 16")
     scenarios = {s["name"]: s for s in load("scenarios", "base.json")}
-    total = caught = 0
-    for r in real:
-        for i, step in enumerate(r["steps"]):
-            changed = copy.deepcopy(r)
-            target = changed["steps"][i]
-            if not target["ok"]:
-                target["code"] = "00000"
-            elif target.get("rows"):
-                target["rows"][0][0] = "changed"
-            elif "tx" not in target and "rows" not in target and sqllab.re.match(r"\\s*(insert|update|delete)", scenarios[r["name"]]["steps"][i].get("sql", ""), sqllab.re.I):
-                target["rowcount"] = 999
-            else:
-                continue
-            total += 1
-            caught += not sqllab.compare(scenarios[r["name"]], r, changed)["agrees"]
-    assert total > 80 and caught == total
+    with story.when("each is compared with copies that have one answer changed") as noticed:
+        noticed.value = [not sqllab.compare(scenarios[r["name"]], r, other)["agrees"]
+                         for r in load("real@16", "base.json") for other in changed(scenarios[r["name"]], r)]
+    with story.then("every one of more than 80 changes is noticed"):
+        assert len(noticed.value) > 80 and all(noticed.value)

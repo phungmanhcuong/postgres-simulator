@@ -156,7 +156,7 @@ Held-out scenarios (40 scenarios, 357 statements; the engine was frozen before t
 <!-- /scores -->
 
 > [!NOTE]
-> The held-out file is SQL written to break an emulator: savepoints around failing upserts, views read after writable CTEs, `ROLLUP` feeding window functions. Version 0.1.0 agreed on 12 of 40 such scenarios, this version on 29 of 40 of a new file. It is still an emulation on another engine, not PostgreSQL: locking, isolation levels, extensions, array columns, `LATERAL` and more are outside, and `numeric` is right to 15 digits. What the held-out file found is listed in [limits](docs/limits.md).
+> The held-out file is SQL written to break an emulator: savepoints around failing upserts, views read after writable CTEs, `ROLLUP` feeding window functions. Version 0.1.0 agreed on 12 of 40 such scenarios, this version on 29 of 40 of a new file. It is still an emulation on another engine, not PostgreSQL: locking, isolation levels, triggers, functions and extensions other than pgvector are outside. What the held-out file found is listed in [limits](docs/limits.md).
 
 ## Documentation
 
@@ -169,6 +169,7 @@ Held-out scenarios (40 scenarios, 357 statements; the engine was frozen before t
 | [Real findings](docs/real-findings.md) | Behaviours of real PostgreSQL the recordings showed |
 | [Versions](docs/versions.md) | What changes between PostgreSQL 15, 16 and 17, and how each is checked |
 | [Limits](docs/limits.md) | What is not simulated or only approximate |
+| [Stories](docs/stories.md) | Every test, as Given / When / Then: what the simulator is checked to do |
 | [Related projects](docs/related.md) | pg-mem, PGlite and the test-server packages, and what was learned from them |
 
 ## Contributing
