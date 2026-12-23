@@ -20,7 +20,7 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions, modern, pgvector, settings, settings_data, sqljson, srf, versions
+from . import errors, functions, lateral, modern, pgvector, settings, settings_data, sqljson, srf, versions
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
@@ -1706,8 +1706,17 @@ class Database:
             self.db.execute("PRAGMA defer_foreign_keys = ON")
             self._sqlite('CREATE TABLE "pg_rebuild" (' + ", ".join(x for _, x in keep) + ")")
             self._sqlite(f'INSERT INTO "pg_rebuild" ({cols}) ' + (source or f'SELECT {cols} FROM "{table}"'))
+            # DROP TABLE deletes the rows first, which would run ON DELETE CASCADE / SET NULL of the keys that point
+            # here (also of the copy, for a key to the table itself): meanwhile those keys point to another name
+            pointing = [r for r in self.db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND "
+                                                   "instr(sql, ?)", (f'REFERENCES "{table}"',)).fetchall() if r[0] != table]
+            for name, text in pointing:
+                self._table_text(name, text.replace(f'REFERENCES "{table}"', 'REFERENCES "pg_away"'))
             self._sqlite(f'DROP TABLE "{table}"')
             self._sqlite(f'ALTER TABLE "pg_rebuild" RENAME TO "{table}"')
+            for name in [table if name == "pg_rebuild" else name for name, _ in pointing]:
+                (text,) = self.db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
+                self._table_text(name, text.replace('REFERENCES "pg_away"', f'REFERENCES "{table}"'))
             for sql in indexes:
                 self._sqlite(sql)
         except Exception:
@@ -1922,9 +1931,110 @@ class Database:
                     isinstance(action.expressions[0], exp.Constraint) and len(action.expressions[0].expressions) == 1 \
                     and isinstance(action.expressions[0].expressions[0], exp.CheckColumnConstraint):
                 self._add_check(table, action.expressions[0].name, action.expressions[0].expressions[0].this)
+            elif isinstance(action, exp.AddConstraint) and all(self._added_key(x) is not None for x in action.expressions):
+                for x in action.expressions:
+                    self._add_foreign_key(table, x.name if isinstance(x, exp.Constraint) else "", self._added_key(x),
+                                          checked=not tree.args.get("not_valid"))
+            elif isinstance(action, exp.Drop) and (action.args.get("kind") or "").upper() == "CONSTRAINT" and \
+                    self._drop_foreign_key(table, (action.this or (action.args.get("tables") or [None])[0]).name):
+                pass
             else:
                 raise errors.NotSimulated(f"ALTER TABLE {action.sql(dialect='postgres')[:60]} is not simulated")
         return None, [], -1
+
+    @staticmethod
+    def _added_key(x) -> Optional[exp.ForeignKey]:
+        """The foreign key of an ADD [CONSTRAINT name] FOREIGN KEY, or None for another constraint."""
+        inner = x.expressions[0] if isinstance(x, exp.Constraint) and len(x.expressions) == 1 else x
+        return inner if isinstance(inner, exp.ForeignKey) else None
+
+    def _add_foreign_key(self, table: str, label: str, key: exp.ForeignKey, checked: bool = True):
+        """ALTER TABLE ... ADD [CONSTRAINT name] FOREIGN KEY: the rows there are checked (not with NOT VALID), then
+        every later write."""
+        meta = self.meta[table]
+        columns = [c.name for c in key.expressions]
+        reference = key.args["reference"]
+        target = reference.find(exp.Table).name
+        self._need(target)
+        for c in columns:
+            if c not in self.schema[table]:
+                raise errors.UndefinedColumn(f'column "{c}" referenced in foreign key constraint does not exist')
+        wanted = [i.name for i in reference.this.expressions] if isinstance(reference.this, exp.Schema) else \
+            self.meta[target]["pk"]
+        for c in wanted:
+            if c not in self.schema[target]:
+                raise errors.UndefinedColumn(f'column "{c}" referenced in foreign key constraint does not exist')
+        if not wanted:
+            raise errors.Error(f'there is no primary key for referenced table "{target}"', "42704")
+        if len(wanted) != len(columns):
+            raise errors.InvalidForeignKey("number of referencing and referenced columns for foreign key disagree")
+        keys = [set(self.meta[target]["pk"])] + [
+            {c[2] for c in self.db.execute(f'PRAGMA index_info("{row[1]}")')}
+            for row in self.db.execute(f'PRAGMA index_list("{target}")').fetchall() if row[2] and not row[4]]
+        if set(wanted) not in keys:
+            raise errors.InvalidForeignKey(f'there is no unique constraint matching given keys for referenced table "{target}"')
+        taken = {name for _, text in meta["ddl"] for name in re.findall(r'CONSTRAINT "([^"]+)"', text)}
+        if label in taken:
+            raise errors.Error(f'constraint "{label}" for relation "{table}" already exists', "42710")
+        if not label:
+            base = label = f"{table}_{'_'.join(columns)}_fkey"
+            n = 0
+            while label in taken or self._fk_text(table, label) is not None:
+                n += 1
+                label = f"{base}{n}"
+        self._creating = None                              # the key belongs to a finished table
+        text = f'CONSTRAINT "{label}" ' + self._foreign_key(key, meta)
+        (sql,) = self.db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        self._table_text(table, sql[:sql.rindex(")")] + ", " + text + ")")
+        if checked and self.db.execute(f'PRAGMA foreign_key_check("{table}")').fetchone():
+            raise errors.ForeignKeyViolation(f'insert or update on table "{table}" violates foreign key constraint "{label}"')
+        meta["ddl"].append((sorted(columns), text))
+
+    def _table_text(self, table: str, sql: str):
+        """Give a table another CREATE TABLE text with the same columns, without copying its rows: SQLite's own way
+        (sqlite.org/lang_altertable.html, 7) to change constraints that do not change what is stored."""
+        self.db.execute("PRAGMA writable_schema = ON")
+        try:
+            self.db.execute("UPDATE sqlite_master SET sql = ? WHERE type = 'table' AND name = ?", (sql, table))
+            self.db.execute('CREATE TABLE "pg_touch" (x)')     # marks the schema as changed, so a rollback reads it again
+            self.db.execute('DROP TABLE "pg_touch"')
+        finally:
+            self.db.execute("PRAGMA writable_schema = RESET")  # reads the new text
+
+    def _fk_text(self, table: str, label: str) -> Optional[tuple]:
+        """(index in meta["ddl"], the text of the foreign key) of the constraint with this name, or None."""
+        for i, (owners, text) in enumerate(self.meta[table].get("ddl", [])):
+            if text.startswith(f'CONSTRAINT "{label}" FOREIGN KEY'):
+                return i, text
+            unnamed = re.match(r"FOREIGN KEY \(([^)]*)\)", text)
+            if unnamed and "_".join([table, *re.findall(r'"([^"]+)"', unnamed.group(1)), "fkey"]) == label:
+                return i, text
+            inline = re.search(r' REFERENCES "[^"]+" \("[^"]+"\)( (ON (DELETE|UPDATE) (CASCADE|SET NULL|SET DEFAULT|RESTRICT|'
+                               r"NO ACTION)|(NOT )?DEFERRABLE|INITIALLY (DEFERRED|IMMEDIATE)))*", text, re.I)
+            if inline and text.startswith('"') and f"{table}_{owners[0]}_fkey" == label:
+                return i, inline.group()
+        return None
+
+    def _drop_foreign_key(self, table: str, label: str) -> bool:
+        """ALTER TABLE ... DROP CONSTRAINT of a foreign key; False when the table has no foreign key of that name."""
+        found = self._fk_text(table, label)
+        if found is None:
+            return False
+        i, text = found
+        meta = self.meta[table]
+        owners, whole = meta["ddl"][i]
+        (sql,) = self.db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        gone = text if text != whole else ", " + text
+        if sql.count(gone) != 1:
+            raise errors.NotSimulated(f"dropping the constraint {label} is not simulated for this table")
+        self._table_text(table, sql.replace(gone, ""))
+        if text == whole:
+            del meta["ddl"][i]
+        else:
+            meta["ddl"][i] = (owners, whole.replace(text, ""))
+        target = re.search(r'REFERENCES "([^"]+)"', text).group(1)
+        meta["fks"].remove(target)
+        return True
 
     def _alter_column(self, table: str, action):
         """ALTER COLUMN ... TYPE [USING], SET/DROP DEFAULT, SET/DROP NOT NULL: the table is built again with the
@@ -2990,7 +3100,7 @@ class Database:
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
         tree = self._unnest(tree)
-        tree = _unlateral(tree)
+        tree = lateral.rewrite(_unlateral(tree), self.schema)
         tree = _array_quantifiers(tree)
         if tree.find(exp.Lateral) is not None:
             raise errors.NotSimulated("LATERAL is not simulated")
@@ -3942,7 +4052,8 @@ def _unlateral(tree):
         join = lat.parent
         sub = lat.this
         inner = sub.this if isinstance(sub, exp.Subquery) else sub
-        if not isinstance(join, exp.Join) or not isinstance(inner, exp.Select) or inner.args.get("group") is not None:
+        if not isinstance(join, exp.Join) or not isinstance(inner, exp.Select) or inner.args.get("group") is not None \
+                or lateral.aggregates(inner):               # one row per outer row: lateral.py
             continue
         mine = {s.alias_or_name for s in inner.find_all(exp.Table)} | {s.name for s in inner.find_all(exp.Table)}
         where = inner.args.get("where")
