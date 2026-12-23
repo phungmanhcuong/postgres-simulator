@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlglot import exp
 
-from . import errors
+from . import errors, versions
 from .versions import outside
 
 
@@ -371,7 +371,7 @@ def install(fn, version=17):
             months, days, seconds = 0, int(whole), rest
         else:
             months, days, seconds = interval_parts(interval)
-        utc = datetime.datetime.fromisoformat(str(ts)).replace(tzinfo=datetime.timezone.utc)
+        utc = datetime.datetime.fromisoformat(versions.iso(ts)).replace(tzinfo=datetime.timezone.utc)
         local = utc.astimezone(zone_info(zone))
         total = local.year * 12 + local.month - 1 + sign * months
         year, month = divmod(total, 12)
@@ -442,7 +442,7 @@ def install(fn, version=17):
             return str(ts)
         if seconds in (float("inf"), float("-inf")):
             return "infinity" if sign * seconds > 0 else "-infinity"
-        when = datetime.datetime.fromisoformat(str(ts)) + datetime.timedelta(seconds=sign * float(seconds))
+        when = datetime.datetime.fromisoformat(versions.iso(ts)) + datetime.timedelta(seconds=sign * float(seconds))
         return when.strftime("%Y-%m-%d %H:%M:%S") + (f".{when.microsecond:06d}".rstrip("0") if when.microsecond else "")
     fn("pg_add_seconds", 3, add_seconds)
     fn("pg_zoned_add", 4, zoned_add)

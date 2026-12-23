@@ -32,13 +32,14 @@ Names without quotes fold to lower case, as in PostgreSQL.
 
 `SMALLINT`, `INTEGER`, `BIGINT`, `SERIAL` / `BIGSERIAL` and `GENERATED ALWAYS / BY DEFAULT AS IDENTITY` (with a
 sequence that does not go back), `NUMERIC(p,s)`, `REAL`, `DOUBLE PRECISION`, `BOOLEAN`, `TEXT`, `VARCHAR(n)`, `DATE`,
-`TIME`, `TIMESTAMP`, `TIMESTAMPTZ` (the session's time zone is UTC), `UUID`, `JSON`, `JSONB`. Constraints:
+`TIME`, `TIMESTAMP`, `TIMESTAMPTZ` (the session's time zone is UTC), `UUID`, `JSON`, `JSONB`, `BYTEA`. Constraints:
 `PRIMARY KEY`, `NOT NULL`, `UNIQUE`, `DEFAULT`, `CHECK`, `FOREIGN KEY`, and the range of each numeric type.
 
 | Python value returned | For |
 |---|---|
 | `int`, `float`, `bool`, `str` | integers, `REAL` / `DOUBLE PRECISION`, `BOOLEAN`, text |
-| `Decimal` at PostgreSQL's scale | `NUMERIC` |
+| `Decimal` at PostgreSQL's scale, every digit kept | `NUMERIC` |
+| `bytes` | `BYTEA` (`bytes`, `bytearray` and `memoryview` parameters are accepted) |
 | `date`, `time`, `datetime`, `datetime` with UTC | `DATE`, `TIME`, `TIMESTAMP`, `TIMESTAMPTZ` |
 | `timedelta` | intervals from `age` and timestamp differences |
 | `uuid.UUID` | `UUID` |
@@ -58,6 +59,9 @@ sequence that does not go back), `NUMERIC(p,s)`, `REAL`, `DOUBLE PRECISION`, `BO
 | Arithmetic | integer division truncates; `numeric` results carry PostgreSQL's scale (`7 / 2.0` is `3.5000000000000000`); `round` half away from zero for `numeric`, half to even for `double precision`; division by zero is an error |
 | Casts | `'42'::int`, failures as `22P02`, `numeric` to `integer` rounding, `::varchar(n)` cutting, `::date` validation |
 | Text | case-sensitive `LIKE` with backslash escapes, `ILIKE`, `~`, `||` with NULL, `concat`, `substring`, `position`, `left`, `right`, `lpad`, `split_part`, `string_agg`, `initcap` |
+| `LATERAL` | expressions of the outer row, aggregates, the rows of one table with `WHERE`, `ORDER BY`, `LIMIT` or `DISTINCT`, and `VALUES`; anything else is refused |
+| Binary | hex and escape input, `encode`, `decode`, `convert_from`, `convert_to`, `get_byte`, `substring`, `length`, `\|\|`, `md5`, `sha224` to `sha512` |
+| Foreign keys | `ALTER TABLE ... ADD [CONSTRAINT name] FOREIGN KEY` checks the existing rows (not with `NOT VALID`); `DROP CONSTRAINT` |
 | Dates | `date + integer`, `date - date`, intervals, `extract`, `date_trunc`, `to_char`, `age` |
 | NULLs | last in ascending order, first in descending, `NULLS FIRST / LAST`, three-valued logic, `IS DISTINCT FROM` |
 | Grouping | a column that is neither grouped nor aggregated is an error, unless the table's primary key is grouped |

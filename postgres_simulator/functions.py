@@ -5,9 +5,10 @@ import datetime
 import decimal
 import json
 import re
+import sqlite3
 from decimal import Decimal
 
-from . import errors, jsonb, modern, versions
+from . import binary, errors, jsonb, modern, numerics, versions
 
 HALF_UP = decimal.ROUND_HALF_UP
 
@@ -24,7 +25,7 @@ def _stamp(v) -> datetime.datetime:
     text = str(v).replace("T", " ")
     if len(text) <= 10:
         return datetime.datetime.combine(datetime.date.fromisoformat(text), datetime.time())
-    return datetime.datetime.fromisoformat(text[:26])
+    return datetime.datetime.fromisoformat(versions.iso(text[:26]))
 
 
 def _text(dt: datetime.datetime) -> str:
@@ -201,6 +202,9 @@ def install(db, fail, version=17):
             except (ValueError, TypeError, ArithmeticError) as e:
                 fail(errors.DataError(str(e), "22000"))
         db.create_function(name, n, wrapped, deterministic=deterministic)
+
+    binary.install(fn)
+    numerics.install(db, fn)
 
     def div(a, b, kind):
         if a is None or b is None:
@@ -556,10 +560,7 @@ def install(db, fail, version=17):
 
     fn("pg_div", 3, div)
 
-    def number(x):
-        if isinstance(x, str) and x.startswith("="):
-            return Decimal(x[1:])
-        return Decimal(repr(x)) if isinstance(x, float) else Decimal(str(x))
+    number = numerics.number
 
     def div_exact(a, b, scale):
         """A numeric quotient as PostgreSQL keeps it: rounded to its own scale, exactly ('=' marks exact text)."""
@@ -681,8 +682,8 @@ def install(db, fail, version=17):
     fn("power", 2, lambda a, b: None if a is None or b is None else float(a) ** float(b))
     fn("regexp", 2, lambda pattern, s: None if s is None or pattern is None else int(re.search(pattern, str(s)) is not None))
     fn("pg_iregexp", 2, lambda pattern, s: None if s is None or pattern is None else int(re.search(pattern, str(s), re.I) is not None))
-    fn("left", 2, left)
-    fn("right", 2, right)
+    fn("pg_left", 2, left)
+    fn("pg_right", 2, right)
     fn("lpad", 2, lpad)
     fn("lpad", 3, lpad)
     fn("rpad", 2, rpad)
@@ -722,6 +723,8 @@ def install(db, fail, version=17):
         return v
 
     fn("pg_int_range", 2, int_range)
+    if sqlite3.sqlite_version_info < (3, 43):       # built in from then on
+        fn("octet_length", 1, lambda v: None if v is None else len(str(v).encode()))
     fn("bit_length", 1, lambda v: None if v is None else len(str(v).encode()) * 8)
     fn("pg_to_char", 3, lambda v, fmt, kind: to_char(v, fmt, kind))
 

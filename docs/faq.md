@@ -20,5 +20,5 @@ PostgreSQL aborts the transaction on an error (25P02 until ROLLBACK); the simula
 
 ## Are big numerics exact?
 
-Not beyond about 15 significant digits: such values become approximate (PostgreSQL keeps every digit). Keep a real
-server for arithmetic that needs more ([limits](limits.md)).
+Yes, since 0.6.0: a column declared with more than 15 digits, a `NUMERIC` without precision, a long literal and every
+quotient keep every digit. A function that cannot do so refuses the value instead of rounding it ([limits](limits.md)).

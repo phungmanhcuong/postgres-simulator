@@ -20,11 +20,25 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import errors, functions, modern, pgvector, settings, settings_data, sqljson, srf, versions
+from . import (
+    binary,
+    errors,
+    functions,
+    lateral,
+    modern,
+    numerics,
+    pgvector,
+    settings,
+    settings_data,
+    sqljson,
+    srf,
+    versions,
+)
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
 UUID, TIME, JSON, JSONB = "uuid", "time", "json", "jsonb"
+BYTES = binary.BYTES
 VECTOR, HALFVEC, SPARSEVEC, BIT = pgvector.VECTOR, pgvector.HALFVEC, pgvector.SPARSEVEC, pgvector.BIT
 VECTOR_KINDS = (VECTOR, HALFVEC, SPARSEVEC)
 JSON_FUNCTIONS = {"jsonb_set": JSONB, "jsonb_build_object": JSONB, "jsonb_build_array": JSONB, "jsonb_agg": JSONB,
@@ -33,18 +47,19 @@ JSON_FUNCTIONS = {"jsonb_set": JSONB, "jsonb_build_object": JSONB, "jsonb_build_
                   "json_array_length": "int", "pg_typeof": "text"}
 CATEGORY = {INT: "number", NUM: "number", FLOAT: "number", TEXT: "string", BOOL: "boolean", DATE: "datetime", TS: "datetime",
             TSTZ: "datetime", INTERVAL: "interval", UUID: "uuid", TIME: "time", JSON: "json", JSONB: "json",
-            VECTOR: "user", HALFVEC: "user", SPARSEVEC: "user", BIT: "bitstring"}
+            VECTOR: "user", HALFVEC: "user", SPARSEVEC: "user", BIT: "bitstring", BYTES: "bytea"}
 TYPENAME = {INT: "integer", NUM: "numeric", FLOAT: "double precision", TEXT: "text", BOOL: "boolean", DATE: "date",
             TS: "timestamp without time zone", TSTZ: "timestamp with time zone", INTERVAL: "interval", UUID: "uuid",
             TIME: "time without time zone", JSON: "json", JSONB: "jsonb", VECTOR: "vector", HALFVEC: "halfvec",
-            SPARSEVEC: "sparsevec", BIT: "bit"}
+            SPARSEVEC: "sparsevec", BIT: "bit", BYTES: "bytea"}
 KINDS = {"INT": INT, "INTEGER": INT, "BIGINT": INT, "SMALLINT": INT, "SERIAL": INT, "BIGSERIAL": INT, "SMALLSERIAL": INT,
          "TINYINT": INT, "DECIMAL": NUM, "NUMERIC": NUM, "FLOAT": FLOAT, "DOUBLE": FLOAT, "REAL": FLOAT, "BOOLEAN": BOOL,
          "TEXT": TEXT, "VARCHAR": TEXT, "CHAR": TEXT, "NCHAR": TEXT, "NVARCHAR": TEXT, "BPCHAR": TEXT, "DATE": DATE,
-         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME, "JSON": JSON, "JSONB": JSONB}
+         "TIMESTAMP": TS, "DATETIME": TS, "TIMESTAMPTZ": TSTZ, "INTERVAL": INTERVAL, "UUID": UUID, "NAME": TEXT, "TIME": TIME, "JSON": JSON, "JSONB": JSONB,
+         "VARBINARY": BYTES}
 AFFINITY = {INT: "INTEGER", NUM: "NUMERIC", FLOAT: "REAL", BOOL: "INTEGER", TEXT: "TEXT", DATE: "TEXT", TS: "TEXT",
             TSTZ: "TEXT", UUID: "TEXT", TIME: "TEXT", JSON: "TEXT", JSONB: "TEXT", INTERVAL: "REAL", VECTOR: "TEXT",
-            HALFVEC: "TEXT", SPARSEVEC: "TEXT", BIT: "TEXT"}
+            HALFVEC: "TEXT", SPARSEVEC: "TEXT", BIT: "TEXT", BYTES: "BLOB"}
 
 
 class Column:
@@ -52,6 +67,7 @@ class Column:
                  sqltype: str = ""):
         self.kind, self.scale, self.length, self.declared, self.sqltype = kind, scale, length, declared, sqltype
         self.notnull, self.default = False, None
+        self.precision, self.wide = None, False        # numeric(p, s): p; whether it is kept as exact text
         self.dims, self.typenode = None, None          # pgvector: the dimensions of vector(n), the declared type
 
 
@@ -98,7 +114,17 @@ def datatype(node: exp.DataType) -> Column:
     scale = (args[1] if len(args) > 1 else 0) if kind == NUM and args else None
     length = args[0] if kind == TEXT and args and name.upper() in ("VARCHAR", "CHAR", "NCHAR", "NVARCHAR", "BPCHAR") else None
     plain = {"SERIAL": "INT", "BIGSERIAL": "BIGINT", "SMALLSERIAL": "SMALLINT"}.get(name.upper())
-    return Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
+    col = Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
+    if kind == NUM:
+        col.precision, col.wide = args[0] if args else None, numerics.precise(node) or not args
+    return col
+
+
+def affinity(col: Column) -> str:
+    """The type of the column in SQLite."""
+    if col.wide:
+        return 'TEXT COLLATE "pg_numeric"'
+    return "REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")
 
 
 def bigint_of(s, typer) -> str:
@@ -201,7 +227,7 @@ class Typer:
             return e.meta["pgtype"]
         if "pgarray" in e.meta:
             return self.of(e.meta["pgarray"])
-        found = self.vector_kind(e)
+        found = self.vector_kind(e) or binary.kind_of(e, self.of)
         if found is not None:
             return found
         if isinstance(e, exp.JSONExtract):
@@ -237,6 +263,8 @@ class Typer:
             k, _ = self.of(e.this)
             places = e.args.get("decimals")
             return (FLOAT, None) if k == FLOAT else (NUM, int(places.name) if isinstance(places, exp.Literal) else 0)
+        if isinstance(e, exp.Distinct) and len(e.expressions) == 1:
+            return self.of(e.expressions[0])
         if isinstance(e, (exp.Alias, exp.Paren, exp.Neg, exp.Filter, exp.Window, exp.Distinct, exp.Order, exp.Ordered)):
             return self.of(e.this)
         if isinstance(e, exp.Column):
@@ -248,7 +276,9 @@ class Typer:
             text = e.name
             if "e" in text.lower():
                 return NUM, max(0, -Decimal(text).as_tuple().exponent)
-            return (NUM, len(text.split(".")[1])) if "." in text else (INT, None)
+            if "." in text:
+                return NUM, len(text.split(".")[1])
+            return (NUM, 0) if int(text) >= 2 ** 63 else (INT, None)
         if isinstance(e, exp.Boolean):
             return BOOL, None
         if isinstance(e, exp.Null):
@@ -420,7 +450,7 @@ def colname(e) -> str:
                 "FLOAT": "float4", "BOOLEAN": "bool", "VARCHAR": "varchar", "TEXT": "text", "DATE": "date",
                 "TIMESTAMP": "timestamp", "TIMESTAMPTZ": "timestamptz", "JSON": "json", "JSONB": "jsonb", "UUID": "uuid",
                 "TIME": "time", "SMALLINT": "int2", "INTERVAL": "interval", "VECTOR": "vector",
-                "BIT": "bit"}.get(str(e.to.this.name).upper(), "?column?")
+                "BIT": "bit", "VARBINARY": "bytea"}.get(str(e.to.this.name).upper(), "?column?")
     if isinstance(e, exp.Paren):
         return colname(e.this)
     if isinstance(e, (exp.Filter, exp.Window)):
@@ -443,7 +473,11 @@ def colname(e) -> str:
              exp.RowNumber: "row_number", exp.Trim: "btrim", exp.Ceil: "ceil", exp.Floor: "floor", exp.Replace: "replace",
              exp.StrPosition: "position", exp.Left: "left", exp.Right: "right", exp.Initcap: "initcap", exp.Pow: "?column?",
              exp.LogicalAnd: "bool_and", exp.LogicalOr: "bool_or", exp.CurrentDate: "current_date", exp.Boolean: "bool",
-             exp.SplitPart: "split_part", exp.Repeat: "repeat", exp.Pad: "lpad", exp.AnyValue: "any_value"}
+             exp.SplitPart: "split_part", exp.Repeat: "repeat", exp.Pad: "lpad", exp.AnyValue: "any_value",
+             exp.Encode: "encode", exp.Decode: "decode", exp.MD5: "md5",
+             exp.BitLength: "bit_length"}
+    if isinstance(e, exp.SHA2Digest):
+        return "sha" + e.args["length"].name
     for cls, name in names.items():
         if isinstance(e, cls):
             if cls is exp.Pad:
@@ -473,8 +507,8 @@ def literal(value) -> str:
         return "'" + json.dumps(inner).replace("'", "''") + "'"
     if isinstance(value, uuid.UUID):
         return "'" + str(value) + "'"
-    if isinstance(value, (bytes, bytearray)):
-        raise errors.NotSimulated("binary parameters are not simulated")
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return "'\\x" + bytes(value).hex() + "'::bytea"
     return "'" + str(value).replace("'", "''") + "'"
 
 
@@ -1566,7 +1600,7 @@ class Database:
             if isinstance(item, exp.ColumnDef):
                 col = datatype(item.kind)
                 cols[item.name] = col
-                text = f'"{item.name}" {"REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")}'
+                text = f'"{item.name}" {affinity(col)}'
                 cons = item.args.get("constraints") or []
                 if text.endswith(" INTEGER") and any(isinstance(c.kind, exp.DefaultColumnConstraint) for c in cons) and \
                         any(isinstance(c.kind, exp.PrimaryKeyColumnConstraint) for c in cons):
@@ -1599,7 +1633,7 @@ class Database:
                         else:
                             text += " UNIQUE"
                     elif isinstance(k, exp.DefaultColumnConstraint):
-                        text += " DEFAULT (" + self._expr(k.this, {}) + ")"
+                        text += " DEFAULT (" + self._default_expr(k.this, col) + ")"
                     elif isinstance(k, exp.GeneratedAsIdentityColumnConstraint):
                         serial = True
                         meta["serial"] = item.name
@@ -1663,6 +1697,12 @@ class Database:
         self._round_triggers(name)
         return None, [], -1
 
+    def _default_expr(self, value, col: Column) -> str:
+        """A DEFAULT as SQLite SQL; an untyped string for a bytea column is its bytes."""
+        if col.kind == BYTES and isinstance(value, exp.Literal) and value.is_string:
+            return f"X'{binary.parse(value.name).hex()}'"
+        return self._expr(value, {})
+
     @staticmethod
     def _column_checks(name: str, col: Column, kind) -> str:
         """The limits of the column's type as CHECK constraints of the column itself (so that it can be dropped)."""
@@ -1678,6 +1718,9 @@ class Database:
             digits = [int(x.name) for x in kind.expressions if x.name.isdigit()]
             scale = digits[1] if len(digits) > 1 else 0
             limit = 10 ** (digits[0] - scale)
+            if col.wide:
+                return out + (f' CONSTRAINT "range:numeric:{name}" CHECK ({q} IS NULL OR '
+                              f'pg_exact_fit({q}, {digits[0]}, {scale}) IS NOT NULL)')
             out += (f' CONSTRAINT "range:numeric:{name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR '
                     f'abs(pg_round({q}, {scale})) < {limit})')
         return out
@@ -1706,8 +1749,17 @@ class Database:
             self.db.execute("PRAGMA defer_foreign_keys = ON")
             self._sqlite('CREATE TABLE "pg_rebuild" (' + ", ".join(x for _, x in keep) + ")")
             self._sqlite(f'INSERT INTO "pg_rebuild" ({cols}) ' + (source or f'SELECT {cols} FROM "{table}"'))
+            # DROP TABLE deletes the rows first, which would run ON DELETE CASCADE / SET NULL of the keys that point
+            # here (also of the copy, for a key to the table itself): meanwhile those keys point to another name
+            pointing = [r for r in self.db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND "
+                                                   "instr(sql, ?)", (f'REFERENCES "{table}"',)).fetchall() if r[0] != table]
+            for name, text in pointing:
+                self._table_text(name, text.replace(f'REFERENCES "{table}"', 'REFERENCES "pg_away"'))
             self._sqlite(f'DROP TABLE "{table}"')
             self._sqlite(f'ALTER TABLE "pg_rebuild" RENAME TO "{table}"')
+            for name in [table if name == "pg_rebuild" else name for name, _ in pointing]:
+                (text,) = self.db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone()
+                self._table_text(name, text.replace('REFERENCES "pg_away"', f'REFERENCES "{table}"'))
             for sql in indexes:
                 self._sqlite(sql)
         except Exception:
@@ -1722,8 +1774,10 @@ class Database:
         for when in ("ins", "upd"):
             self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
         made = self.meta.get(table, {}).get("generated", {})
-        sets = ", ".join([f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
-                          if c.kind == NUM and c.scale is not None and n not in made] +
+        sets = ", ".join([f'"{n}" = pg_exact_fit("{n}", {c.precision}, {c.scale})' if c.wide and c.precision else
+                          f'"{n}" = pg_exact("{n}", NULL)' if c.wide else
+                          f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
+                          if c.kind == NUM and (c.wide or c.scale is not None) and n not in made] +
                          [f'"{n}" = substr("{n}", 1, {c.length})' for n, c in self.schema.get(table, {}).items()
                           if c.kind == TEXT and c.length is not None and n not in made] +
                          [f'"{n}" = pg_to_interval("{n}")' for n, c in self.schema.get(table, {}).items()
@@ -1836,7 +1890,7 @@ class Database:
                     raise errors.DuplicateColumn(f'column "{action.name}" of relation "{table}" already exists')
                 col = datatype(action.kind)
                 text = (f'ALTER TABLE "{table}" ADD COLUMN "{action.name}" '
-                        f'{"REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")}')
+                        f'{affinity(col)}')
                 if col.declared.startswith("ENUM:"):
                     text += self._enum_column(action.name, col)
                 elif col.kind in VECTOR_KINDS or col.kind == BIT:
@@ -1850,7 +1904,7 @@ class Database:
                         text += " DEFAULT " + ("NULL" if value is None else "'" + str(value).replace("'", "''") + "'")
                         col.default = c.kind.this.sql(dialect="postgres")
                     elif isinstance(c.kind, exp.DefaultColumnConstraint):
-                        text += " DEFAULT (" + self._expr(c.kind.this, {}) + ")"
+                        text += " DEFAULT (" + self._default_expr(c.kind.this, col) + ")"
                         col.default = str(c.kind.this).lower() if isinstance(c.kind.this, exp.Boolean) else c.kind.this.sql(dialect="postgres")
                     elif isinstance(c.kind, exp.NotNullColumnConstraint):
                         text += " NOT NULL"
@@ -1922,9 +1976,110 @@ class Database:
                     isinstance(action.expressions[0], exp.Constraint) and len(action.expressions[0].expressions) == 1 \
                     and isinstance(action.expressions[0].expressions[0], exp.CheckColumnConstraint):
                 self._add_check(table, action.expressions[0].name, action.expressions[0].expressions[0].this)
+            elif isinstance(action, exp.AddConstraint) and all(self._added_key(x) is not None for x in action.expressions):
+                for x in action.expressions:
+                    self._add_foreign_key(table, x.name if isinstance(x, exp.Constraint) else "", self._added_key(x),
+                                          checked=not tree.args.get("not_valid"))
+            elif isinstance(action, exp.Drop) and (action.args.get("kind") or "").upper() == "CONSTRAINT" and \
+                    self._drop_foreign_key(table, (action.this or (action.args.get("tables") or [None])[0]).name):
+                pass
             else:
                 raise errors.NotSimulated(f"ALTER TABLE {action.sql(dialect='postgres')[:60]} is not simulated")
         return None, [], -1
+
+    @staticmethod
+    def _added_key(x) -> Optional[exp.ForeignKey]:
+        """The foreign key of an ADD [CONSTRAINT name] FOREIGN KEY, or None for another constraint."""
+        inner = x.expressions[0] if isinstance(x, exp.Constraint) and len(x.expressions) == 1 else x
+        return inner if isinstance(inner, exp.ForeignKey) else None
+
+    def _add_foreign_key(self, table: str, label: str, key: exp.ForeignKey, checked: bool = True):
+        """ALTER TABLE ... ADD [CONSTRAINT name] FOREIGN KEY: the rows there are checked (not with NOT VALID), then
+        every later write."""
+        meta = self.meta[table]
+        columns = [c.name for c in key.expressions]
+        reference = key.args["reference"]
+        target = reference.find(exp.Table).name
+        self._need(target)
+        for c in columns:
+            if c not in self.schema[table]:
+                raise errors.UndefinedColumn(f'column "{c}" referenced in foreign key constraint does not exist')
+        wanted = [i.name for i in reference.this.expressions] if isinstance(reference.this, exp.Schema) else \
+            self.meta[target]["pk"]
+        for c in wanted:
+            if c not in self.schema[target]:
+                raise errors.UndefinedColumn(f'column "{c}" referenced in foreign key constraint does not exist')
+        if not wanted:
+            raise errors.Error(f'there is no primary key for referenced table "{target}"', "42704")
+        if len(wanted) != len(columns):
+            raise errors.InvalidForeignKey("number of referencing and referenced columns for foreign key disagree")
+        keys = [set(self.meta[target]["pk"])] + [
+            {c[2] for c in self.db.execute(f'PRAGMA index_info("{row[1]}")')}
+            for row in self.db.execute(f'PRAGMA index_list("{target}")').fetchall() if row[2] and not row[4]]
+        if set(wanted) not in keys:
+            raise errors.InvalidForeignKey(f'there is no unique constraint matching given keys for referenced table "{target}"')
+        taken = {name for _, text in meta["ddl"] for name in re.findall(r'CONSTRAINT "([^"]+)"', text)}
+        if label in taken:
+            raise errors.Error(f'constraint "{label}" for relation "{table}" already exists', "42710")
+        if not label:
+            base = label = f"{table}_{'_'.join(columns)}_fkey"
+            n = 0
+            while label in taken or self._fk_text(table, label) is not None:
+                n += 1
+                label = f"{base}{n}"
+        self._creating = None                              # the key belongs to a finished table
+        text = f'CONSTRAINT "{label}" ' + self._foreign_key(key, meta)
+        (sql,) = self.db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        self._table_text(table, sql[:sql.rindex(")")] + ", " + text + ")")
+        if checked and self.db.execute(f'PRAGMA foreign_key_check("{table}")').fetchone():
+            raise errors.ForeignKeyViolation(f'insert or update on table "{table}" violates foreign key constraint "{label}"')
+        meta["ddl"].append((sorted(columns), text))
+
+    def _table_text(self, table: str, sql: str):
+        """Give a table another CREATE TABLE text with the same columns, without copying its rows: SQLite's own way
+        (sqlite.org/lang_altertable.html, 7) to change constraints that do not change what is stored."""
+        self.db.execute("PRAGMA writable_schema = ON")
+        try:
+            self.db.execute("UPDATE sqlite_master SET sql = ? WHERE type = 'table' AND name = ?", (sql, table))
+            self.db.execute('CREATE TABLE "pg_touch" (x)')     # marks the schema as changed, so a rollback reads it again
+            self.db.execute('DROP TABLE "pg_touch"')
+        finally:
+            self.db.execute("PRAGMA writable_schema = RESET")  # reads the new text
+
+    def _fk_text(self, table: str, label: str) -> Optional[tuple]:
+        """(index in meta["ddl"], the text of the foreign key) of the constraint with this name, or None."""
+        for i, (owners, text) in enumerate(self.meta[table].get("ddl", [])):
+            if text.startswith(f'CONSTRAINT "{label}" FOREIGN KEY'):
+                return i, text
+            unnamed = re.match(r"FOREIGN KEY \(([^)]*)\)", text)
+            if unnamed and "_".join([table, *re.findall(r'"([^"]+)"', unnamed.group(1)), "fkey"]) == label:
+                return i, text
+            inline = re.search(r' REFERENCES "[^"]+" \("[^"]+"\)( (ON (DELETE|UPDATE) (CASCADE|SET NULL|SET DEFAULT|RESTRICT|'
+                               r"NO ACTION)|(NOT )?DEFERRABLE|INITIALLY (DEFERRED|IMMEDIATE)))*", text, re.I)
+            if inline and text.startswith('"') and f"{table}_{owners[0]}_fkey" == label:
+                return i, inline.group()
+        return None
+
+    def _drop_foreign_key(self, table: str, label: str) -> bool:
+        """ALTER TABLE ... DROP CONSTRAINT of a foreign key; False when the table has no foreign key of that name."""
+        found = self._fk_text(table, label)
+        if found is None:
+            return False
+        i, text = found
+        meta = self.meta[table]
+        owners, whole = meta["ddl"][i]
+        (sql,) = self.db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+        gone = text if text != whole else ", " + text
+        if sql.count(gone) != 1:
+            raise errors.NotSimulated(f"dropping the constraint {label} is not simulated for this table")
+        self._table_text(table, sql.replace(gone, ""))
+        if text == whole:
+            del meta["ddl"][i]
+        else:
+            meta["ddl"][i] = (owners, whole.replace(text, ""))
+        target = re.search(r'REFERENCES "([^"]+)"', text).group(1)
+        meta["fks"].remove(target)
+        return True
 
     def _alter_column(self, table: str, action):
         """ALTER COLUMN ... TYPE [USING], SET/DROP DEFAULT, SET/DROP NOT NULL: the table is built again with the
@@ -1961,7 +2116,7 @@ class Database:
             if (old.kind in VECTOR_KINDS) and isinstance(default, exp.Literal) and default.is_string:
                 default = exp.Literal.string(pgvector.convert(default.name, "text", old.kind, None))
             old.default = default.sql(dialect="postgres")
-        text = f'"{name}" {"REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")}'
+        text = f'"{name}" {affinity(col)}'
         if col.declared.startswith("ENUM:"):
             text += self._enum_column(name, col)
         elif col.kind in VECTOR_KINDS or col.kind == BIT:
@@ -1971,7 +2126,7 @@ class Database:
         if col.notnull:
             text += " NOT NULL"
         if col.default:
-            text += " DEFAULT (" + self._expr(sqlglot.parse_one(col.default, read="postgres"), {}) + ")"
+            text += " DEFAULT (" + self._default_expr(sqlglot.parse_one(col.default, read="postgres"), col) + ")"
         text += self._column_checks(name, col, action.args.get("dtype") or exp.DataType.build("text"))
         keep = list(ddl)
         keep[at] = ([name], text)
@@ -2276,7 +2431,12 @@ class Database:
                 return call("pg_cardinality", node.this)
             return None
 
+        wide = numerics.Wide(typer, width)
+
         def rewrite(node):
+            done = binary.rewrite(node, typer.of, call, TYPENAME) or numerics.rewrite(node, wide, call)
+            if done is not None:
+                return done
             done = rewrite_array(node)
             if done is not None:
                 return done
@@ -2535,6 +2695,8 @@ class Database:
                         raise errors.UndefinedFunction("function round(double precision, integer) does not exist")
                     return call("pg_round_even", node.this)
                 return call("pg_round", *args)
+            if isinstance(node, (exp.Left, exp.Right)):     # keywords in SQLite 3.40
+                return call("pg_left" if isinstance(node, exp.Left) else "pg_right", node.this, node.expression)
             if isinstance(node, exp.Ceil):
                 return call("pg_ceil", node.this)
             if isinstance(node, exp.Floor):
@@ -2621,13 +2783,20 @@ class Database:
             if isinstance(node, exp.Select):
                 typer.prefer = self._scope(node) + outer
             kind = typer.of(node) if is_value else None
+            if (is_value or isinstance(node, (exp.Alias, exp.Subquery, exp.Ordered))) and wide.of(node):
+                node.meta["pgwide"] = True
             for key, child in list(node.args.items()):
                 if isinstance(child, list):
                     node.set(key, [walk(c) for c in child])
                 elif isinstance(child, exp.Expression):
                     node.set(key, walk(child))
+            held = node.meta.get("pgwide")
+            if isinstance(node, exp.SetOperation) and not isinstance(node.parent, exp.SetOperation):
+                numerics.same_form(node, call, typer)
             new = rewrite(node)
             typer.prefer = outer
+            if held:
+                new.meta["pgwide"] = True
             if kind is not None and kind != (None, None):
                 new.meta["pgtype"] = kind
             return new
@@ -2990,7 +3159,7 @@ class Database:
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
         tree = self._unnest(tree)
-        tree = _unlateral(tree)
+        tree = _unlateral(lateral.rewrite(tree, self.schema), self.schema)
         tree = _array_quantifiers(tree)
         if tree.find(exp.Lateral) is not None:
             raise errors.NotSimulated("LATERAL is not simulated")
@@ -3056,6 +3225,8 @@ class Database:
                     f'"{n}"' + (f' COLLATE "pg_enum_{enums[n]}"' if n in enums else "") for n in names) + ")")
                 self.db.executemany(f'INSERT INTO "{name}" VALUES (' + ", ".join("?" for _ in names) + ")", rows)
                 self.schema[name] = {n: Column(k, s) for n, (k, s) in zip(names, kinds)}
+                for i, n in enumerate(names):
+                    self.schema[name][n].wide = kinds[i][0] == NUM and any(str(row[i]).startswith("=") for row in rows)
                 for n in enums:
                     self.schema[name][n] = Column(TEXT, None, None, "ENUM:" + enums[n], enums[n])
                 made.append(name)
@@ -3604,7 +3775,7 @@ class Database:
             target.set("using", None)
             target.set("where", exp.Where(this=exp.Exists(this=inner)))
         if isinstance(target, (exp.Insert, exp.Update)):
-            self._coerce_assignments(target)
+            self._coerce_assignments(target, sources)
         if isinstance(target, (exp.Select, exp.SetOperation, exp.Subquery)):
             select = target
             while isinstance(select, (exp.SetOperation, exp.Subquery)):
@@ -3624,6 +3795,7 @@ class Database:
                     for s in inner.selects:
                         k, sc = typer.of(s)
                         cols[colname(s)] = Column(k, sc, None, bigint_of(s, typer)) if k else Column(TEXT)
+                        cols[colname(s)].wide = numerics.Wide(typer).of(s)
                         if not k:
                             cols[colname(s)].kind = None
                     ctes[cte.alias] = cols
@@ -3641,6 +3813,7 @@ class Database:
                                 cols.update(self.schema.get(source, {}) if isinstance(source, str) else (source or {}))
                         else:
                             cols[colname(s)] = Column(*typer.of(s), None, bigint_of(s, typer))
+                            cols[colname(s)].wide = numerics.Wide(typer).of(s)
                     if isinstance(sub.this, exp.SetOperation):
                         names = list(cols)
                         for leaf in sub.this.find_all(exp.Select):
@@ -3648,7 +3821,9 @@ class Database:
                                 continue
                             for n, s in zip(names, leaf.selects):
                                 both = [o for o in ((cols[n].kind, cols[n].scale), typer.of(s)) if o[0]]
+                                held = cols[n].wide or numerics.Wide(typer).of(s)
                                 cols[n] = Column(*widest(both))
+                                cols[n].wide = held and cols[n].kind == NUM
                     ctes[sub.alias] = cols
             for t in tree.find_all(exp.Table):
                 if t.name in ctes and t.alias:
@@ -3714,6 +3889,10 @@ class Database:
         if outputs is None:
             return None, [], cur.rowcount
         names, kinds = outputs
+        if isinstance(target, (exp.Insert, exp.Update, exp.Delete)):    # RETURNING in SQLite 3.40: 5.0 comes as 5
+            own = self.schema[table]
+            whole = {i for i, n in enumerate(names) if n in own and own[n].kind == NUM == kinds[i][0] and affinity(own[n]) == "REAL"}
+            raw = [tuple(float(v) if i in whole and type(v) is int else v for i, v in enumerate(row)) for row in raw]
         self._raw = (names, kinds, raw)
         rows = [tuple(convert(v, k, s) for v, (k, s) in zip(row, kinds)) for row in raw]
         if isinstance(target, exp.Select) and not isinstance(tree, (exp.Insert, exp.Update, exp.Delete)):
@@ -3774,7 +3953,17 @@ class Database:
                 if col.name in aliases and not any(col.name in self.schema.get(t, {}) for t in sources.values() if isinstance(t, str)):
                     raise errors.UndefinedColumn(f'column "{col.name}" does not exist')
 
-    def _coerce_assignments(self, stmt):
+    def _coerce_selected(self, stmt, select, cols: dict, sources: Optional[dict]):
+        """INSERT ... SELECT: an exact numeric that goes into a column of another number type is cast to it."""
+        names = [c.name for c in stmt.this.expressions] if isinstance(stmt.this, exp.Schema) else list(cols)
+        wide = numerics.Wide(Typer(self.schema, sources or {}, self._scope(select)))
+        for name, item in zip(names, list(select.selects)):
+            col = cols.get(name)
+            if col is not None and col.kind in (INT, NUM, FLOAT) and not col.wide and wide.of(item):
+                to = exp.DataType.build(col.sqltype, dialect="postgres")
+                item.replace(exp.alias_(exp.Cast(this=item.unalias().copy(), to=to), colname(item)))
+
+    def _coerce_assignments(self, stmt, sources: Optional[dict] = None):
         """A value written into a column is converted to the column's type as PostgreSQL does for an untyped string
         ('42' into an integer, '2024-02-30' into a date is an error); a number is not a boolean."""
         table = stmt.this.this.name if isinstance(stmt.this, exp.Schema) else stmt.this.name
@@ -3784,6 +3973,8 @@ class Database:
         pairs = []
         if isinstance(stmt, exp.Insert):
             values = stmt.args.get("expression")
+            if isinstance(values, exp.Select) and not values.find(exp.Star):
+                self._coerce_selected(stmt, values, cols, sources)
             if not isinstance(values, exp.Values):
                 return
             width = max((len(r.expressions) if isinstance(r, exp.Tuple) else 1) for r in values.expressions)
@@ -3810,6 +4001,10 @@ class Database:
             pairs = [(s.this.name, s.expression) for s in stmt.expressions if isinstance(s, exp.EQ)]
         for name, cell in pairs:
             col = cols.get(name)
+            if col is not None and col.kind in (INT, NUM, FLOAT) and not col.wide and not isinstance(cell, exp.Literal) and \
+                    numerics.Wide(Typer(self.schema, sources or {table: table})).of(cell):
+                cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
+                continue
             if col is not None and col.kind in VECTOR_KINDS and not (isinstance(cell, exp.Literal) and cell.is_string) \
                     and Typer(self.schema, {table: table}).of(cell)[0] == TEXT:
                 raise errors.DatatypeMismatch(f'column "{name}" is of type {col.kind} but expression is of type text')
@@ -3822,12 +4017,15 @@ class Database:
             if col is None or not isinstance(cell, (exp.Literal, exp.Boolean)):
                 continue
             if isinstance(cell, exp.Literal) and not cell.is_string:
+                cell.meta["pgwide"] = col.wide                  # its digits are kept as written
                 if col.kind == BOOL:
                     raise errors.DatatypeMismatch(f'column "{name}" is of type boolean but expression is of type integer')
                 digits = [int(x) for x in re.findall(r"\d+", col.sqltype)]
                 if col.kind == NUM and digits:
                     scale = digits[1] if len(digits) > 1 else 0
-                    value = Decimal(cell.name).quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
+                    with decimal.localcontext() as ctx:
+                        ctx.prec = numerics.PRECISION
+                        value = Decimal(cell.name).quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
                     if abs(value) >= 10 ** (digits[0] - scale):
                         raise errors.NumericValueOutOfRange("numeric field overflow")
                 bits = {"SMALLINT": 15, "SMALLSERIAL": 15, "INT": 31, "INTEGER": 31, "SERIAL": 31, "BIGINT": 63,
@@ -3844,7 +4042,7 @@ class Database:
                     cell.name.strip().startswith("{"):
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
                 continue
-            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME, JSON, JSONB) and col.sqltype:
+            if col.kind in (INT, NUM, FLOAT, BOOL, DATE, TS, TSTZ, UUID, TIME, JSON, JSONB, BYTES) and col.sqltype:
                 cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
             elif (col.kind in VECTOR_KINDS or col.kind == BIT) and col.typenode is not None and \
                     isinstance(cell, exp.Literal) and cell.is_string:
@@ -3935,15 +4133,17 @@ def _array_quantifiers(tree):
     return tree.transform(change)
 
 
-def _unlateral(tree):
+def _unlateral(tree, schema: dict):
     """JOIN LATERAL (SELECT .. FROM t WHERE t.k = outer.x [AND ..] ORDER BY .. LIMIT n) a ON ..: the top n rows per key,
     as a join on the subquery numbered per key (ROW_NUMBER). Other LATERAL forms are left as they are."""
     for lat in list(tree.find_all(exp.Lateral)):
         join = lat.parent
         sub = lat.this
         inner = sub.this if isinstance(sub, exp.Subquery) else sub
-        if not isinstance(join, exp.Join) or not isinstance(inner, exp.Select) or inner.args.get("group") is not None:
-            continue
+        if not isinstance(join, exp.Join) or not isinstance(inner, exp.Select) or inner.args.get("group") is not None \
+                or lateral.aggregates(inner) or inner.args.get("distinct") is not None \
+                or inner.args.get("offset") is not None or any(e.find(exp.Window) for e in inner.expressions):
+            continue                                        # one row number per key does not give these
         mine = {s.alias_or_name for s in inner.find_all(exp.Table)} | {s.name for s in inner.find_all(exp.Table)}
         where = inner.args.get("where")
         if where is None:
@@ -3964,6 +4164,12 @@ def _unlateral(tree):
             rest.append(c)
         if link is None or any(isinstance(col, exp.Column) and col.table and col.table not in mine
                                for r in rest for col in r.find_all(exp.Column)):
+            continue
+        alias = lat.args.get("alias") or (sub.args.get("alias") if isinstance(sub, exp.Subquery) else None)
+        stars = any(e.find(exp.Star) for e in inner.expressions)
+        if isinstance(join.parent, exp.Select) and any(e.is_star for e in join.parent.expressions) and (
+                stars or alias is None or not lateral.expand_stars(join.parent, alias.name,
+                                                                   dict.fromkeys(colname(e) for e in inner.expressions), schema)):
             continue
         own, outer = link
         reach = [c for part in list(inner.expressions) + ([inner.args["order"]] if inner.args.get("order") else [])
@@ -3998,7 +4204,6 @@ def _unlateral(tree):
                     key.set("this", named[key.this.name].copy())
         rank = exp.Window(this=exp.RowNumber(), partition_by=[own.copy()], order=order)
         numbered.set("expressions", list(numbered.expressions) + [exp.alias_(own.copy(), "_lk"), exp.alias_(rank, "_rn")])
-        alias = lat.args.get("alias") or (sub.args.get("alias") if isinstance(sub, exp.Subquery) else None)
         name = alias.name if alias is not None else "_lat"
         on = exp.EQ(this=exp.column("_lk", table=name), expression=outer.copy())
         if limit is not None:
@@ -4056,7 +4261,7 @@ def convert(v, kind, scale):
             e.client = True
             raise e
         try:
-            return datetime.time.fromisoformat(str(v))
+            return datetime.time.fromisoformat(versions.iso(v))
         except ValueError:
             if str(v).startswith("24:00:00"):     # valid in PostgreSQL; psycopg cannot read it back (recorded)
                 e = errors.DataError(f"can't parse time '{v}': hour must be in 0..23")
@@ -4097,10 +4302,14 @@ def convert(v, kind, scale):
         if scale is not None and isinstance(v, int) and not isinstance(v, bool):
             return d                                  # an integer among numerics (a CASE or UNION branch, a constant 0)
         if scale is not None:
-            return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
+            with decimal.localcontext() as ctx:
+                ctx.prec = numerics.PRECISION
+                return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
         return d.quantize(Decimal(1)) if d == d.to_integral_value() and isinstance(v, int) else d
     if kind == FLOAT:
         return float(v)
+    if kind == BYTES:                  # an untyped string in a UNION or COALESCE is still its text
+        return binary.parse(v)
     if kind in (DATE, TS, TSTZ) and str(v) in ("infinity", "-infinity"):   # psycopg has no infinite dates
         name = "date" if kind == DATE else "timestamp"
         e = errors.DataError(f"{name} too large (after year 10K): '{v}'" if v == "infinity" else
@@ -4111,7 +4320,7 @@ def convert(v, kind, scale):
         return datetime.date.fromisoformat(str(v)[:10])
     if kind in (TS, TSTZ):
         text = str(v).replace("T", " ")
-        dt = datetime.datetime.fromisoformat(text) if len(text) > 10 else datetime.datetime.combine(
+        dt = datetime.datetime.fromisoformat(versions.iso(text)) if len(text) > 10 else datetime.datetime.combine(
             datetime.date.fromisoformat(text), datetime.time())
         return dt.replace(tzinfo=datetime.timezone.utc) if kind == TSTZ else dt
     if kind == FLOAT and v == "NaN":

@@ -1,0 +1,365 @@
+[
+ {
+  "name": "float_nan",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT 'NaN'::float8"
+   },
+   {
+    "sql": "SELECT 'NaN'::float8 = 'NaN'::float8"
+   }
+  ]
+ },
+ {
+  "name": "input_valid",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT pg_input_is_valid('42','integer')"
+   },
+   {
+    "sql": "SELECT pg_input_is_valid('x','integer')"
+   },
+   {
+    "sql": "SELECT pg_input_is_valid('2024-13-01','date')"
+   }
+  ]
+ },
+ {
+  "name": "to_bin_negative",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT to_bin(-1)"
+   },
+   {
+    "sql": "SELECT to_oct(-8)"
+   }
+  ]
+ },
+ {
+  "name": "date_add_zone",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT date_add('2024-01-01 00:00+00'::timestamptz, '1 day'::interval, 'Europe/Paris')"
+   }
+  ]
+ },
+ {
+  "name": "set_expression_self_fk",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE r (id INT PRIMARY KEY, p INT REFERENCES r(id) ON DELETE SET NULL, g INT GENERATED ALWAYS AS (id*2) STORED)"
+   },
+   {
+    "sql": "INSERT INTO r VALUES (1,NULL),(2,1)"
+   },
+   {
+    "sql": "ALTER TABLE r ALTER COLUMN g SET EXPRESSION AS (id*3)"
+   },
+   {
+    "sql": "SELECT id,p,g FROM r ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "json_array_column",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "SELECT JSON_ARRAY(a, s) FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "unconstrained_scale",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "SELECT n FROM t ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "set_time_zone",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SET TIME ZONE 'Europe/Paris'"
+   },
+   {
+    "sql": "SHOW TimeZone"
+   }
+  ]
+ },
+ {
+  "name": "shared_sequence",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE SEQUENCE sq"
+   },
+   {
+    "sql": "CREATE TABLE a1 (id INT DEFAULT nextval('sq'), x INT)"
+   },
+   {
+    "sql": "CREATE TABLE a2 (id INT DEFAULT nextval('sq'), x INT)"
+   },
+   {
+    "sql": "INSERT INTO a1 (x) VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO a2 (x) VALUES (1)"
+   },
+   {
+    "sql": "SELECT id FROM a2"
+   },
+   {
+    "sql": "SELECT currval('sq')"
+   }
+  ]
+ },
+ {
+  "name": "filter_grouping_sets",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "SELECT s, sum(a) FILTER (WHERE a > 2) FROM t GROUP BY GROUPING SETS ((s), ()) ORDER BY s NULLS LAST"
+   }
+  ]
+ },
+ {
+  "name": "time_minus",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT TIME '10:00' - TIME '08:30'"
+   },
+   {
+    "sql": "SELECT TIME '24:00:01'"
+   }
+  ]
+ },
+ {
+  "name": "truncate_cascade",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (id SERIAL PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE c (id SERIAL PRIMARY KEY, p INT REFERENCES p(id))"
+   },
+   {
+    "sql": "INSERT INTO p DEFAULT VALUES"
+   },
+   {
+    "sql": "INSERT INTO c (p) VALUES (1)"
+   },
+   {
+    "sql": "TRUNCATE p RESTART IDENTITY CASCADE"
+   },
+   {
+    "sql": "INSERT INTO p DEFAULT VALUES"
+   },
+   {
+    "sql": "INSERT INTO c (p) VALUES (1) RETURNING id"
+   }
+  ]
+ },
+ {
+  "name": "delete_using_values",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "DELETE FROM t USING (VALUES (1,2)) AS v(a,b) WHERE t.id = v.a AND t.a = v.b"
+   },
+   {
+    "sql": "SELECT count(*) FROM t"
+   }
+  ]
+ },
+ {
+  "name": "add_column_notnull",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "ALTER TABLE t ADD COLUMN c NUMERIC(8,2) NOT NULL DEFAULT 1.50"
+   },
+   {
+    "sql": "SELECT c FROM t"
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE u (a INT, UNIQUE NULLS NOT DISTINCT (a))"
+   },
+   {
+    "sql": "INSERT INTO u VALUES (NULL)"
+   },
+   {
+    "sql": "INSERT INTO u VALUES (NULL)"
+   }
+  ]
+ },
+ {
+  "name": "empty_array",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "SELECT id FROM t WHERE id = ANY(ARRAY[]::integer[])"
+   }
+  ]
+ },
+ {
+  "name": "full_join_distinct",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "SELECT 1 FROM t x FULL JOIN t y ON x.a IS NOT DISTINCT FROM y.a"
+   }
+  ]
+ },
+ {
+  "name": "group_alias",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "SELECT s AS a FROM t GROUP BY a"
+   }
+  ]
+ },
+ {
+  "name": "drop_view_star",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, a INT, n NUMERIC, s TEXT, j JSONB, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,2,2.5000,'x','{\"k\":[1,2]}','2024-01-01'),(2,3,7,'y','{\"k\":[3]}','2024-01-03')"
+   },
+   {
+    "sql": "CREATE VIEW v AS SELECT * FROM t"
+   },
+   {
+    "sql": "ALTER TABLE t DROP COLUMN s"
+   }
+  ]
+ },
+ {
+  "name": "row_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT (1,NULL) IS NULL, (NULL,NULL) IS NULL"
+   }
+  ]
+ },
+ {
+  "name": "interval_infinity",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT INTERVAL 'infinity' > INTERVAL '1 day'"
+   },
+   {
+    "sql": "SELECT 'infinity'::interval > '1 day'::interval"
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_bin",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE m (id INT PRIMARY KEY, v INT)"
+   },
+   {
+    "sql": "MERGE INTO m USING (SELECT 1 AS id) s ON m.id=s.id WHEN NOT MATCHED THEN INSERT VALUES (s.id,5) RETURNING to_bin(v)"
+   }
+  ]
+ },
+ {
+  "name": "json_object_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT JSON_OBJECT(NULL VALUE 1)"
+   }
+  ]
+ },
+ {
+  "name": "json_value_decimal",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT JSON_VALUE('{\"a\":1.239}', '$.a.decimal(6,2)')"
+   }
+  ]
+ },
+ {
+  "name": "no_alias_order",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT nofunc(1) FROM (SELECT 1)"
+   }
+  ]
+ }
+]

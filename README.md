@@ -38,7 +38,7 @@ Every behaviour in the test suite was recorded from real PostgreSQL 15, 16 and 1
 ## Installation
 
 ```bash
-pip install "postgres-simulator @ git+https://github.com/phungmanhcuong/postgres-simulator@v0.5.2"
+pip install "postgres-simulator @ git+https://github.com/phungmanhcuong/postgres-simulator@v0.6.0"
 ```
 
 Python 3.10+. Dependencies: `sqlglot` and `tzdata` (time zones where the system has none).
@@ -75,7 +75,7 @@ print(cur.fetchone())
 <!-- output: examples/quickstart.py -->
 ```text
 [(1,), (2,)]
-[('ann', Decimal('10.50'), Decimal('3.5000000000000000')), ('bob', Decimal('3.00'), Decimal('1.0000000000000000'))]
+[('ann', Decimal('10.50'), Decimal('3.5000000000000000')), ('bob', Decimal('3.00'), Decimal('1.00000000000000000000'))]
 UniqueViolation 23505 - duplicate key value violates unique constraint "accounts_owner_key"
 InFailedSqlTransaction 25P02
 (2,)

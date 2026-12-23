@@ -4,39 +4,33 @@ This is PostgreSQL's behaviour reproduced on SQLite for the SQL that application
 
 ## Not simulated
 
-Raises `NotSimulated` or a syntax error: `LATERAL` other than the top-n per row form (one equality with the outer
-row, ORDER BY, LIMIT) and the JSON set-returning functions, writing through a view, triggers, functions and
-procedures, extensions other than pgvector, `COPY`, schemas other than the default, system catalogs (`pg_catalog`)
-and `information_schema` beyond `tables`, `columns` and `views`, `SHOW ALL`, full-text search, `jsonb_path_query`
-and the other JSON path functions (the `@?` and `@@` operators work), numeric `Infinity`, composite foreign keys
-with `MATCH FULL` or `SET NULL (column)`, range types, `inet`, `CREATE DOMAIN`.
+Each entry was run on real PostgreSQL 15, 16 and 17 and on this version (0.6.0). These raise `NotSimulated` or another
+error, so a test never passes on a wrong answer:
 
-Found by the 0.5.0 held-out file and left as they are: `JSON_TABLE` in a LATERAL join; `ALTER TABLE ... ADD
-CONSTRAINT ... FOREIGN KEY`; `SET CONSTRAINTS`; on 17, an interval text with `ago` before its end read from a column
-(a literal is refused as on 17); `pg_input_is_valid` of array texts with non-decimal numbers; `to_bin` / `to_oct` of
-a negative `int4` (printed with 64 bits); `date_add` with a time zone argument; a table rebuilt by `ALTER TABLE` (for
-example `SET EXPRESSION`) whose own foreign key has `ON DELETE SET NULL` loses its references to itself.
-
-Simulated although this page listed them until 0.5.0: `ENUM` types, `GENERATED ALWAYS AS (...) STORED` columns,
-`UNIQUE NULLS NOT DISTINCT`, row tests such as `(a, b) IS NULL`, `generate_series` over dates, `CHAR(n)`, the
-pgvector extension (0.4.0). New in 0.5.0: array columns with subscripts, `@>`, `<@`, `&&`, `= ANY(column)` and the
-array functions; `SET`, `SET LOCAL`, `RESET`, `SHOW`, `current_setting`, `set_config`; the JSON set-returning
-functions.
-
-- The plan text of `EXPLAIN` (its option checks are simulated per version); `pg_attribute` and the
-  `information_schema` views that describe `information_schema` itself.
-- `bytea`, and `numeric` values beyond 2^63 (they become approximate; PostgreSQL keeps every digit).
-- `JSON_TABLE` and `JSON_ARRAY` over a column of another table (a lateral document): only constant documents.
-- `generate_series` over columns; a `MERGE` in `WITH` beside other `WITH` queries.
+- `LATERAL` with `GROUP BY`, a join, a window function or `generate_series` inside it, and `JSON_TABLE` or
+  `generate_series` over a column of another table. The other forms work (see the [reference](reference.md#behaviour-covered)).
+- Writing through a view; triggers, functions and procedures; `CREATE DOMAIN`; `CREATE SCHEMA`; `COPY`; extensions other
+  than pgvector; full-text search; range types; `inet`.
+- `jsonb_path_query` and the other JSON path functions (the `@?` and `@@` operators work).
+- Numeric `Infinity`; `SET CONSTRAINTS`; `SHOW ALL`; a `MERGE` in `WITH` beside other `WITH` queries.
+- `pg_input_is_valid` of array texts with non-decimal numbers.
+- Two columns whose quoted names differ only by case in one table.
+- System catalogs (`pg_catalog`), `information_schema` beyond `tables`, `columns` and `views`, and the plan text of
+  `EXPLAIN` (its option checks are simulated per version).
+- Numerics of more than 15 digits inside a function that is not arithmetic (`to_char`, `json_build_object`,
+  `array_agg`, `sum(...) OVER`): refused when the value has more than 15 digits, computed otherwise.
 
 ## Simulated with a difference
 
 | Topic | Difference |
 |---|---|
 | Concurrency | One connection is one database. No locks, no isolation levels; `FOR UPDATE` is accepted and does nothing |
-| `numeric` arithmetic | Computed in 64-bit floats, rounded and formatted at PostgreSQL's scale: right to 15 significant digits, so money-sized sums and rounding agree, 20-digit arithmetic does not. A `NUMERIC` column declared without precision shows a value with the digits it has (`2.5`, where PostgreSQL remembers `2.5000` if that was written) |
-| Time zones | The session's time zone is UTC. `TIMESTAMPTZ` input with an offset is converted; `AT TIME ZONE` works with IANA names; `SET TIME ZONE` is refused |
-| Identifiers | Names without quotes fold to lower case. Quoted names keep their case, but two names that differ only by case cannot exist in one table, and a quoted name is found without quotes too |
+| `numeric` arithmetic | Exact for quotients, averages, columns of more than 15 digits, `NUMERIC` without precision, long literals and `bigint` with `numeric`. Columns of 15 digits or fewer are computed in 64-bit floats and rounded at PostgreSQL's scale. `sqrt` of a `numeric` gives a `float` with 12 digits, where PostgreSQL gives a `numeric` |
+| `UNION` of equal numerics | Of `0.5` and `0.5000` PostgreSQL keeps one, and which one is not defined; here it can be the other |
+| `MATCH FULL` | A composite foreign key accepts a row with some NULL parts, which PostgreSQL refuses (23503) |
+| Interval text | `'1 day ago 2 hours'` read from a column is accepted; PostgreSQL refuses it. As a literal it is refused |
+| Time zones | The session's time zone is UTC. `TIMESTAMPTZ` input with an offset is converted; `AT TIME ZONE` works with IANA names; `SET TIME ZONE` is accepted and shown by `SHOW`, but values are still read and returned in UTC |
+| Identifiers | Names without quotes fold to lower case. Quoted names keep their case, but a quoted name is found without quotes too, where PostgreSQL gives 42703 |
 | Text comparison | Columns and literals sort and compare like PostgreSQL's default `en_US` locale approximately |
 | Type checking | The mismatches that application code meets are refused (`text + integer`, `boolean = integer`, `CASE` / `COALESCE` / `UNION` of text and number, `WHERE` on a number, an integer for a boolean column). A wrong argument type for a function is not always caught |
 | Data-modifying `WITH` | Every part reads the rows as they were before the statement, as in PostgreSQL. The writers run twice inside (once to learn what they return); a function with side effects other than a sequence would be seen twice |
@@ -44,50 +38,15 @@ functions.
 | `UPDATE ... FROM` with several matches | PostgreSQL takes one of the matching rows; here the first |
 | Order of constraint checks | When a row breaks two constraints, the error reported can be the other one |
 | Error messages | SQLSTATE codes follow the recordings; messages are PostgreSQL's for the common cases and shorter elsewhere |
-| JSON | `jsonb` values, operators and the functions in the [reference](reference.md#json); JSON path queries (`@?`, `jsonb_path_query`) and set-returning functions (`jsonb_array_elements`, `jsonb_each`) are not simulated |
+| JSON | `jsonb` values, operators and the functions in the [reference](reference.md#json); the JSON path functions (`jsonb_path_query`) are not simulated |
 | Performance | meant for unit tests, not for load |
 
-## Differences the held-out scenarios found
+## What was removed from this page in 0.6.0
 
-The held-out file for 0.2.0 (40 scenarios, 357 statements, written by Gemini after the engine was frozen) was scored
-once and the engine was not changed afterwards: 29 of 40 scenarios agree, 93.6% of the statements have the same
-outcome and 92.4% the same result. Inside a transaction one wrong answer makes every later statement differ, so one
-cause often costs a whole scenario. What it found:
-
-| What the scenario used | Real PostgreSQL | Here |
-|---|---|---|
-| One sequence as the `DEFAULT nextval('seq')` of two tables | both tables draw from it | the default is not evaluated through the sequence: ids start at 1, `currval` is undefined |
-| `SUM(x) FILTER (WHERE ...)` on the subtotal rows of `GROUPING SETS` | the filtered sum | NULL on the subtotal rows |
-| `TIME - TIME`, `TIME '24:00:01'` | an interval; error 22008 | a Python `ValueError` escapes instead of a PostgreSQL error |
-| `TRUNCATE a RESTART IDENTITY CASCADE` | also restarts the identity of the tables it cascades to | only of the named table |
-| `DELETE ... USING (VALUES ...) AS v(a, b)` | works | the names of the `VALUES` columns are not found |
-| `ALTER TABLE ... ADD COLUMN c NUMERIC(8,2) NOT NULL DEFAULT 1.50` on a table with rows | works | fails with an error of the engine underneath; add the column without `NOT NULL`, or before the rows |
-| `UNIQUE NULLS NOT DISTINCT` | two NULLs collide | accepted, but NULLs stay distinct |
-| `ARRAY[]::integer[]`, `= ANY` of an empty array | false for every row | refused (`NotSimulated`) |
-| `FULL JOIN ... ON a IS NOT DISTINCT FROM b` | refused (0A000) | runs |
-| `SELECT b AS a ... GROUP BY a` when the table also has a column `a` | groups by the column `a` and fails (42803) | groups by the alias |
-| `DROP COLUMN` of a column that a view shows through `SELECT *` | refused (2BP01) | reported one statement late in that scenario, after the `ADD COLUMN` above failed |
-
-The held-out file of 0.1.0 found 28 scenarios that differed. It was used to correct the engine for 0.2.0 (33 of its
-40 scenarios agree now; that is no longer a held-out number). What is still open from it: `LATERAL`, quoted names
-that differ only by case, `NaN` / `Infinity`, composite foreign keys with `MATCH FULL` or `SET NULL (column)`, row
-tests such as `(a, b) IS NULL`, the scale that an unconstrained `NUMERIC` remembers.
-
-## What the 0.3.0 held-out file found
-
-36 scenarios recorded on PostgreSQL 15, 16 and 17, scored once with the engine frozen (82856cf). They agreed on 30 of
-36 (15), 26 of 36 (16) and 28 of 36 (17). The differences:
-
-- `ALTER TABLE ... SET EXPRESSION` and `WITH m AS (MERGE ...)` on 15 and 16 are run instead of being refused as a
-  syntax error.
-- `INTERVAL 'infinity'` (the typed literal form) is refused; `'infinity'::interval` works.
-- `pg_input_is_valid` with some arguments fails with a syntax error.
-- `to_bin` inside `MERGE ... RETURNING` fails.
-- A float `NaN` result comes back as NULL.
-- `JSON_OBJECT(NULL VALUE 1)` gives 22004 where PostgreSQL gives 22023.
-- `.decimal(6, 2)` inside `JSON_VALUE` loses its scale.
-- A hex literal beyond 2^63 becomes approximate.
-- On 15, a subquery without an alias is reported after an unknown function instead of before.
+The page used to list gaps that later versions had closed. 25 of them are now scenarios of their own
+(`tests/fixtures/scenarios/limits_closed.json`) that agree with all three real versions, so they cannot come back
+unnoticed. The scores of every scenario file, with what the engine scored the first time it saw a file, are in the
+[comparison](comparison.md).
 
 ## What "checked against real PostgreSQL" covers
 

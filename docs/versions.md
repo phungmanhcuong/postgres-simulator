@@ -99,9 +99,6 @@ First runs, before any fix (engine f62791d), and now:
 | | 17 | 30 | 37 |
 
 What these rounds still find:
-- `bytea`;
-- `numeric` values beyond 2^63;
-- the scale of each value of an unconstrained `numeric`;
 - whether an interval column's value was written in days or in hours, which matters for `date_add` across a
   daylight-saving change;
 - where real 17 puts `'-infinity'::interval` in one sort.

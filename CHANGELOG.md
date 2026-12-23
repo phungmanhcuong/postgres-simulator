@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Added
+- `ALTER TABLE ... ADD [CONSTRAINT name] FOREIGN KEY ...` (with `NOT VALID`) and `DROP CONSTRAINT` of a foreign key.
+- `LATERAL` with expressions, aggregates, the rows of one table (WHERE, ORDER BY, LIMIT, DISTINCT) and `VALUES`.
+- `bytea`: hex and escape input, `encode`, `decode`, `convert_from`, `convert_to`, `get_byte`, `substring`, `||`, `md5`,
+  `sha224` to `sha512`, and `bytes` parameters.
+- Numerics of more than 15 digits are exact, and a `NUMERIC` without precision keeps the scale that was written.
+
+### Fixed
+- Quotients and averages have PostgreSQL's scale: `3.00 / 3` is `1.00000000000000000000`, not `1.0000000000000000`.
+- `ALTER TABLE` that rebuilds a parent table no longer deletes or changes its child rows through `ON DELETE`.
+- `JOIN LATERAL` with `SELECT *` showed two helper columns; with `DISTINCT`, `OFFSET` or a window function it gave wrong
+  rows. These forms are computed right now, or refused.
+- On Python 3.10 a time with one, two, four or five fraction digits (`15:30:45.25`) raised an error.
+- With SQLite 3.40 (Python on Debian 12): `left`, `right` and `octet_length` failed, and `RETURNING` lost the scale of a
+  whole numeric. All recordings pass there too.
+- `CROSS JOIN LATERAL` with an aggregate gave one row instead of one per outer row.
+- `docs/limits.md` listed gaps that were already closed; every entry was run again on PostgreSQL 15, 16 and 17.
+
 ## [0.5.2] - 2026-12-23
 
 ### Fixed
