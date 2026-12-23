@@ -5,6 +5,7 @@ import datetime
 import decimal
 import json
 import re
+import sqlite3
 from decimal import Decimal
 
 from . import binary, errors, jsonb, modern, numerics, versions
@@ -681,8 +682,8 @@ def install(db, fail, version=17):
     fn("power", 2, lambda a, b: None if a is None or b is None else float(a) ** float(b))
     fn("regexp", 2, lambda pattern, s: None if s is None or pattern is None else int(re.search(pattern, str(s)) is not None))
     fn("pg_iregexp", 2, lambda pattern, s: None if s is None or pattern is None else int(re.search(pattern, str(s), re.I) is not None))
-    fn("left", 2, left)
-    fn("right", 2, right)
+    fn("pg_left", 2, left)
+    fn("pg_right", 2, right)
     fn("lpad", 2, lpad)
     fn("lpad", 3, lpad)
     fn("rpad", 2, rpad)
@@ -722,6 +723,8 @@ def install(db, fail, version=17):
         return v
 
     fn("pg_int_range", 2, int_range)
+    if sqlite3.sqlite_version_info < (3, 43):       # built in from then on
+        fn("octet_length", 1, lambda v: None if v is None else len(str(v).encode()))
     fn("bit_length", 1, lambda v: None if v is None else len(str(v).encode()) * 8)
     fn("pg_to_char", 3, lambda v, fmt, kind: to_char(v, fmt, kind))
 

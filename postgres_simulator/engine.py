@@ -2695,6 +2695,8 @@ class Database:
                         raise errors.UndefinedFunction("function round(double precision, integer) does not exist")
                     return call("pg_round_even", node.this)
                 return call("pg_round", *args)
+            if isinstance(node, (exp.Left, exp.Right)):     # keywords in SQLite 3.40
+                return call("pg_left" if isinstance(node, exp.Left) else "pg_right", node.this, node.expression)
             if isinstance(node, exp.Ceil):
                 return call("pg_ceil", node.this)
             if isinstance(node, exp.Floor):
@@ -3887,6 +3889,10 @@ class Database:
         if outputs is None:
             return None, [], cur.rowcount
         names, kinds = outputs
+        if isinstance(target, (exp.Insert, exp.Update, exp.Delete)):    # RETURNING in SQLite 3.40: 5.0 comes as 5
+            own = self.schema[table]
+            whole = {i for i, n in enumerate(names) if n in own and own[n].kind == NUM == kinds[i][0] and affinity(own[n]) == "REAL"}
+            raw = [tuple(float(v) if i in whole and type(v) is int else v for i, v in enumerate(row)) for row in raw]
         self._raw = (names, kinds, raw)
         rows = [tuple(convert(v, k, s) for v, (k, s) in zip(row, kinds)) for row in raw]
         if isinstance(target, exp.Select) and not isinstance(tree, (exp.Insert, exp.Update, exp.Delete)):

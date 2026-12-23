@@ -146,8 +146,23 @@ def _select(inner, listed: list, name: str, schema: dict, left: bool) -> Optiona
         rows.set("expressions", [exp.Min(this=exp.column("rowid", table=mine))])
     else:
         rows.set("expressions", [exp.column("rowid", table=mine)])
+        if rows.args.get("order") is not None:
+            rows = _keys_selected(rows)
     source = exp.Table(this=exp.to_identifier(table.name), alias=exp.TableAlias(this=exp.to_identifier(name)))
     return outputs, source, exp.In(this=exp.column("rowid", table=name), query=exp.Subquery(this=rows))
+
+
+def _keys_selected(rows):
+    """The same rowids with the sort keys in the select list: SQLite 3.40 does not find an outer column in
+    the ORDER BY of a subquery of an ON condition."""
+    rows.set("expressions", [exp.alias_(rows.expressions[0], "pg_r")])
+    for i, key in enumerate(rows.args["order"].expressions):
+        rows.append("expressions", exp.alias_(key.this.copy(), f"pg_k{i}"))
+        if isinstance(key, exp.Ordered):
+            key.set("this", exp.column(f"pg_k{i}"))
+        else:
+            key.replace(exp.Ordered(this=exp.column(f"pg_k{i}")))
+    return exp.select("pg_r").from_(exp.Subquery(this=rows, alias=exp.TableAlias(this=exp.to_identifier("pg_s"))))
 
 
 def _values(inner, listed: list, name: str) -> Optional[tuple]:

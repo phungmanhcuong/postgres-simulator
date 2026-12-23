@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format is based on
 - `JOIN LATERAL` with `SELECT *` showed two helper columns; with `DISTINCT`, `OFFSET` or a window function it gave wrong
   rows. These forms are computed right now, or refused.
 - On Python 3.10 a time with one, two, four or five fraction digits (`15:30:45.25`) raised an error.
+- With SQLite 3.40 (Python on Debian 12): `left`, `right` and `octet_length` failed, and `RETURNING` lost the scale of a
+  whole numeric. All recordings pass there too.
 - `CROSS JOIN LATERAL` with an aggregate gave one row instead of one per outer row.
 - `docs/limits.md` listed gaps that were already closed; every entry was run again on PostgreSQL 15, 16 and 17.
 
