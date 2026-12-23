@@ -66,7 +66,7 @@ def _rewrite_join(select, join, schema: dict, n: int):
     if made is None:
         return
     outputs, source, condition = made
-    if not _expand_stars(select, alias.name, outputs, schema):
+    if not expand_stars(select, alias.name, outputs, schema):
         return
     if on is not None:
         on = _replace(on.copy(), alias.name, outputs)
@@ -167,7 +167,7 @@ def _other_columns(select, schema: dict) -> set:
     return {c for item in _items(select) if isinstance(item, exp.Table) for c in schema.get(item.name, {})}
 
 
-def _expand_stars(select, alias: str, outputs: dict, schema: dict) -> bool:
+def expand_stars(select, alias: str, outputs: dict, schema: dict) -> bool:
     """Write `*` and `alias.*` out, as the lateral's columns are about to become expressions; False: cannot."""
     fixed = []
     for e in select.expressions:

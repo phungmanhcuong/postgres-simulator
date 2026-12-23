@@ -1,0 +1,1886 @@
+[
+ {
+  "name": "num_select_all",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "v",
+     "k",
+     "g"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "1.50"
+      },
+      9007199254740993
+     ],
+     [
+      2,
+      {
+       "$dec": "0.5000"
+      },
+      {
+       "$dec": "2.25"
+      },
+      3
+     ],
+     [
+      3,
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "3.00"
+      },
+      -7
+     ],
+     [
+      4,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "id",
+     "v",
+     "k",
+     "?column?",
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "1.50"
+      },
+      {
+       "$dec": "12345678901234567891.6235"
+      },
+      {
+       "$dec": "12345678901234567888.6235"
+      },
+      {
+       "$dec": "-12345678901234567888.6235"
+      }
+     ],
+     [
+      2,
+      {
+       "$dec": "0.5000"
+      },
+      {
+       "$dec": "2.25"
+      },
+      {
+       "$dec": "2.7500"
+      },
+      {
+       "$dec": "-1.7500"
+      },
+      {
+       "$dec": "1.7500"
+      }
+     ],
+     [
+      3,
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "3.00"
+      },
+      {
+       "$dec": "12345678901234567893.1235"
+      },
+      {
+       "$dec": "12345678901234567887.1235"
+      },
+      {
+       "$dec": "-12345678901234567887.1235"
+      }
+     ],
+     [
+      4,
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "v"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "0.5000"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "v",
+     "count"
+    ],
+    "rows": [
+     [
+      null,
+      1
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      2
+     ],
+     [
+      {
+       "$dec": "0.5000"
+      },
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count",
+     "sum",
+     "avg",
+     "min",
+     "max"
+    ],
+    "rows": [
+     [
+      2,
+      {
+       "$dec": "24691357802469135780.7470"
+      },
+      {
+       "$dec": "8230452600823045260.2490"
+      },
+      {
+       "$dec": "0.5000"
+      },
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_filters",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      2
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      4
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_derived",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "w"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "24691357802469135780.2470"
+      }
+     ],
+     [
+      {
+       "$dec": "24691357802469135780.2470"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 5,
+    "columns": [
+     "a",
+     "k"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "1.50"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "1.50"
+      }
+     ],
+     [
+      {
+       "$dec": "0.5000"
+      },
+      {
+       "$dec": "2.25"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "3.00"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "3.00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "v"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "0.5000"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "12345678901234567889.1235"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ],
+     [
+      3
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_case_coalesce",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "coalesce"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      {
+       "$dec": "0.5000"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      {
+       "$dec": "0"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "case"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      {
+       "$dec": "0"
+      }
+     ],
+     [
+      {
+       "$dec": "0"
+      }
+     ],
+     [
+      {
+       "$dec": "0"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "greatest",
+     "least"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "1.50"
+      }
+     ],
+     [
+      {
+       "$dec": "2.25"
+      },
+      {
+       "$dec": "0.5000"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      },
+      {
+       "$dec": "3.00"
+      }
+     ],
+     [
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "nullif"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      null
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "case"
+    ],
+    "rows": [
+     [
+      "other"
+     ],
+     [
+      "half"
+     ],
+     [
+      "other"
+     ],
+     [
+      "other"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_casts",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "v",
+     "v",
+     "v"
+    ],
+    "rows": [
+     [
+      "12345678901234567890.1235",
+      {
+       "$dec": "12345678901234567890.1"
+      },
+      {
+       "$float": 1.23456789012e+19
+      }
+     ],
+     [
+      "0.5000",
+      {
+       "$dec": "0.5"
+      },
+      {
+       "$float": 0.5
+      }
+     ],
+     [
+      "12345678901234567890.1235",
+      {
+       "$dec": "12345678901234567890.1"
+      },
+      {
+       "$float": 1.23456789012e+19
+      }
+     ],
+     [
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "int4"
+    ],
+    "rows": [
+     [
+      12345679
+     ],
+     [
+      0
+     ],
+     [
+      12345679
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "v"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "bigint out of range"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "24691357802469135781.0"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "numeric field overflow"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42P01",
+    "kind": "UndefinedTable",
+    "message": "relation \"b\" does not exist"
+   }
+  ]
+ },
+ {
+  "name": "num_writes",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "v"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "37037036703703703670.3705"
+      }
+     ],
+     [
+      2,
+      {
+       "$dec": "1.5000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "v"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "1.2346"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 7,
+    "columns": [
+     "id",
+     "v"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "37037036703703703670.3705"
+      }
+     ],
+     [
+      2,
+      {
+       "$dec": "1.5000"
+      }
+     ],
+     [
+      3,
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      4,
+      null
+     ],
+     [
+      5,
+      {
+       "$dec": "1.2346"
+      }
+     ],
+     [
+      11,
+      {
+       "$dec": "37037036703703703671.3705"
+      }
+     ],
+     [
+      12,
+      {
+       "$dec": "2.5000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "22003",
+    "kind": "NumericValueOutOfRange",
+    "message": "numeric field overflow"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "k"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "1.23"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      4
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_key_and_upsert",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"w_pkey\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "n",
+     "c",
+     "t"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "10000000000000000001.500"
+      },
+      2,
+      {
+       "$dec": "5.00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "n",
+     "c",
+     "t"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "1.500"
+      },
+      1,
+      {
+       "$dec": "0.00"
+      }
+     ],
+     [
+      {
+       "$dec": "10000000000000000001.500"
+      },
+      2,
+      {
+       "$dec": "5.00"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_bigint",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "13510798882111489.50"
+      }
+     ],
+     [
+      {
+       "$dec": "6.75"
+      }
+     ],
+     [
+      {
+       "$dec": "-21.00"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "9007199254740993.5"
+      }
+     ],
+     [
+      {
+       "$dec": "3.5"
+      }
+     ],
+     [
+      {
+       "$dec": "-6.5"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sum"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "13510798882111475.25"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "3002399751580331.0000"
+      }
+     ],
+     [
+      {
+       "$dec": "1.00000000000000000000"
+      }
+     ],
+     [
+      {
+       "$dec": "-2.3333333333333333"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sum"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "9007199254740989"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "avg"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "-2.0000000000000000"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_alter",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "n"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "1.50000"
+      }
+     ],
+     [
+      {
+       "$dec": "20.00000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "n"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "1000000000000000000001.50000"
+      }
+     ],
+     [
+      {
+       "$dec": "1000000000000000000020.00000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "z",
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "7.0"
+      },
+      {
+       "$dec": "1000000000000000000008.50000"
+      }
+     ],
+     [
+      {
+       "$dec": "7.0"
+      },
+      {
+       "$dec": "1000000000000000000027.00000"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 4
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "round",
+     "trunc",
+     "ceil",
+     "floor",
+     "abs"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "12345678901234567890.1"
+      },
+      {
+       "$dec": "12345678901234567890"
+      },
+      {
+       "$dec": "12345678901234567891"
+      },
+      {
+       "$dec": "12345678901234567890"
+      },
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      {
+       "$dec": "0.5"
+      },
+      {
+       "$dec": "0"
+      },
+      {
+       "$dec": "1"
+      },
+      {
+       "$dec": "0"
+      },
+      {
+       "$dec": "0.5000"
+      }
+     ],
+     [
+      {
+       "$dec": "12345678901234567890.1"
+      },
+      {
+       "$dec": "12345678901234567890"
+      },
+      {
+       "$dec": "12345678901234567891"
+      },
+      {
+       "$dec": "12345678901234567890"
+      },
+      {
+       "$dec": "12345678901234567890.1235"
+      }
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "1.1235"
+      }
+     ],
+     [
+      {
+       "$dec": "0.5000"
+      }
+     ],
+     [
+      {
+       "$dec": "1.1235"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 4,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "8230452600823045260.0823"
+      }
+     ],
+     [
+      {
+       "$dec": "0.22222222222222222222"
+      }
+     ],
+     [
+      {
+       "$dec": "4115226300411522630.0412"
+      }
+     ],
+     [
+      null
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22012",
+    "kind": "DivisionByZero",
+    "message": "division by zero"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42P01",
+    "kind": "UndefinedTable",
+    "message": "relation \"b\" does not exist"
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   },
+   {
+    "ok": false,
+    "code": "42P01",
+    "kind": "UndefinedTable",
+    "message": "relation \"b\" does not exist"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   }
+  ]
+ },
+ {
+  "name": "num_checks_defaults",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "a",
+     "t"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "123456789012345678.123456"
+      },
+      {
+       "$dec": "246913578024691356.246912"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "tx": "commit"
+   },
+   {
+    "ok": false,
+    "code": "23514",
+    "kind": "CheckViolation",
+    "message": "new row for relation \"p\" violates check constraint \"p_a_check\""
+   },
+   {
+    "ok": true,
+    "tx": "rollback"
+   }
+  ]
+ },
+ {
+  "name": "num_small_values_unchanged",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "10.00"
+      },
+      {
+       "$dec": "2.5000000000000000"
+      }
+     ],
+     [
+      {
+       "$dec": "59.97"
+      },
+      {
+       "$dec": "6.6633333333333333"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "sum",
+     "sum"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "10.00"
+      },
+      {
+       "$dec": "24.99"
+      }
+     ],
+     [
+      {
+       "$dec": "59.97"
+      },
+      {
+       "$dec": "24.99"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "to_char"
+    ],
+    "rows": [
+     [
+      "5.00"
+     ],
+     [
+      "19.99"
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "row_number",
+     "p"
+    ],
+    "rows": [
+     [
+      1,
+      {
+       "$dec": "19.99"
+      }
+     ],
+     [
+      2,
+      {
+       "$dec": "5.00"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "sqrt"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "4.471017781221631"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "json_build_object"
+    ],
+    "rows": [
+     [
+      {
+       "p": {
+        "$float": 5.0
+       }
+      }
+     ],
+     [
+      {
+       "p": {
+        "$float": 19.99
+       }
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "q"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_params",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "100000000000000000000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "100000000000000000000000"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "n"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "99999999999999999999999"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "lat_nested_where",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "n",
+     "a",
+     "d"
+    ],
+    "rows": [
+     [
+      "a",
+      9,
+      {
+       "$date": "2024-02-01"
+      }
+     ],
+     [
+      "b",
+      7,
+      {
+       "$date": "2024-03-01"
+      }
+     ],
+     [
+      "c",
+      null,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "n",
+     "cnt",
+     "total"
+    ],
+    "rows": [
+     [
+      "a",
+      2,
+      14
+     ],
+     [
+      "b",
+      1,
+      7
+     ],
+     [
+      "c",
+      0,
+      null
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "n",
+     "dbl"
+    ],
+    "rows": [
+     [
+      "b",
+      14
+     ],
+     [
+      "a",
+      18
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      3
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 6,
+    "columns": [
+     "id",
+     "g"
+    ],
+    "rows": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "lat_where_and_group",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 3
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "k",
+     "sum"
+    ],
+    "rows": [
+     [
+      0,
+      7
+     ],
+     [
+      1,
+      9
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "id",
+     "m"
+    ],
+    "rows": [
+     [
+      1,
+      5
+     ],
+     [
+      2,
+      7
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "id",
+     "a"
+    ],
+    "rows": [
+     [
+      1,
+      5
+     ],
+     [
+      1,
+      9
+     ],
+     [
+      2,
+      7
+     ]
+    ]
+   }
+  ]
+ }
+]

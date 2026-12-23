@@ -197,7 +197,7 @@ class Wide:
                 return False
             if e.to.expressions:
                 return precise(e.to)
-            return self.of(e.this) or (isinstance(e.this, exp.Literal) and e.this.is_string and _long_text(e.this.name))
+            return self.of(e.this) or (isinstance(e.this, exp.Literal) and e.this.is_string and _decimal_text(e.this.name))
         parts = operands(e)
         if not parts or self.typer.of(e)[0] != NUM or _windowed(e):
             return False
@@ -207,12 +207,12 @@ class Wide:
             any(self.typer.of(p)[0] == INT and self.width(p) == 63 and p.find(exp.Column, exp.Cast) for p in parts)
 
 
-def _long_text(value: str) -> bool:
+def _decimal_text(value: str) -> bool:
     try:
         d = Decimal(value.strip())
     except decimal.InvalidOperation:
         return False
-    return d.is_finite() and len(d.as_tuple().digits) > DIGITS
+    return d.is_finite() and "_" not in value
 
 
 def operands(e) -> list:
@@ -272,6 +272,8 @@ def rewrite(node, wide: Wide, call):
     if isinstance(node, exp.Column):
         if node.find_ancestor(exp.Returning) is not None:   # RETURNING runs before the trigger that rounds the column
             col = typer.column(node)
+            if not col.precision:
+                return call("pg_exact", node, exp.Null())
             return call("pg_exact_fit", node, exp.Literal.number(col.precision), exp.Literal.number(col.scale))
         return None
     if isinstance(node, (exp.Cast, exp.TryCast)):
@@ -389,7 +391,7 @@ def _cast(node, wide: Wide, call, exact, has_kid: bool):
     if col.kind == NUM:
         digits = [int(x.name) for x in node.to.expressions if x.name.isdigit()]
         inner = node.this
-        if isinstance(inner, exp.Literal) and inner.is_string and _long_text(inner.name):
+        if isinstance(inner, exp.Literal) and inner.is_string and _decimal_text(inner.name):
             inner = call("pg_exact", exp.Literal.string("=" + format(Decimal(inner.name.strip()), "f")), exp.Null())
         elif wide.typer.of(inner)[0] not in (INT, NUM):
             inner = call("pg_exact", call("pg_to_numeric", inner), exp.Null())

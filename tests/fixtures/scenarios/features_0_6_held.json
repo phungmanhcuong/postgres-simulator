@@ -1,0 +1,482 @@
+[
+ {
+  "name": "num_select_all",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "sql": "SELECT * FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT id, v, k, v + k, v - k, k - v FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT DISTINCT v FROM b ORDER BY v"
+   },
+   {
+    "sql": "SELECT v, count(*) FROM b GROUP BY v ORDER BY v DESC"
+   },
+   {
+    "sql": "SELECT count(DISTINCT v), sum(v), avg(v), min(v), max(v) FROM b"
+   }
+  ]
+ },
+ {
+  "name": "num_filters",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v BETWEEN 0.5 AND 12345678901234567890.1235 ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v IN (0.5, 7) ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v = 0.50 OR v > 1e19 ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v > k ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v IS NULL"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v <> 0.5 ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v > '0.6' ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v < g ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "num_derived",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "sql": "SELECT x.w FROM (SELECT v * 2 AS w FROM b) x WHERE x.w > 1 ORDER BY x.w"
+   },
+   {
+    "sql": "WITH q AS (SELECT id, v AS a FROM b) SELECT q.a, b.k FROM q JOIN b ON q.a = b.v ORDER BY b.id"
+   },
+   {
+    "sql": "SELECT v FROM b UNION SELECT 0.5 ORDER BY 1"
+   },
+   {
+    "sql": "SELECT (SELECT max(v) FROM b) - 1"
+   },
+   {
+    "sql": "SELECT id FROM b WHERE v = (SELECT max(v) FROM b) ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "num_case_coalesce",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "sql": "SELECT coalesce(v, 0) FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT CASE WHEN id = 1 THEN v ELSE 0 END FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT greatest(v, k), least(v, k) FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT nullif(v, 0.5) FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT CASE v WHEN 0.5 THEN 'half' ELSE 'other' END FROM b ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "num_casts",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "sql": "SELECT v::text, v::numeric(30,1), v::float8 FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT (v / 1000000000000)::int FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT v::int FROM b WHERE id = 2"
+   },
+   {
+    "sql": "SELECT v::bigint FROM b WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '12345678901234567890.5'::numeric * 2"
+   },
+   {
+    "sql": "SELECT 123456789012345678901::numeric(10,2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT v || 'x' FROM b ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "num_writes",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "UPDATE b SET v = v * 3 WHERE id IN (1,2) RETURNING id, v"
+   },
+   {
+    "sql": "INSERT INTO b (id, v) VALUES (5, 1.23456) RETURNING v"
+   },
+   {
+    "sql": "INSERT INTO b (id, v) SELECT id + 10, v + 1 FROM b WHERE id < 3"
+   },
+   {
+    "sql": "SELECT id, v FROM b ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO b (id, v) VALUES (9, 123456789012345678901234567)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "UPDATE b SET k = v WHERE id = 5"
+   },
+   {
+    "sql": "SELECT k FROM b WHERE id = 5"
+   },
+   {
+    "sql": "DELETE FROM b WHERE v > 100"
+   },
+   {
+    "sql": "SELECT count(*) FROM b"
+   }
+  ]
+ },
+ {
+  "name": "num_key_and_upsert",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE w (n NUMERIC(25,3) PRIMARY KEY, c INT DEFAULT 1, t NUMERIC(20,2) DEFAULT 0)"
+   },
+   {
+    "sql": "INSERT INTO w (n) VALUES (1.5), (10000000000000000001.5)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO w (n) VALUES (1.500)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO w (n, t) VALUES (10000000000000000001.5, 5) ON CONFLICT (n) DO UPDATE SET c = w.c + 1, t = w.t + EXCLUDED.t RETURNING n, c, t"
+   },
+   {
+    "sql": "SELECT * FROM w ORDER BY n"
+   }
+  ]
+ },
+ {
+  "name": "num_bigint",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "sql": "SELECT g * k FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT g + 0.5 FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT sum(g * k) FROM b"
+   },
+   {
+    "sql": "SELECT g::numeric / 3 FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT sum(g) FROM b"
+   },
+   {
+    "sql": "SELECT avg(g) FROM b WHERE id > 1"
+   }
+  ]
+ },
+ {
+  "name": "num_alter",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT, n NUMERIC(8,2))"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1, 1.5), (2, 20)"
+   },
+   {
+    "sql": "ALTER TABLE a ALTER COLUMN n TYPE NUMERIC(30,5)"
+   },
+   {
+    "sql": "SELECT n FROM a ORDER BY n"
+   },
+   {
+    "sql": "UPDATE a SET n = n + 1000000000000000000000"
+   },
+   {
+    "sql": "SELECT n FROM a ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE a ADD COLUMN z NUMERIC(20,1) DEFAULT 7"
+   },
+   {
+    "sql": "SELECT z, z + n FROM a ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "num_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, v NUMERIC(30,4), k NUMERIC(8,2), g BIGINT)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1, 12345678901234567890.12345, 1.50, 9007199254740993), (2, 0.5, 2.25, 3), (3, 12345678901234567890.1235, 3.00, -7), (4, NULL, NULL, NULL)"
+   },
+   {
+    "sql": "SELECT round(v, 1), trunc(v), ceil(v), floor(v), abs(-v) FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT v % 7 FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT v / k FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT mod(v, 0) FROM b WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT v / 0 FROM b WHERE id = 1"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT -v FROM b ORDER BY id"
+   },
+   {
+    "sql": "SELECT round(-12345678901234567890.5), round(12345678901234567890, -3)"
+   }
+  ]
+ },
+ {
+  "name": "num_checks_defaults",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE p (id INT, a NUMERIC(24,6) CHECK (a > 0), t NUMERIC(24,6) GENERATED ALWAYS AS (a * 2) STORED)"
+   },
+   {
+    "sql": "INSERT INTO p (id, a) VALUES (1, 123456789012345678.123456)"
+   },
+   {
+    "sql": "SELECT a, t FROM p"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO p (id, a) VALUES (2, -1)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "num_small_values_unchanged",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE m (p NUMERIC(20,2), q INT)"
+   },
+   {
+    "sql": "INSERT INTO m VALUES (19.99, 3), (5, 2)"
+   },
+   {
+    "sql": "SELECT p * q, p / q FROM m ORDER BY p"
+   },
+   {
+    "sql": "SELECT sum(p * q), sum(p) OVER () FROM m GROUP BY p ORDER BY p"
+   },
+   {
+    "sql": "SELECT to_char(p, 'FM999.00') FROM m ORDER BY p"
+   },
+   {
+    "sql": "SELECT row_number() OVER (ORDER BY p DESC), p FROM m ORDER BY 1"
+   },
+   {
+    "sql": "SELECT sqrt(p) FROM m WHERE q = 3"
+   },
+   {
+    "sql": "SELECT json_build_object('p', p) FROM m ORDER BY p"
+   },
+   {
+    "sql": "SELECT q FROM m WHERE p = %s",
+    "params": [
+     5
+    ]
+   }
+  ]
+ },
+ {
+  "name": "num_params",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT '99999999999999999999'::numeric + 1"
+   },
+   {
+    "sql": "CREATE TABLE q (n NUMERIC(38,0))"
+   },
+   {
+    "sql": "INSERT INTO q VALUES (%s)",
+    "params": [
+     99999999999999999999999
+    ]
+   },
+   {
+    "sql": "SELECT n + 1 FROM q"
+   },
+   {
+    "sql": "SELECT n FROM q WHERE n = %s",
+    "params": [
+     99999999999999999999999
+    ]
+   }
+  ]
+ },
+ {
+  "name": "lat_nested_where",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT, n TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (c INT, a INT, d DATE)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'a'),(2,'b'),(3,'c')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,5,'2024-01-01'),(1,9,'2024-02-01'),(2,7,'2024-03-01')"
+   },
+   {
+    "sql": "SELECT c.n, l.a, l.d FROM c LEFT JOIN LATERAL (SELECT a, d FROM o WHERE o.c = c.id ORDER BY d DESC LIMIT 1) l ON true ORDER BY c.n"
+   },
+   {
+    "sql": "SELECT c.n, s.cnt, s.total FROM c, LATERAL (SELECT count(*) AS cnt, sum(a) AS total FROM o WHERE o.c = c.id) s ORDER BY 1"
+   },
+   {
+    "sql": "SELECT c.n, l.a * 2 AS dbl FROM c JOIN LATERAL (SELECT a FROM o WHERE o.c = c.id AND o.a > 5) l ON true ORDER BY dbl"
+   },
+   {
+    "sql": "SELECT count(*) FROM c, LATERAL (SELECT * FROM o WHERE o.c = c.id) l"
+   },
+   {
+    "sql": "SELECT c.id, g FROM c, LATERAL generate_series(1, c.id) AS g ORDER BY 1, 2"
+   }
+  ]
+ },
+ {
+  "name": "lat_where_and_group",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT)"
+   },
+   {
+    "sql": "CREATE TABLE o (c INT, a INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1),(2)"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,5),(1,9),(2,7)"
+   },
+   {
+    "sql": "SELECT c.id FROM c, LATERAL (SELECT max(a) AS m FROM o WHERE o.c = c.id) x WHERE x.m > 8"
+   },
+   {
+    "sql": "SELECT x.k, sum(x.m) FROM c, LATERAL (SELECT c.id % 2 AS k, max(a) AS m FROM o WHERE o.c = c.id) x GROUP BY x.k ORDER BY x.k"
+   },
+   {
+    "sql": "WITH t AS (SELECT c.id, x.m FROM c, LATERAL (SELECT min(a) AS m FROM o WHERE o.c = c.id) x) SELECT * FROM t ORDER BY id"
+   },
+   {
+    "sql": "SELECT c.id, x.a FROM c, LATERAL (SELECT DISTINCT a FROM o WHERE o.c = c.id) x ORDER BY 1, 2"
+   }
+  ]
+ }
+]

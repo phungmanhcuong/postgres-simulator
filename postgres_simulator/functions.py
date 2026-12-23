@@ -24,7 +24,7 @@ def _stamp(v) -> datetime.datetime:
     text = str(v).replace("T", " ")
     if len(text) <= 10:
         return datetime.datetime.combine(datetime.date.fromisoformat(text), datetime.time())
-    return datetime.datetime.fromisoformat(text[:26])
+    return datetime.datetime.fromisoformat(versions.iso(text[:26]))
 
 
 def _text(dt: datetime.datetime) -> str:

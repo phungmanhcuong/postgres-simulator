@@ -22,7 +22,7 @@ pure Python on the standard library's SQLite, starts in about a millisecond, and
 pg-mem is the one project that, like this one, re-implements PostgreSQL. Its most discussed open issues are the
 features users miss first in an emulator. Each was checked here against real PostgreSQL 16:
 
-| pg-mem issue (comments) | Here in 0.2.0 |
+| pg-mem issue (comments) | Here |
 |---|---|
 | `GROUP BY` ... `HAVING` raises (10) | recorded and equal ([comparison](comparison.md)) |
 | Subquery using an alias of its outer query (9, 17 reactions) | correlated subqueries are recorded and equal |
@@ -30,8 +30,8 @@ features users miss first in an emulator. Each was checked here against real Pos
 | `= ANY(...)` returns no rows (6) | `= ANY(ARRAY[...])` and `<> ALL(ARRAY[...])` recorded and equal |
 | `SERIAL` does not create its sequence (6) | `nextval`, `currval`, `setval`, `pg_get_serial_sequence` work on the sequence of a `SERIAL` column |
 | Transaction isolation level not supported (5) | `BEGIN ISOLATION LEVEL ...` is accepted; there is one connection, so the level changes nothing |
-| `LATERAL` (4, 7 reactions) | not simulated, refused with `NotSimulated` |
-| `GENERATED ALWAYS AS` columns (11 reactions) | identity columns work; computed columns are refused |
+| `LATERAL` (4, 7 reactions) | expressions, aggregates, rows of one table and `VALUES` are recorded and equal (0.6.0); other forms are refused |
+| `GENERATED ALWAYS AS` columns (11 reactions) | identity and `STORED` columns are recorded and equal |
 | Partial constraints not working (4) | `CREATE UNIQUE INDEX ... WHERE` recorded and equal |
 | Error codes missing from errors (3) | every error carries the SQLSTATE that real PostgreSQL returned in the recordings |
 | "Different results between pg-mem and postgresql" | the reason this project scores every scenario against a recording of the real server |

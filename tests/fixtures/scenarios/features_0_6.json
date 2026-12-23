@@ -1,0 +1,1082 @@
+[
+ {
+  "name": "add_fk_checks_new_rows",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, a_id INT)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,'x'),(2,'y')"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1,1)"
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT b_a_fk FOREIGN KEY (a_id) REFERENCES a (id)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO b VALUES (2,9)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "INSERT INTO b VALUES (3,2)"
+   },
+   {
+    "sql": "SELECT * FROM b ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "add_fk_refuses_existing_rows",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, a_id INT)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,'x'),(2,'y')"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1,9)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT b_a_fk FOREIGN KEY (a_id) REFERENCES a (id)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT * FROM b"
+   }
+  ]
+ },
+ {
+  "name": "add_fk_without_name_cascade",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, a_id INT)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,'x'),(2,'y')"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1,1),(2,2)"
+   },
+   {
+    "sql": "ALTER TABLE b ADD FOREIGN KEY (a_id) REFERENCES a ON DELETE CASCADE"
+   },
+   {
+    "sql": "DELETE FROM a WHERE id = 1"
+   },
+   {
+    "sql": "SELECT * FROM b ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE b DROP CONSTRAINT b_a_id_fkey"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (7,77)"
+   },
+   {
+    "sql": "SELECT count(*) FROM b"
+   }
+  ]
+ },
+ {
+  "name": "add_fk_set_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, a_id INT)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,'x'),(2,'y')"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1,1),(2,2)"
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (id) ON DELETE SET NULL ON UPDATE CASCADE"
+   },
+   {
+    "sql": "UPDATE a SET id = 5 WHERE id = 2"
+   },
+   {
+    "sql": "DELETE FROM a WHERE id = 1"
+   },
+   {
+    "sql": "SELECT * FROM b ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "add_fk_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, v TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, a_id INT)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,'x'),(2,'y')"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (a_id) REFERENCES nope (id)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (zz) REFERENCES a (id)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (v)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (id)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (id)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "add_fk_self_and_composite",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, parent INT)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,NULL),(2,1)"
+   },
+   {
+    "sql": "ALTER TABLE t ADD CONSTRAINT t_p FOREIGN KEY (parent) REFERENCES t (id)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO t VALUES (3,8)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "CREATE TABLE p (x INT, y INT, PRIMARY KEY (x,y))"
+   },
+   {
+    "sql": "CREATE TABLE q (x INT, y INT)"
+   },
+   {
+    "sql": "INSERT INTO p VALUES (1,1)"
+   },
+   {
+    "sql": "ALTER TABLE q ADD FOREIGN KEY (x,y) REFERENCES p (x,y)"
+   },
+   {
+    "sql": "INSERT INTO q VALUES (1,1)"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO q VALUES (1,2)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT count(*) FROM q"
+   }
+  ]
+ },
+ {
+  "name": "add_fk_keeps_defaults_and_serial",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE b (id SERIAL PRIMARY KEY, a_id INT, n NUMERIC(8,2) DEFAULT 1.5, s TEXT NOT NULL DEFAULT 'k')"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO b (a_id) VALUES (1)"
+   },
+   {
+    "sql": "ALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (a_id) REFERENCES a (id)"
+   },
+   {
+    "sql": "INSERT INTO b (a_id) VALUES (1)"
+   },
+   {
+    "sql": "SELECT * FROM b ORDER BY id"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO b (a_id, s) VALUES (1, NULL)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "parent_rebuilt_keeps_children",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, k INT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, a_id INT REFERENCES a (id) ON DELETE CASCADE)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,1),(2,2)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1,1),(2,2)"
+   },
+   {
+    "sql": "ALTER TABLE a ALTER COLUMN k TYPE BIGINT"
+   },
+   {
+    "sql": "SELECT * FROM b ORDER BY id"
+   },
+   {
+    "sql": "ALTER TABLE a ALTER COLUMN k SET NOT NULL"
+   },
+   {
+    "sql": "SELECT count(*) FROM b"
+   },
+   {
+    "sql": "DELETE FROM a WHERE id = 1"
+   },
+   {
+    "sql": "SELECT * FROM b"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO b VALUES (9,9)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "parent_rebuilt_keeps_set_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, k INT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT, a_id INT REFERENCES a (id) ON DELETE SET NULL)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,1)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1,1)"
+   },
+   {
+    "sql": "ALTER TABLE a ALTER COLUMN k SET DEFAULT 7"
+   },
+   {
+    "sql": "ALTER TABLE a ALTER COLUMN k TYPE TEXT"
+   },
+   {
+    "sql": "SELECT * FROM b"
+   },
+   {
+    "sql": "ALTER TABLE a ALTER COLUMN k DROP DEFAULT"
+   },
+   {
+    "sql": "SELECT * FROM b"
+   }
+  ]
+ },
+ {
+  "name": "self_reference_rebuilt",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE t (id INT PRIMARY KEY, up INT REFERENCES t (id) ON DELETE SET NULL, n INT)"
+   },
+   {
+    "sql": "INSERT INTO t VALUES (1,NULL,5),(2,1,6)"
+   },
+   {
+    "sql": "ALTER TABLE t ALTER COLUMN n TYPE BIGINT"
+   },
+   {
+    "sql": "SELECT * FROM t ORDER BY id"
+   },
+   {
+    "sql": "DELETE FROM t WHERE id = 1"
+   },
+   {
+    "sql": "SELECT * FROM t"
+   }
+  ]
+ },
+ {
+  "name": "drop_inline_fk",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY, k INT)"
+   },
+   {
+    "sql": "CREATE TABLE b (id INT PRIMARY KEY, a_id INT REFERENCES a (id) ON DELETE CASCADE)"
+   },
+   {
+    "sql": "INSERT INTO a VALUES (1,1),(2,2)"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (1,1),(2,2)"
+   },
+   {
+    "sql": "ALTER TABLE b DROP CONSTRAINT b_a_id_fkey"
+   },
+   {
+    "sql": "INSERT INTO b VALUES (3,9)"
+   },
+   {
+    "sql": "DELETE FROM a WHERE id = 1"
+   },
+   {
+    "sql": "SELECT * FROM b ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "add_fk_not_valid",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE a (id INT PRIMARY KEY)"
+   },
+   {
+    "sql": "CREATE TABLE c (id INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (9)"
+   },
+   {
+    "sql": "ALTER TABLE c ADD CONSTRAINT x FOREIGN KEY (id) REFERENCES a (id) NOT VALID"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO c VALUES (8)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT * FROM c"
+   }
+  ]
+ },
+ {
+  "name": "lateral_expression",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.id, z.b FROM c, LATERAL (SELECT c.id + 1 AS b) z ORDER BY c.id"
+   },
+   {
+    "sql": "SELECT c.id, z.b FROM c CROSS JOIN LATERAL (SELECT c.id * 2 AS b, c.name AS n) z WHERE z.b > 2 ORDER BY c.id"
+   }
+  ]
+ },
+ {
+  "name": "lateral_chained",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.id, y.d FROM c CROSS JOIN LATERAL (SELECT c.id * 2 AS b) x CROSS JOIN LATERAL (SELECT x.b + 1 AS d) y ORDER BY 1"
+   }
+  ]
+ },
+ {
+  "name": "lateral_aggregate",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.name, s.total, s.n FROM c CROSS JOIN LATERAL (SELECT sum(o.amount) AS total, count(*) AS n FROM o WHERE o.c_id = c.id) s ORDER BY c.id"
+   },
+   {
+    "sql": "SELECT c.name, s.total FROM c LEFT JOIN LATERAL (SELECT sum(o.amount) AS total FROM o WHERE o.c_id = c.id HAVING count(*) > 0) s ON true ORDER BY c.id"
+   }
+  ]
+ },
+ {
+  "name": "lateral_rows_inequality",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.id, x.amount FROM c JOIN LATERAL (SELECT o.amount FROM o WHERE o.c_id = c.id AND o.amount > c.id * 8) x ON true ORDER BY 1, 2"
+   },
+   {
+    "sql": "SELECT c.id, x.id AS oid FROM c LEFT JOIN LATERAL (SELECT o.id FROM o WHERE o.c_id = c.id) x ON true ORDER BY 1, 2"
+   }
+  ]
+ },
+ {
+  "name": "lateral_top_one",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.id, x.amount FROM c LEFT JOIN LATERAL (SELECT o.amount FROM o WHERE o.c_id = c.id ORDER BY o.amount DESC LIMIT 1) x ON true ORDER BY c.id"
+   }
+  ]
+ },
+ {
+  "name": "lateral_values_unpivot",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE m (id INT, q1 INT, q2 INT)"
+   },
+   {
+    "sql": "INSERT INTO m VALUES (1,10,20),(2,30,40)"
+   },
+   {
+    "sql": "SELECT m.id, v.q, v.amt FROM m CROSS JOIN LATERAL (VALUES ('q1', m.q1), ('q2', m.q2)) AS v(q, amt) ORDER BY 1, 2"
+   }
+  ]
+ },
+ {
+  "name": "lateral_error_without_keyword",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.id, z.b FROM c, (SELECT c.id + 1 AS b) z"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "lateral_star_and_column_list",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT * FROM c, LATERAL (SELECT c.id + 1, c.name || '!') z(b, n) ORDER BY id"
+   },
+   {
+    "sql": "SELECT z.* FROM c, LATERAL (SELECT c.id AS i, 'k' AS k) z ORDER BY i"
+   },
+   {
+    "sql": "SELECT name, total FROM c, LATERAL (SELECT sum(amount) AS total FROM o WHERE c_id = c.id) s WHERE total > 40 ORDER BY total DESC"
+   }
+  ]
+ },
+ {
+  "name": "lateral_limit_with_inequality",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.id, x.amount FROM c CROSS JOIN LATERAL (SELECT o.amount FROM o WHERE o.amount > c.id * 5 ORDER BY o.amount LIMIT 1) x ORDER BY 1"
+   },
+   {
+    "sql": "SELECT c.id, x.a FROM c LEFT JOIN LATERAL (SELECT o.amount AS a FROM o WHERE o.amount >= c.id * 15 ORDER BY a DESC OFFSET 1 LIMIT 2) x ON x.a < 45 ORDER BY 1, 2"
+   }
+  ]
+ },
+ {
+  "name": "lateral_on_and_where",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT c.id, z.b FROM c LEFT JOIN LATERAL (SELECT c.id * 10 AS b WHERE c.id > 1) z ON true ORDER BY 1"
+   },
+   {
+    "sql": "SELECT c.id, z.b FROM c JOIN LATERAL (SELECT c.id * 10 AS b) z ON z.b > 10 ORDER BY 1"
+   },
+   {
+    "sql": "SELECT z.b, count(*) FROM c, LATERAL (SELECT c.id % 2 AS b) z GROUP BY z.b ORDER BY z.b"
+   }
+  ]
+ },
+ {
+  "name": "lateral_unknown_column",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE c (id INT PRIMARY KEY, name TEXT)"
+   },
+   {
+    "sql": "CREATE TABLE o (id INT PRIMARY KEY, c_id INT, amount INT)"
+   },
+   {
+    "sql": "INSERT INTO c VALUES (1,'ann'),(2,'bob'),(3,'cy')"
+   },
+   {
+    "sql": "INSERT INTO o VALUES (1,1,10),(2,1,30),(3,2,5),(4,2,50)"
+   },
+   {
+    "sql": "SELECT z.nope FROM c, LATERAL (SELECT c.id AS b) z"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bytea_store_and_read",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE f (id INT PRIMARY KEY, d BYTEA)"
+   },
+   {
+    "sql": "INSERT INTO f VALUES (1, '\\xDEADBEEF'), (2, 'abc'), (3, NULL), (4, '')"
+   },
+   {
+    "sql": "SELECT id, d, length(d), octet_length(d) FROM f ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM f WHERE d = '\\xdeadbeef'"
+   },
+   {
+    "sql": "SELECT encode(d, 'hex'), encode(d, 'base64') FROM f ORDER BY id"
+   },
+   {
+    "sql": "SELECT d::text FROM f ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "bytea_functions",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT decode('aGk=', 'base64')"
+   },
+   {
+    "sql": "SELECT decode('6869', 'hex')"
+   },
+   {
+    "sql": "SELECT '\\x6869'::bytea || '\\x21'::bytea"
+   },
+   {
+    "sql": "SELECT substring('\\x01020304'::bytea FROM 2 FOR 2)"
+   },
+   {
+    "sql": "SELECT get_byte('\\x0102ff'::bytea, 2)"
+   },
+   {
+    "sql": "SELECT convert_from('\\x6869'::bytea, 'UTF8')"
+   },
+   {
+    "sql": "SELECT convert_to('hé', 'UTF8')"
+   },
+   {
+    "sql": "SELECT md5('\\x6869'::bytea)"
+   },
+   {
+    "sql": "SELECT encode(sha256('hi'::bytea), 'hex')"
+   }
+  ]
+ },
+ {
+  "name": "bytea_params",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE f (id INT PRIMARY KEY, d BYTEA NOT NULL UNIQUE)"
+   },
+   {
+    "sql": "INSERT INTO f VALUES (%s, '\\x00ff'::bytea) RETURNING d",
+    "params": [
+     1
+    ]
+   },
+   {
+    "sql": "SELECT d FROM f ORDER BY d"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO f VALUES (2, '\\x00ff')"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bytea_errors",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT '\\xZZ'::bytea"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '\\xABC'::bytea"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT decode('zz', 'hex')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT encode('\\x00'::bytea, 'nope')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '\\x01'::bytea + 1"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bytea_order_and_group",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE f (d BYTEA)"
+   },
+   {
+    "sql": "INSERT INTO f VALUES ('\\x02'),('\\x01'),('\\x01ff'),('\\x02')"
+   },
+   {
+    "sql": "SELECT d, count(*) FROM f GROUP BY d ORDER BY d"
+   },
+   {
+    "sql": "SELECT min(d::text), max(d::text) FROM f"
+   }
+  ]
+ },
+ {
+  "name": "bytea_update_default_in",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE f (id INT PRIMARY KEY, d BYTEA DEFAULT '\\x0a', n INT)"
+   },
+   {
+    "sql": "INSERT INTO f (id) VALUES (1)"
+   },
+   {
+    "sql": "INSERT INTO f VALUES (2, 'x\\\\y'), (3, '\\001z')"
+   },
+   {
+    "sql": "SELECT d FROM f ORDER BY id"
+   },
+   {
+    "sql": "UPDATE f SET d = d || '\\xff' WHERE d IN ('\\x0a', '\\x0b') RETURNING d"
+   },
+   {
+    "sql": "SELECT coalesce(d, '\\x00') FROM f ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM f WHERE d IS NULL OR length(d) > 2 ORDER BY id"
+   },
+   {
+    "sql": "UPDATE f SET d = NULL WHERE id = 1"
+   },
+   {
+    "sql": "SELECT coalesce(d, '\\x00') FROM f ORDER BY id"
+   },
+   {
+    "sql": "SELECT encode(d, 'escape') FROM f WHERE id > 1 ORDER BY id"
+   }
+  ]
+ },
+ {
+  "name": "bytea_casts",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT 'abc'::text::bytea"
+   },
+   {
+    "sql": "SELECT 5::bytea"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT '\\x01'::bytea::int"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT CAST('\\x6869' AS bytea)"
+   },
+   {
+    "sql": "SELECT convert_from('\\xff'::bytea, 'UTF8')"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT get_byte('\\x01'::bytea, 4)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 'a\\b'::bytea"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT max('\\x01'::bytea)"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT pg_typeof('\\x01'::bytea)::text"
+   }
+  ]
+ },
+ {
+  "name": "bytea_join_union_cte",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE f (id INT, d BYTEA)"
+   },
+   {
+    "sql": "INSERT INTO f VALUES (1,'\\x01'),(2,'\\x02')"
+   },
+   {
+    "sql": "SELECT a.id FROM f a JOIN f b ON a.d = b.d ORDER BY 1"
+   },
+   {
+    "sql": "WITH q AS (SELECT d FROM f) SELECT d FROM q ORDER BY d DESC"
+   },
+   {
+    "sql": "SELECT d FROM f UNION SELECT '\\x03'::bytea ORDER BY d"
+   },
+   {
+    "sql": "SELECT DISTINCT d FROM f WHERE d > '\\x01'"
+   },
+   {
+    "sql": "SELECT sha224('a'::bytea), sha512('a'::bytea)"
+   },
+   {
+    "sql": "SELECT substring(d FROM 1 FOR 0), bit_length(d) FROM f WHERE id = 1"
+   }
+  ]
+ },
+ {
+  "name": "numeric_big_literals",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT 12345678901234567890123.45 + 1"
+   },
+   {
+    "sql": "SELECT 12345678901234567890 * 98765432109876543210"
+   },
+   {
+    "sql": "SELECT 99999999999999999999 - 1"
+   },
+   {
+    "sql": "SELECT 12345678901234567890123.45::numeric(30,1)"
+   },
+   {
+    "sql": "SELECT -12345678901234567890.5"
+   },
+   {
+    "sql": "SELECT 0.1234567890123456789012345 + 0"
+   }
+  ]
+ },
+ {
+  "name": "numeric_big_columns",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE n (id INT, v NUMERIC(38,10))"
+   },
+   {
+    "sql": "INSERT INTO n VALUES (1, 1234567890123456789012345678.0123456789), (2, 0.0000000001), (3, -1234567890123456789012345678.0123456789)"
+   },
+   {
+    "sql": "SELECT v FROM n ORDER BY id"
+   },
+   {
+    "sql": "SELECT sum(v) FROM n"
+   },
+   {
+    "sql": "SELECT v * 2 FROM n ORDER BY id"
+   },
+   {
+    "sql": "SELECT id FROM n ORDER BY v"
+   },
+   {
+    "sql": "SELECT id FROM n WHERE v > 1234567890123456789012345678"
+   },
+   {
+    "sql": "SELECT id FROM n WHERE v = 1234567890123456789012345678.0123456789"
+   },
+   {
+    "sql": "SELECT max(v), min(v) FROM n"
+   }
+  ]
+ },
+ {
+  "name": "numeric_big_division_and_round",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT 12345678901234567890 / 7"
+   },
+   {
+    "sql": "SELECT round(12345678901234567890.555, 2)"
+   },
+   {
+    "sql": "SELECT trunc(12345678901234567890.555, 1)"
+   },
+   {
+    "sql": "SELECT 10000000000000000000 % 7"
+   },
+   {
+    "sql": "SELECT abs(-12345678901234567890.1)"
+   },
+   {
+    "sql": "SELECT 12345678901234567890.10::text"
+   },
+   {
+    "sql": "SELECT floor(12345678901234567890.9), ceil(12345678901234567890.1)"
+   }
+  ]
+ },
+ {
+  "name": "numeric_big_update",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "CREATE TABLE w (id INT PRIMARY KEY, bal NUMERIC(30,2))"
+   },
+   {
+    "sql": "INSERT INTO w VALUES (1, 10000000000000000000.01)"
+   },
+   {
+    "sql": "UPDATE w SET bal = bal + 0.01 WHERE id = 1 RETURNING bal"
+   },
+   {
+    "sql": "UPDATE w SET bal = bal - 10000000000000000000.00"
+   },
+   {
+    "sql": "SELECT bal FROM w"
+   },
+   {
+    "commit": true
+   },
+   {
+    "sql": "INSERT INTO w VALUES (2, 100000000000000000000000000000)"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ },
+ {
+  "name": "bigint_edges",
+  "service": "postgres",
+  "steps": [
+   {
+    "sql": "SELECT 9223372036854775807::bigint"
+   },
+   {
+    "sql": "SELECT 9223372036854775807::bigint + 1::bigint"
+   },
+   {
+    "rollback": true
+   },
+   {
+    "sql": "SELECT 9223372036854775807::bigint + 1::numeric"
+   },
+   {
+    "sql": "SELECT 9223372036854775808"
+   },
+   {
+    "sql": "SELECT 9223372036854775808::bigint"
+   },
+   {
+    "rollback": true
+   }
+  ]
+ }
+]

@@ -1,0 +1,606 @@
+[
+ {
+  "name": "float_nan",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "float8"
+    ],
+    "rows": [
+     [
+      {
+       "$float": "nan"
+      }
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      true
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "input_valid",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function pg_input_is_valid(unknown, unknown) does not exist"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   }
+  ]
+ },
+ {
+  "name": "to_bin_negative",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function to_bin(integer) does not exist"
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   }
+  ]
+ },
+ {
+  "name": "date_add_zone",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function date_add(timestamp with time zone, interval, unknown) does not exist"
+   }
+  ]
+ },
+ {
+  "name": "set_expression_self_fk",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"EXPRESSION\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   }
+  ]
+ },
+ {
+  "name": "json_array_column",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function json_array(integer, text) does not exist"
+   }
+  ]
+ },
+ {
+  "name": "unconstrained_scale",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "n"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "2.5000"
+      }
+     ],
+     [
+      {
+       "$dec": "7"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "set_time_zone",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "TimeZone"
+    ],
+    "rows": [
+     [
+      "Europe/Paris"
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "shared_sequence",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "currval"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "filter_grouping_sets",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 3,
+    "columns": [
+     "s",
+     "sum"
+    ],
+    "rows": [
+     [
+      "x",
+      null
+     ],
+     [
+      "y",
+      3
+     ],
+     [
+      null,
+      3
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "time_minus",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?"
+    ],
+    "rows": [
+     [
+      {
+       "$interval": 5400.0
+      }
+     ]
+    ]
+   },
+   {
+    "ok": false,
+    "code": "22008",
+    "kind": "DatetimeFieldOverflow",
+    "message": "date/time field value out of range: \"24:00:01\""
+   }
+  ]
+ },
+ {
+  "name": "truncate_cascade",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "id"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "delete_using_values",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "count"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "add_column_notnull",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2,
+    "columns": [
+     "c"
+    ],
+    "rows": [
+     [
+      {
+       "$dec": "1.50"
+      }
+     ],
+     [
+      {
+       "$dec": "1.50"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "nulls_not_distinct",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 1
+   },
+   {
+    "ok": false,
+    "code": "23505",
+    "kind": "UniqueViolation",
+    "message": "duplicate key value violates unique constraint \"u_a_key\""
+   }
+  ]
+ },
+ {
+  "name": "empty_array",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": 0,
+    "columns": [
+     "id"
+    ],
+    "rows": []
+   }
+  ]
+ },
+ {
+  "name": "full_join_distinct",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": false,
+    "code": "0A000",
+    "kind": "FeatureNotSupported",
+    "message": "FULL JOIN is only supported with merge-joinable or hash-joinable join conditions"
+   }
+  ]
+ },
+ {
+  "name": "group_alias",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": false,
+    "code": "42803",
+    "kind": "GroupingError",
+    "message": "column \"t.s\" must appear in the GROUP BY clause or be used in an aggregate function"
+   }
+  ]
+ },
+ {
+  "name": "drop_view_star",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": true,
+    "rowcount": 2
+   },
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "2BP01",
+    "kind": "DependentObjectsStillExist",
+    "message": "cannot drop column s of table t because other objects depend on it"
+   }
+  ]
+ },
+ {
+  "name": "row_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": 1,
+    "columns": [
+     "?column?",
+     "?column?"
+    ],
+    "rows": [
+     [
+      false,
+      true
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "interval_infinity",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "22007",
+    "kind": "InvalidDatetimeFormat",
+    "message": "invalid input syntax for type interval: \"infinity\""
+   },
+   {
+    "ok": false,
+    "code": "25P02",
+    "kind": "InFailedSqlTransaction",
+    "message": "current transaction is aborted, commands ignored until end of transaction block"
+   }
+  ]
+ },
+ {
+  "name": "merge_returning_bin",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": true,
+    "rowcount": -1
+   },
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"RETURNING\""
+   }
+  ]
+ },
+ {
+  "name": "json_object_null",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "syntax error at or near \"VALUE\""
+   }
+  ]
+ },
+ {
+  "name": "json_value_decimal",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42883",
+    "kind": "UndefinedFunction",
+    "message": "function json_value(unknown, unknown) does not exist"
+   }
+  ]
+ },
+ {
+  "name": "no_alias_order",
+  "service": "postgres",
+  "steps": [
+   {
+    "ok": false,
+    "code": "42601",
+    "kind": "SyntaxError",
+    "message": "subquery in FROM must have an alias"
+   }
+  ]
+ }
+]

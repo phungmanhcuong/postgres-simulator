@@ -208,3 +208,8 @@ def explain(text: str, version: int):
     if "generic_plan" in options and "analyze" in options:
         raise errors.Error("EXPLAIN options ANALYZE and GENERIC_PLAN cannot be used together", "22023")
     raise errors.NotSimulated("the plan of EXPLAIN is not simulated")
+
+
+def iso(text) -> str:
+    """An ISO time or timestamp with six fraction digits: Python 3.10 reads three or six only ('15:30:45.25' fails)."""
+    return re.sub(r"\.(\d{1,6})\d*", lambda m: "." + m.group(1).ljust(6, "0"), str(text), count=1)

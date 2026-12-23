@@ -126,6 +126,26 @@
    "agree": 2,
    "outcome": 1.0,
    "values": 0.9811
+  },
+  {
+   "file": "features_0_6.json",
+   "label": "0.6.0 features (hand-written; the engine was built on it)",
+   "held_out": false,
+   "scenarios": 36,
+   "steps": 287,
+   "agree": 36,
+   "outcome": 1.0,
+   "values": 1.0
+  },
+  {
+   "file": "features_0_6_held.json",
+   "label": "0.6.0 second file (written after the code; first run: 10 of 15 scenarios)",
+   "held_out": false,
+   "scenarios": 15,
+   "steps": 127,
+   "agree": 12,
+   "outcome": 0.9921,
+   "values": 0.9764
   }
  ]
 }

@@ -115,8 +115,8 @@ def datatype(node: exp.DataType) -> Column:
     length = args[0] if kind == TEXT and args and name.upper() in ("VARCHAR", "CHAR", "NCHAR", "NVARCHAR", "BPCHAR") else None
     plain = {"SERIAL": "INT", "BIGSERIAL": "BIGINT", "SMALLSERIAL": "SMALLINT"}.get(name.upper())
     col = Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
-    if kind == NUM and args:
-        col.precision, col.wide = args[0], numerics.precise(node)
+    if kind == NUM:
+        col.precision, col.wide = args[0] if args else None, numerics.precise(node) or not args
     return col
 
 
@@ -263,6 +263,8 @@ class Typer:
             k, _ = self.of(e.this)
             places = e.args.get("decimals")
             return (FLOAT, None) if k == FLOAT else (NUM, int(places.name) if isinstance(places, exp.Literal) else 0)
+        if isinstance(e, exp.Distinct) and len(e.expressions) == 1:
+            return self.of(e.expressions[0])
         if isinstance(e, (exp.Alias, exp.Paren, exp.Neg, exp.Filter, exp.Window, exp.Distinct, exp.Order, exp.Ordered)):
             return self.of(e.this)
         if isinstance(e, exp.Column):
@@ -1772,9 +1774,10 @@ class Database:
         for when in ("ins", "upd"):
             self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
         made = self.meta.get(table, {}).get("generated", {})
-        sets = ", ".join([f'"{n}" = pg_exact_fit("{n}", {c.precision}, {c.scale})' if c.wide else
+        sets = ", ".join([f'"{n}" = pg_exact_fit("{n}", {c.precision}, {c.scale})' if c.wide and c.precision else
+                          f'"{n}" = pg_exact("{n}", NULL)' if c.wide else
                           f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
-                          if c.kind == NUM and c.scale is not None and n not in made] +
+                          if c.kind == NUM and (c.wide or c.scale is not None) and n not in made] +
                          [f'"{n}" = substr("{n}", 1, {c.length})' for n, c in self.schema.get(table, {}).items()
                           if c.kind == TEXT and c.length is not None and n not in made] +
                          [f'"{n}" = pg_to_interval("{n}")' for n, c in self.schema.get(table, {}).items()
@@ -3154,7 +3157,7 @@ class Database:
                 if not t.args.get("db") and not isinstance(t.this, exp.Func):
                     raise errors.UndefinedTable(f'relation "{t.name}" does not exist')
         tree = self._unnest(tree)
-        tree = lateral.rewrite(_unlateral(tree), self.schema)
+        tree = _unlateral(lateral.rewrite(tree, self.schema), self.schema)
         tree = _array_quantifiers(tree)
         if tree.find(exp.Lateral) is not None:
             raise errors.NotSimulated("LATERAL is not simulated")
@@ -4008,6 +4011,7 @@ class Database:
             if col is None or not isinstance(cell, (exp.Literal, exp.Boolean)):
                 continue
             if isinstance(cell, exp.Literal) and not cell.is_string:
+                cell.meta["pgwide"] = col.wide                  # its digits are kept as written
                 if col.kind == BOOL:
                     raise errors.DatatypeMismatch(f'column "{name}" is of type boolean but expression is of type integer')
                 digits = [int(x) for x in re.findall(r"\d+", col.sqltype)]
@@ -4123,7 +4127,7 @@ def _array_quantifiers(tree):
     return tree.transform(change)
 
 
-def _unlateral(tree):
+def _unlateral(tree, schema: dict):
     """JOIN LATERAL (SELECT .. FROM t WHERE t.k = outer.x [AND ..] ORDER BY .. LIMIT n) a ON ..: the top n rows per key,
     as a join on the subquery numbered per key (ROW_NUMBER). Other LATERAL forms are left as they are."""
     for lat in list(tree.find_all(exp.Lateral)):
@@ -4131,8 +4135,9 @@ def _unlateral(tree):
         sub = lat.this
         inner = sub.this if isinstance(sub, exp.Subquery) else sub
         if not isinstance(join, exp.Join) or not isinstance(inner, exp.Select) or inner.args.get("group") is not None \
-                or lateral.aggregates(inner):               # one row per outer row: lateral.py
-            continue
+                or lateral.aggregates(inner) or inner.args.get("distinct") is not None \
+                or inner.args.get("offset") is not None or any(e.find(exp.Window) for e in inner.expressions):
+            continue                                        # one row number per key does not give these
         mine = {s.alias_or_name for s in inner.find_all(exp.Table)} | {s.name for s in inner.find_all(exp.Table)}
         where = inner.args.get("where")
         if where is None:
@@ -4153,6 +4158,12 @@ def _unlateral(tree):
             rest.append(c)
         if link is None or any(isinstance(col, exp.Column) and col.table and col.table not in mine
                                for r in rest for col in r.find_all(exp.Column)):
+            continue
+        alias = lat.args.get("alias") or (sub.args.get("alias") if isinstance(sub, exp.Subquery) else None)
+        stars = any(e.find(exp.Star) for e in inner.expressions)
+        if isinstance(join.parent, exp.Select) and any(e.is_star for e in join.parent.expressions) and (
+                stars or alias is None or not lateral.expand_stars(join.parent, alias.name,
+                                                                   dict.fromkeys(colname(e) for e in inner.expressions), schema)):
             continue
         own, outer = link
         reach = [c for part in list(inner.expressions) + ([inner.args["order"]] if inner.args.get("order") else [])
@@ -4187,7 +4198,6 @@ def _unlateral(tree):
                     key.set("this", named[key.this.name].copy())
         rank = exp.Window(this=exp.RowNumber(), partition_by=[own.copy()], order=order)
         numbered.set("expressions", list(numbered.expressions) + [exp.alias_(own.copy(), "_lk"), exp.alias_(rank, "_rn")])
-        alias = lat.args.get("alias") or (sub.args.get("alias") if isinstance(sub, exp.Subquery) else None)
         name = alias.name if alias is not None else "_lat"
         on = exp.EQ(this=exp.column("_lk", table=name), expression=outer.copy())
         if limit is not None:
@@ -4245,7 +4255,7 @@ def convert(v, kind, scale):
             e.client = True
             raise e
         try:
-            return datetime.time.fromisoformat(str(v))
+            return datetime.time.fromisoformat(versions.iso(v))
         except ValueError:
             if str(v).startswith("24:00:00"):     # valid in PostgreSQL; psycopg cannot read it back (recorded)
                 e = errors.DataError(f"can't parse time '{v}': hour must be in 0..23")
@@ -4304,7 +4314,7 @@ def convert(v, kind, scale):
         return datetime.date.fromisoformat(str(v)[:10])
     if kind in (TS, TSTZ):
         text = str(v).replace("T", " ")
-        dt = datetime.datetime.fromisoformat(text) if len(text) > 10 else datetime.datetime.combine(
+        dt = datetime.datetime.fromisoformat(versions.iso(text)) if len(text) > 10 else datetime.datetime.combine(
             datetime.date.fromisoformat(text), datetime.time())
         return dt.replace(tzinfo=datetime.timezone.utc) if kind == TSTZ else dt
     if kind == FLOAT and v == "NaN":

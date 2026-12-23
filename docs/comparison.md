@@ -20,5 +20,7 @@ The engine was corrected on each file after its first run on it, except the held
 | Held-out of 0.1.0 (first run = its one held-out score; corrected for 0.2.0) | 40 | 383 | 12 of 40 | 81.7% | 78.9% | 33 of 40 | 93.0% | 92.4% |
 | Held-out for 0.2.0 (written by Gemini, scored once) | 40 | 357 | 29 of 40 | 93.6% | 92.4% | 29 of 40 | 93.6% | 92.4% |
 | 0.2.0 JSON (hand-written) | 3 | 53 | - | - | - | 2 of 3 | 100.0% | 98.1% |
+| 0.6.0 features (hand-written; the engine was built on it) | 36 | 287 | - | - | - | 36 of 36 | 100.0% | 100.0% |
+| 0.6.0 second file (written after the code; first run: 10 of 15 scenarios) | 15 | 127 | - | - | - | 12 of 15 | 99.2% | 97.6% |
 
 No other emulator is compared here: the usual alternatives are SQLite as it is, or a real PostgreSQL container.

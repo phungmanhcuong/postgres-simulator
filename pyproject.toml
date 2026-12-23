@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "postgres-simulator"
-version = "0.5.2"
+version = "0.6.0"
 description = "A PostgreSQL-shaped DB-API connection without a server: SQL, types and SQLSTATE errors checked against recordings of real PostgreSQL 16"
 readme = "README.md"
 license = "Apache-2.0"
@@ -14,7 +14,7 @@ dependencies = ["sqlglot>=30.38", "tzdata"]   # tzdata: time zones where the sys
 keywords = ["postgres", "postgresql", "sql", "dbapi", "simulator", "emulator", "testing", "mock"]
 
 [project.optional-dependencies]
-test = ["pytest>=7", "psycopg[binary]>=3.1"]
+test = ["pytest>=7", "psycopg[binary]>=3.1", "mockkit @ git+https://github.com/phungmanhcuong/mockkit@v0.8.0"]
 
 [project.entry-points.pytest11]
 postgres_simulator = "postgres_simulator.pytest_plugin"
@@ -30,6 +30,7 @@ testpaths = ["tests"]
 # The pytest11 entry point would import the package before pytest-cov starts, so every module-level line
 # would count as uncovered. Here tests/conftest.py loads the fixtures; test_docs still uses the entry point.
 addopts = ["-p", "no:postgres_simulator"]
+mockkit_aws = false
 
 [tool.ruff]
 line-length = 120
