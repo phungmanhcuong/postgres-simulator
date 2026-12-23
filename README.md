@@ -75,7 +75,7 @@ print(cur.fetchone())
 <!-- output: examples/quickstart.py -->
 ```text
 [(1,), (2,)]
-[('ann', Decimal('10.50'), Decimal('3.5000000000000000')), ('bob', Decimal('3.00'), Decimal('1.0000000000000000'))]
+[('ann', Decimal('10.50'), Decimal('3.5000000000000000')), ('bob', Decimal('3.00'), Decimal('1.00000000000000000000'))]
 UniqueViolation 23505 - duplicate key value violates unique constraint "accounts_owner_key"
 InFailedSqlTransaction 25P02
 (2,)

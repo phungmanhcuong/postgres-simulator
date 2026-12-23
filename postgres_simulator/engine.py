@@ -20,7 +20,20 @@ from typing import Optional
 import sqlglot
 from sqlglot import exp
 
-from . import binary, errors, functions, lateral, modern, pgvector, settings, settings_data, sqljson, srf, versions
+from . import (
+    binary,
+    errors,
+    functions,
+    lateral,
+    modern,
+    numerics,
+    pgvector,
+    settings,
+    settings_data,
+    sqljson,
+    srf,
+    versions,
+)
 
 INT, NUM, FLOAT, BOOL, TEXT, DATE, TS, TSTZ, INTERVAL = "int", "numeric", "float", "bool", "text", "date", "timestamp", \
     "timestamptz", "interval"
@@ -54,6 +67,7 @@ class Column:
                  sqltype: str = ""):
         self.kind, self.scale, self.length, self.declared, self.sqltype = kind, scale, length, declared, sqltype
         self.notnull, self.default = False, None
+        self.precision, self.wide = None, False        # numeric(p, s): p; whether it is kept as exact text
         self.dims, self.typenode = None, None          # pgvector: the dimensions of vector(n), the declared type
 
 
@@ -100,7 +114,17 @@ def datatype(node: exp.DataType) -> Column:
     scale = (args[1] if len(args) > 1 else 0) if kind == NUM and args else None
     length = args[0] if kind == TEXT and args and name.upper() in ("VARCHAR", "CHAR", "NCHAR", "NVARCHAR", "BPCHAR") else None
     plain = {"SERIAL": "INT", "BIGSERIAL": "BIGINT", "SMALLSERIAL": "SMALLINT"}.get(name.upper())
-    return Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
+    col = Column(kind, scale, length, name.upper(), plain or node.sql(dialect="postgres"))
+    if kind == NUM and args:
+        col.precision, col.wide = args[0], numerics.precise(node)
+    return col
+
+
+def affinity(col: Column) -> str:
+    """The type of the column in SQLite."""
+    if col.wide:
+        return 'TEXT COLLATE "pg_numeric"'
+    return "REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")
 
 
 def bigint_of(s, typer) -> str:
@@ -250,7 +274,9 @@ class Typer:
             text = e.name
             if "e" in text.lower():
                 return NUM, max(0, -Decimal(text).as_tuple().exponent)
-            return (NUM, len(text.split(".")[1])) if "." in text else (INT, None)
+            if "." in text:
+                return NUM, len(text.split(".")[1])
+            return (NUM, 0) if int(text) >= 2 ** 63 else (INT, None)
         if isinstance(e, exp.Boolean):
             return BOOL, None
         if isinstance(e, exp.Null):
@@ -1572,7 +1598,7 @@ class Database:
             if isinstance(item, exp.ColumnDef):
                 col = datatype(item.kind)
                 cols[item.name] = col
-                text = f'"{item.name}" {"REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")}'
+                text = f'"{item.name}" {affinity(col)}'
                 cons = item.args.get("constraints") or []
                 if text.endswith(" INTEGER") and any(isinstance(c.kind, exp.DefaultColumnConstraint) for c in cons) and \
                         any(isinstance(c.kind, exp.PrimaryKeyColumnConstraint) for c in cons):
@@ -1690,6 +1716,9 @@ class Database:
             digits = [int(x.name) for x in kind.expressions if x.name.isdigit()]
             scale = digits[1] if len(digits) > 1 else 0
             limit = 10 ** (digits[0] - scale)
+            if col.wide:
+                return out + (f' CONSTRAINT "range:numeric:{name}" CHECK ({q} IS NULL OR '
+                              f'pg_exact_fit({q}, {digits[0]}, {scale}) IS NOT NULL)')
             out += (f' CONSTRAINT "range:numeric:{name}" CHECK ({q} IS NULL OR typeof({q}) = \'text\' OR '
                     f'abs(pg_round({q}, {scale})) < {limit})')
         return out
@@ -1743,7 +1772,8 @@ class Database:
         for when in ("ins", "upd"):
             self.db.execute(f'DROP TRIGGER IF EXISTS "round_{when}:{table}"')
         made = self.meta.get(table, {}).get("generated", {})
-        sets = ", ".join([f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
+        sets = ", ".join([f'"{n}" = pg_exact_fit("{n}", {c.precision}, {c.scale})' if c.wide else
+                          f'"{n}" = pg_round("{n}", {c.scale})' for n, c in self.schema.get(table, {}).items()
                           if c.kind == NUM and c.scale is not None and n not in made] +
                          [f'"{n}" = substr("{n}", 1, {c.length})' for n, c in self.schema.get(table, {}).items()
                           if c.kind == TEXT and c.length is not None and n not in made] +
@@ -1857,7 +1887,7 @@ class Database:
                     raise errors.DuplicateColumn(f'column "{action.name}" of relation "{table}" already exists')
                 col = datatype(action.kind)
                 text = (f'ALTER TABLE "{table}" ADD COLUMN "{action.name}" '
-                        f'{"REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")}')
+                        f'{affinity(col)}')
                 if col.declared.startswith("ENUM:"):
                     text += self._enum_column(action.name, col)
                 elif col.kind in VECTOR_KINDS or col.kind == BIT:
@@ -2083,7 +2113,7 @@ class Database:
             if (old.kind in VECTOR_KINDS) and isinstance(default, exp.Literal) and default.is_string:
                 default = exp.Literal.string(pgvector.convert(default.name, "text", old.kind, None))
             old.default = default.sql(dialect="postgres")
-        text = f'"{name}" {"REAL" if col.kind == NUM and col.scale is not None else AFFINITY.get(col.kind, "TEXT")}'
+        text = f'"{name}" {affinity(col)}'
         if col.declared.startswith("ENUM:"):
             text += self._enum_column(name, col)
         elif col.kind in VECTOR_KINDS or col.kind == BIT:
@@ -2398,8 +2428,10 @@ class Database:
                 return call("pg_cardinality", node.this)
             return None
 
+        wide = numerics.Wide(typer, width)
+
         def rewrite(node):
-            done = binary.rewrite(node, typer.of, call, TYPENAME)
+            done = binary.rewrite(node, typer.of, call, TYPENAME) or numerics.rewrite(node, wide, call)
             if done is not None:
                 return done
             done = rewrite_array(node)
@@ -2746,13 +2778,20 @@ class Database:
             if isinstance(node, exp.Select):
                 typer.prefer = self._scope(node) + outer
             kind = typer.of(node) if is_value else None
+            if (is_value or isinstance(node, (exp.Alias, exp.Subquery, exp.Ordered))) and wide.of(node):
+                node.meta["pgwide"] = True
             for key, child in list(node.args.items()):
                 if isinstance(child, list):
                     node.set(key, [walk(c) for c in child])
                 elif isinstance(child, exp.Expression):
                     node.set(key, walk(child))
+            held = node.meta.get("pgwide")
+            if isinstance(node, exp.SetOperation) and not isinstance(node.parent, exp.SetOperation):
+                numerics.same_form(node, call, typer)
             new = rewrite(node)
             typer.prefer = outer
+            if held:
+                new.meta["pgwide"] = True
             if kind is not None and kind != (None, None):
                 new.meta["pgtype"] = kind
             return new
@@ -3181,6 +3220,8 @@ class Database:
                     f'"{n}"' + (f' COLLATE "pg_enum_{enums[n]}"' if n in enums else "") for n in names) + ")")
                 self.db.executemany(f'INSERT INTO "{name}" VALUES (' + ", ".join("?" for _ in names) + ")", rows)
                 self.schema[name] = {n: Column(k, s) for n, (k, s) in zip(names, kinds)}
+                for i, n in enumerate(names):
+                    self.schema[name][n].wide = kinds[i][0] == NUM and any(str(row[i]).startswith("=") for row in rows)
                 for n in enums:
                     self.schema[name][n] = Column(TEXT, None, None, "ENUM:" + enums[n], enums[n])
                 made.append(name)
@@ -3729,7 +3770,7 @@ class Database:
             target.set("using", None)
             target.set("where", exp.Where(this=exp.Exists(this=inner)))
         if isinstance(target, (exp.Insert, exp.Update)):
-            self._coerce_assignments(target)
+            self._coerce_assignments(target, sources)
         if isinstance(target, (exp.Select, exp.SetOperation, exp.Subquery)):
             select = target
             while isinstance(select, (exp.SetOperation, exp.Subquery)):
@@ -3749,6 +3790,7 @@ class Database:
                     for s in inner.selects:
                         k, sc = typer.of(s)
                         cols[colname(s)] = Column(k, sc, None, bigint_of(s, typer)) if k else Column(TEXT)
+                        cols[colname(s)].wide = numerics.Wide(typer).of(s)
                         if not k:
                             cols[colname(s)].kind = None
                     ctes[cte.alias] = cols
@@ -3766,6 +3808,7 @@ class Database:
                                 cols.update(self.schema.get(source, {}) if isinstance(source, str) else (source or {}))
                         else:
                             cols[colname(s)] = Column(*typer.of(s), None, bigint_of(s, typer))
+                            cols[colname(s)].wide = numerics.Wide(typer).of(s)
                     if isinstance(sub.this, exp.SetOperation):
                         names = list(cols)
                         for leaf in sub.this.find_all(exp.Select):
@@ -3773,7 +3816,9 @@ class Database:
                                 continue
                             for n, s in zip(names, leaf.selects):
                                 both = [o for o in ((cols[n].kind, cols[n].scale), typer.of(s)) if o[0]]
+                                held = cols[n].wide or numerics.Wide(typer).of(s)
                                 cols[n] = Column(*widest(both))
+                                cols[n].wide = held and cols[n].kind == NUM
                     ctes[sub.alias] = cols
             for t in tree.find_all(exp.Table):
                 if t.name in ctes and t.alias:
@@ -3899,7 +3944,17 @@ class Database:
                 if col.name in aliases and not any(col.name in self.schema.get(t, {}) for t in sources.values() if isinstance(t, str)):
                     raise errors.UndefinedColumn(f'column "{col.name}" does not exist')
 
-    def _coerce_assignments(self, stmt):
+    def _coerce_selected(self, stmt, select, cols: dict, sources: Optional[dict]):
+        """INSERT ... SELECT: an exact numeric that goes into a column of another number type is cast to it."""
+        names = [c.name for c in stmt.this.expressions] if isinstance(stmt.this, exp.Schema) else list(cols)
+        wide = numerics.Wide(Typer(self.schema, sources or {}, self._scope(select)))
+        for name, item in zip(names, list(select.selects)):
+            col = cols.get(name)
+            if col is not None and col.kind in (INT, NUM, FLOAT) and not col.wide and wide.of(item):
+                to = exp.DataType.build(col.sqltype, dialect="postgres")
+                item.replace(exp.alias_(exp.Cast(this=item.unalias().copy(), to=to), colname(item)))
+
+    def _coerce_assignments(self, stmt, sources: Optional[dict] = None):
         """A value written into a column is converted to the column's type as PostgreSQL does for an untyped string
         ('42' into an integer, '2024-02-30' into a date is an error); a number is not a boolean."""
         table = stmt.this.this.name if isinstance(stmt.this, exp.Schema) else stmt.this.name
@@ -3909,6 +3964,8 @@ class Database:
         pairs = []
         if isinstance(stmt, exp.Insert):
             values = stmt.args.get("expression")
+            if isinstance(values, exp.Select) and not values.find(exp.Star):
+                self._coerce_selected(stmt, values, cols, sources)
             if not isinstance(values, exp.Values):
                 return
             width = max((len(r.expressions) if isinstance(r, exp.Tuple) else 1) for r in values.expressions)
@@ -3935,6 +3992,10 @@ class Database:
             pairs = [(s.this.name, s.expression) for s in stmt.expressions if isinstance(s, exp.EQ)]
         for name, cell in pairs:
             col = cols.get(name)
+            if col is not None and col.kind in (INT, NUM, FLOAT) and not col.wide and not isinstance(cell, exp.Literal) and \
+                    numerics.Wide(Typer(self.schema, sources or {table: table})).of(cell):
+                cell.replace(exp.Cast(this=cell.copy(), to=exp.DataType.build(col.sqltype, dialect="postgres")))
+                continue
             if col is not None and col.kind in VECTOR_KINDS and not (isinstance(cell, exp.Literal) and cell.is_string) \
                     and Typer(self.schema, {table: table}).of(cell)[0] == TEXT:
                 raise errors.DatatypeMismatch(f'column "{name}" is of type {col.kind} but expression is of type text')
@@ -3952,7 +4013,9 @@ class Database:
                 digits = [int(x) for x in re.findall(r"\d+", col.sqltype)]
                 if col.kind == NUM and digits:
                     scale = digits[1] if len(digits) > 1 else 0
-                    value = Decimal(cell.name).quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
+                    with decimal.localcontext() as ctx:
+                        ctx.prec = numerics.PRECISION
+                        value = Decimal(cell.name).quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
                     if abs(value) >= 10 ** (digits[0] - scale):
                         raise errors.NumericValueOutOfRange("numeric field overflow")
                 bits = {"SMALLINT": 15, "SMALLSERIAL": 15, "INT": 31, "INTEGER": 31, "SERIAL": 31, "BIGINT": 63,
@@ -4223,7 +4286,9 @@ def convert(v, kind, scale):
         if scale is not None and isinstance(v, int) and not isinstance(v, bool):
             return d                                  # an integer among numerics (a CASE or UNION branch, a constant 0)
         if scale is not None:
-            return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
+            with decimal.localcontext() as ctx:
+                ctx.prec = numerics.PRECISION
+                return d.quantize(Decimal(1).scaleb(-scale), rounding=decimal.ROUND_HALF_UP)
         return d.quantize(Decimal(1)) if d == d.to_integral_value() and isinstance(v, int) else d
     if kind == FLOAT:
         return float(v)

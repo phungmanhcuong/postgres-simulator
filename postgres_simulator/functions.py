@@ -7,7 +7,7 @@ import json
 import re
 from decimal import Decimal
 
-from . import binary, errors, jsonb, modern, versions
+from . import binary, errors, jsonb, modern, numerics, versions
 
 HALF_UP = decimal.ROUND_HALF_UP
 
@@ -203,6 +203,7 @@ def install(db, fail, version=17):
         db.create_function(name, n, wrapped, deterministic=deterministic)
 
     binary.install(fn)
+    numerics.install(db, fn)
 
     def div(a, b, kind):
         if a is None or b is None:
@@ -558,10 +559,7 @@ def install(db, fail, version=17):
 
     fn("pg_div", 3, div)
 
-    def number(x):
-        if isinstance(x, str) and x.startswith("="):
-            return Decimal(x[1:])
-        return Decimal(repr(x)) if isinstance(x, float) else Decimal(str(x))
+    number = numerics.number
 
     def div_exact(a, b, scale):
         """A numeric quotient as PostgreSQL keeps it: rounded to its own scale, exactly ('=' marks exact text)."""

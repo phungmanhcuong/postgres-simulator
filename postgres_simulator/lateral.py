@@ -93,7 +93,7 @@ def aggregates(select) -> bool:
 def _select(inner, listed: list, name: str, schema: dict, left: bool) -> Optional[tuple]:
     """(outputs by name, the source to join or None, a condition or None) of a lateral SELECT, or None."""
     from .engine import colname
-    refused = ("group", "distinct", "with_", "with", "windows", "qualify")
+    refused = ("group", "with_", "with", "windows", "qualify")
     if any(inner.args.get(k) for k in refused) or any(e.find(exp.Window, exp.Star, exp.Unnest, exp.ExplodingGenerateSeries)
                                                       for e in inner.expressions if not e.find(exp.Count)):
         return None
@@ -111,12 +111,18 @@ def _select(inner, listed: list, name: str, schema: dict, left: bool) -> Optiona
             return None
         outputs = {}
         for k, v in zip(names, values):
+            if v.find(exp.AggFunc) is None and v.find(exp.Subquery) is None:      # the same for every row
+                outputs[k] = v.copy()
+                continue
             one = inner.copy()
             one.set("order", None)
             one.set("expressions", [v.copy()])
             outputs[k] = exp.Subquery(this=one)
         return outputs, None, None
     table = inner.args["from_"].this
+    distinct = inner.args.get("distinct")
+    if distinct is not None and (limited or distinct.args.get("on") is not None):
+        return None
     if inner.args.get("joins") or inner.args.get("having") or not isinstance(table, exp.Table) or table.name not in schema:
         return None
     mine = table.alias_or_name
@@ -133,7 +139,13 @@ def _select(inner, listed: list, name: str, schema: dict, left: bool) -> Optiona
     for key in (rows.args["order"].expressions if rows.args.get("order") is not None else []):
         if isinstance(key.this, exp.Column) and not key.this.table and key.this.name in aliases:
             key.set("this", aliases[key.this.name].copy())
-    rows.set("expressions", [exp.column("rowid", table=mine)])
+    if distinct is not None:                                # the first row of each different output
+        rows.set("distinct", None)
+        rows.set("order", None)
+        rows.set("group", exp.Group(expressions=[v.copy() for v in values]))
+        rows.set("expressions", [exp.Min(this=exp.column("rowid", table=mine))])
+    else:
+        rows.set("expressions", [exp.column("rowid", table=mine)])
     source = exp.Table(this=exp.to_identifier(table.name), alias=exp.TableAlias(this=exp.to_identifier(name)))
     return outputs, source, exp.In(this=exp.column("rowid", table=name), query=exp.Subquery(this=rows))
 
