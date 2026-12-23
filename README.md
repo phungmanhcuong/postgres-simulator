@@ -38,7 +38,7 @@ Every behaviour in the test suite was recorded from real PostgreSQL 15, 16 and 1
 ## Installation
 
 ```bash
-pip install "postgres-simulator @ git+https://github.com/phungmanhcuong/postgres-simulator@v0.5.0"
+pip install "postgres-simulator @ git+https://github.com/phungmanhcuong/postgres-simulator@v0.5.2"
 ```
 
 Python 3.10+. Dependencies: `sqlglot` and `tzdata` (time zones where the system has none).

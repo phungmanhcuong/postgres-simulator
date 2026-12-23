@@ -2240,7 +2240,8 @@ class Database:
             if isinstance(node, exp.Bracket) and is_array(node.this) and len(node.expressions) == 1 \
                     and not isinstance(node.expressions[0], exp.Slice):
                 index = node.expressions[0]
-                if isinstance(index, exp.Literal) and not index.is_string:    # sqlglot made a literal 0-based
+                if isinstance(index, exp.Literal) and not index.is_string and node.args.get("source_offset") is None:
+                    # sqlglot before 30.41 made a literal 0-based; since then it keeps the number and sets source_offset
                     index = exp.Literal.number(int(index.name) + 1)
                 return call("pg_array_get", node.this, index)
             pairs = {exp.ArrayContainsAll: ("pg_array_contains", False), exp.ArrayContainedBy: ("pg_array_contains", True),
